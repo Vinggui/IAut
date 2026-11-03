@@ -1,0 +1,202 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestUserCRUDAndUniqueness(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	u, err := s.CreateUser(ctx, "Alice", "Alice A", "h", RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateUser(ctx, "alice", "dup", "h", RoleUser); !errors.Is(err, ErrConflict) {
+		t.Fatalf("names are case-insensitive unique, got %v", err)
+	}
+	got, err := s.GetUserByName(ctx, "ALICE")
+	if err != nil || got.ID != u.ID {
+		t.Fatalf("lookup: %v %v", got, err)
+	}
+	name := "Alice B"
+	if err := s.UpdateUser(ctx, u.ID, UserUpdate{DisplayName: &name}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetUser(ctx, u.ID)
+	if got.DisplayName != name {
+		t.Fatalf("display name not updated: %q", got.DisplayName)
+	}
+	if err := s.UpdateUser(ctx, "missing", UserUpdate{DisplayName: &name}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+	if err := s.DeleteUser(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetUser(ctx, u.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
+func TestCreateFirstAdminOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if _, err := s.CreateFirstAdmin(ctx, "root", "Root", "h"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateFirstAdmin(ctx, "other", "Other", "h"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second first-admin must fail, got %v", err)
+	}
+	if n, _ := s.CountUsers(ctx); n != 1 {
+		t.Fatalf("users = %d", n)
+	}
+}
+
+func TestTokenLifecycleAndRevocationOnPasswordChange(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	u, _ := s.CreateUser(ctx, "bob", "Bob", "h", RoleUser)
+	if _, err := s.CreateToken(ctx, u.ID, TokenDevice, "phone", "hash1", nil); err != nil {
+		t.Fatal(err)
+	}
+	tok, owner, err := s.TokenByHash(ctx, "hash1")
+	if err != nil || owner.ID != u.ID || tok.RevokedAt != nil {
+		t.Fatalf("lookup: %v %v %v", tok, owner, err)
+	}
+	pw := "newhash"
+	if err := s.UpdateUser(ctx, u.ID, UserUpdate{PassHash: &pw}); err != nil {
+		t.Fatal(err)
+	}
+	tok, _, _ = s.TokenByHash(ctx, "hash1")
+	if tok.RevokedAt == nil {
+		t.Fatal("password change must revoke tokens")
+	}
+	if list, _ := s.ListTokens(ctx, u.ID, TokenDevice); len(list) != 0 {
+		t.Fatalf("revoked tokens must not be listed: %v", list)
+	}
+}
+
+func TestRevokeTokenIsScopedToOwner(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	a, _ := s.CreateUser(ctx, "a", "A", "h", RoleUser)
+	b, _ := s.CreateUser(ctx, "b", "B", "h", RoleUser)
+	tok, _ := s.CreateToken(ctx, a.ID, TokenDevice, "d", "h1", nil)
+	if err := s.RevokeToken(ctx, tok.ID, b.ID, time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another user must not revoke, got %v", err)
+	}
+	if err := s.RevokeToken(ctx, tok.ID, a.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDisableUserRevokesTokens(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	u, _ := s.CreateUser(ctx, "c", "C", "h", RoleUser)
+	s.CreateToken(ctx, u.ID, TokenSession, "s", "h2", nil)
+	d := true
+	if err := s.UpdateUser(ctx, u.ID, UserUpdate{Disabled: &d}); err != nil {
+		t.Fatal(err)
+	}
+	tok, owner, _ := s.TokenByHash(ctx, "h2")
+	if tok.RevokedAt == nil || !owner.Disabled {
+		t.Fatalf("token revoked=%v disabled=%v", tok.RevokedAt, owner.Disabled)
+	}
+}
+
+func TestZonesAndGrants(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	u, _ := s.CreateUser(ctx, "d", "D", "h", RoleUser)
+	z, err := s.CreateZone(ctx, "Kitchen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateZone(ctx, "kitchen"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("want ErrConflict, got %v", err)
+	}
+	if err := s.SetGrants(ctx, u.ID, []Grant{{"zone", z.ID, LevelControl}, {"device", "dev1", LevelRead}}); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ := s.ListGrants(ctx, u.ID)
+	if len(gs) != 2 {
+		t.Fatalf("grants = %v", gs)
+	}
+	if err := s.DeleteZone(ctx, z.ID); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ = s.ListGrants(ctx, u.ID)
+	if len(gs) != 1 || gs[0].Scope != "device" {
+		t.Fatalf("deleting a zone must drop its grants: %v", gs)
+	}
+	if err := s.SetGrants(ctx, u.ID, []Grant{{"zone", "x", "bogus"}}); err == nil {
+		t.Fatal("invalid level must be rejected by the schema")
+	}
+}
+
+func TestAuditNewestFirst(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	s.Audit(ctx, "a", "one", "", "")
+	s.Audit(ctx, "a", "two", "", "")
+	l, _ := s.ListAudit(ctx, 10)
+	if len(l) != 2 || l[0].Action != "two" {
+		t.Fatalf("audit = %v", l)
+	}
+}
+
+func TestPersistenceAndOnlineBackup(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "iaut.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.CreateUser(ctx, "e", "E", "h", RoleAdmin)
+	snap := filepath.Join(dir, "snap.db")
+	if err := s.Backup(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	for _, p := range []string{path, snap} {
+		s2, err := Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := s2.CountUsers(ctx); n != 1 {
+			t.Fatalf("%s: users = %d", p, n)
+		}
+		s2.Close()
+	}
+	if err := os.Remove(snap); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationsAreIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 2; i++ {
+		s, err := Open(filepath.Join(dir, "x.db"))
+		if err != nil {
+			t.Fatalf("open #%d: %v", i, err)
+		}
+		s.Close()
+	}
+}

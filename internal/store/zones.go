@@ -1,0 +1,159 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+type Zone struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Store) CreateZone(ctx context.Context, name string) (Zone, error) {
+	z := Zone{ID: newID(), Name: name}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO zones(id,name) VALUES (?,?)`, z.ID, z.Name)
+	if isUnique(err) {
+		return Zone{}, ErrConflict
+	}
+	return z, err
+}
+
+func (s *Store) ListZones(ctx context.Context) ([]Zone, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name FROM zones ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Zone
+	for rows.Next() {
+		var z Zone
+		if err := rows.Scan(&z.ID, &z.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, z)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetZone(ctx context.Context, id string) (Zone, error) {
+	var z Zone
+	err := s.db.QueryRowContext(ctx, `SELECT id,name FROM zones WHERE id=?`, id).Scan(&z.ID, &z.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Zone{}, ErrNotFound
+	}
+	return z, err
+}
+
+func (s *Store) DeleteZone(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM grants WHERE scope='zone' AND scope_id=?`, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM zones WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+type Level string
+
+const (
+	LevelRead    Level = "read"
+	LevelControl Level = "control"
+)
+
+func (l Level) Valid() bool { return l == LevelRead || l == LevelControl }
+
+// Grant gives a user access to a zone (and every device in it) or to a single device.
+type Grant struct {
+	Scope   string `json:"scope"` // "zone" or "device"
+	ScopeID string `json:"scopeId"`
+	Level   Level  `json:"level"`
+}
+
+// SetGrants replaces all grants of a user.
+func (s *Store) SetGrants(ctx context.Context, userID string, grants []Grant) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM grants WHERE user_id=?`, userID); err != nil {
+		return err
+	}
+	for _, g := range grants {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO grants(user_id,scope,scope_id,level) VALUES (?,?,?,?)`,
+			userID, g.Scope, g.ScopeID, string(g.Level)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ListGrants(ctx context.Context, userID string) ([]Grant, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT scope,scope_id,level FROM grants WHERE user_id=? ORDER BY scope,scope_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Grant
+	for rows.Next() {
+		var g Grant
+		var l string
+		if err := rows.Scan(&g.Scope, &g.ScopeID, &l); err != nil {
+			return nil, err
+		}
+		g.Level = Level(l)
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+type AuditEntry struct {
+	ID     int64     `json:"id"`
+	Time   time.Time `json:"time"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	Detail string    `json:"detail"`
+}
+
+func (s *Store) Audit(ctx context.Context, actor, action, target, detail string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,target,detail) VALUES (?,?,?,?,?)`,
+		time.Now().Unix(), actor, action, target, detail)
+	return err
+}
+
+// ListAudit returns the most recent entries first.
+func (s *Store) ListAudit(ctx context.Context, limit int) ([]AuditEntry, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,ts,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		var ts int64
+		if err := rows.Scan(&e.ID, &ts, &e.Actor, &e.Action, &e.Target, &e.Detail); err != nil {
+			return nil, err
+		}
+		e.Time = time.Unix(ts, 0).UTC()
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
