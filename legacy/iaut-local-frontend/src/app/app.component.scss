@@ -1,0 +1,22 @@
+@import '~@angular/material/theming';
+@import '../scss/theme.scss';
+
+.menu-info {
+  width: 100%;
+  text-align: center;
+}
+
+.lang-select {
+  background: none;
+  color: black;
+  border: none;
+  text-align-last: end;
+}
+
+.lang-option {
+  color: black;
+}
+
+.app-body {
+  height: 100vh;
+}

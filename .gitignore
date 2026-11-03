@@ -1,0 +1,22 @@
+# Secrets
+*.pem
+*.key
+*.cert
+*.srl
+keys.txt
+*credentials*.json
+.env
+.env.*
+vault/
+# Build output
+bin/
+dist/
+node_modules/
+.angular/
+*.test
+coverage/
+# Local data
+data/
+*.db
+*.db-wal
+*.db-shm

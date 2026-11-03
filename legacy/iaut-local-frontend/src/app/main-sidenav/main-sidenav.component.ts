@@ -1,0 +1,116 @@
+import { Component, OnInit, ViewChild } from '@angular/core';
+import {
+  MatSidenav,
+  MatSidenavContainer,
+  MatIconModule,
+  MatTooltipModule
+} from '@angular/material';
+import { MediaObserver } from '@angular/flex-layout';
+import { trigger, state, style, animate, transition } from '@angular/animations';
+
+import { AuthService } from '../service/auth.service';
+import { MainSidenavService } from '../service/main-sidenav.service';
+
+import { sideNavOptions } from './side-options';
+
+
+
+@Component({
+  selector: 'app-main-sidenav',
+  templateUrl: './main-sidenav.component.html',
+  styleUrls: ['./main-sidenav.component.scss'],
+  animations: [
+    // Each unique animation requires its own trigger. The first argument of the trigger function is the name
+    trigger('rotatedState', [
+      state('default', style({ transform: 'rotate(0)' })),
+      state('rotated', style({ transform: 'rotate(180deg)' })),
+      transition('rotated => default', animate('200ms ease-out')),
+      transition('default => rotated', animate('200ms ease-in'))
+    ])
+  ]
+})
+export class MainSidenavComponent implements OnInit {
+  @ViewChild('mainSidenav', null) public sidenav: MatSidenav;
+  @ViewChild('mainSidenavContainer', null) public sidenavContainer: MatSidenavContainer;
+  userLoginStatus
+  iconsOnly = true
+  state: string = 'default'
+  sideNavOptions = sideNavOptions
+
+  constructor(
+    public media: MediaObserver,
+    public auth: AuthService,
+    private mainSidenav: MainSidenavService
+  ) { }
+
+  ngOnInit() {
+    this.mainSidenav.sideNavToggleSubject.subscribe((action) => {
+      switch (action) {
+        case "open":
+          this.sidenav.open();
+          break;
+
+        case "close":
+          this.sidenav.close();
+          break;
+
+        case "toggle":
+          this.sidenav.toggle();
+          break;
+
+        case "resize":
+          this.resizeSidenav();
+          break;
+
+        default:
+          console.log("wrong sidenav action");
+          break;
+      }
+    });
+
+    this.auth.user$.subscribe((user) => {
+      if (user != null) {
+        setTimeout(() => {
+          this.sidenavContainer.updateContentMargins();
+        }, 100);
+      }
+    });
+
+    this.media.media$.subscribe((change) => {
+      if (change.mqAlias == 'xs') {
+        this.openIcons();
+      } else {
+        this.closeIcons();
+      }
+    });
+  }
+
+  public resizeSidenav() {
+    setTimeout(() => {
+      this.sidenavContainer.updateContentMargins();
+    }, 100);
+  }
+
+  public toggleIcons() {
+    this.iconsOnly = !this.iconsOnly;
+    this.resizeSidenav();
+    this.rotateIcon();
+  }
+
+  public closeIcons() {
+    this.iconsOnly = false;
+    this.resizeSidenav();
+    this.rotateIcon();
+  }
+
+  public openIcons() {
+    this.iconsOnly = true;
+    this.resizeSidenav();
+    this.rotateIcon();
+  }
+
+  rotateIcon() {
+    this.state = (!this.iconsOnly ? 'rotated' : 'default');
+  }
+
+}

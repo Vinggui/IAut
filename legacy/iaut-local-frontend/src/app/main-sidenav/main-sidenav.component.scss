@@ -1,0 +1,22 @@
+@import '~@angular/material/theming';
+@import '../../scss/theme.scss';
+
+.sidenav-item {
+  color: white;
+}
+
+.avatar-card-small-screen {
+  padding: 5px 5px 0;
+  transition: none !important;
+  box-shadow: none !important;
+}
+
+.bottomOptions {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+}
+
+.active-list-item {
+  color: mat-color($my-theme-accent) !important;
+}

@@ -1,0 +1,11 @@
+<div *ngIf="user?.photoURL; else noPic">
+  <img [ngStyle]="avatarStyle()" class="circleStyle" [src]="user.photoURL">
+</div>
+
+<ng-template #noPic>
+  <div [ngStyle]="avatarStyle()" class="circleStyle">
+    <div [ngStyle]="initialsStyle()" class="initialsStyle">
+      {{displayNameInitials}}
+    </div>
+  </div>
+</ng-template>

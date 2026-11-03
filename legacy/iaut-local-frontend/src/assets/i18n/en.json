@@ -1,0 +1,79 @@
+{
+	"dashboard": {
+		"sharedEnvironments": "Shared Environments",
+		"title": "Dashboard",
+		"userEnvs": {
+			"text": "These are your environments. Check who has access to it."
+		},
+		"yourEnvironments": "Your Environments"
+	},
+	"greetings": {
+		"welcomeText": "<div class=\"mat-display-1\">Welcome to IAut!</div>\n<div class=\"mat-headline\">This is your rural and home automation center.</div>\n<div class=\"mat-headline\">Login to access all the features or create an account!</div>"
+	},
+	"login": {
+		"form": {
+			"createAccountButtonText": "CREATE AN ACCOUNT",
+			"dontHaveAnAccountText": "Don't have an account?",
+			"emailErrorPatternText": "Please enter a valid email address",
+			"emailErrorRequiredText": "Email is required",
+			"emailText": "Email",
+			"forgotPasswordText": "Forgot Password?",
+			"loginButtonText": "LOGIN",
+			"loginInvalid": "Access denied. E-mail or password does not match!",
+			"orLabelText": "OR",
+			"passwordErrorRequiredText": "Password is required",
+			"passwordMinSize": "Must have 6 character or more.",
+			"passwordText": "Password",
+			"rememberMeText": "Remember Me",
+			"titleText": "Login to your account"
+		},
+		"success": {
+			"godashboard": "Go to dashboard",
+			"greeting": "You are logged in!"
+		}
+	},
+	"mainSidenav": {
+		"configuration": "Configurations",
+		"devices": "Devices",
+		"drivers": "Drivers",
+		"help": "Help",
+		"hide": "Hide",
+		"home": "Home",
+		"login": "Login",
+		"rules": "Rules",
+		"schedules": "Schedules"
+	},
+	"notFound": {
+		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"mat-headline\">Page was not found.</div>\n<div class=\"mat-headline\">Please, try another option.</div>"
+	},
+	"register": {
+		"form": {
+			"alreadyHaveAccountText": "Already have an account?",
+			"birthday": "Birthday",
+			"createAccountButtonText": "CREATE AN ACCOUNT",
+			"emailErrorPatternText": "Please enter a valid email address",
+			"emailErrorRequiredText": "Email is required",
+			"emailText": "Email",
+			"firstAccessText": "Create an account for your first access",
+			"fullName": "Full name",
+			"loginButtonText": "LOGIN",
+			"nameErrorRequiredText": "Name should have at least 2 character",
+			"nameText": "Name",
+			"passwordConfirmationErrorRequiredText": "Password confirmation is required",
+			"passwordConfirmationText": "Password Confirmation",
+			"passwordErrorMatchText": "Password must match",
+			"passwordErrorRequiredText": "Password is required",
+			"passwordText": "Password",
+			"readAncAcceptText": "I read and accept",
+			"termsAndConditionsText": "terms and conditions",
+			"titleText": "Create an account"
+		}
+	},
+	"title": {
+		"avatar": {
+			"account": "Account",
+			"dashboard": "Dashboard",
+			"logout": "Logout"
+		}
+	}
+}

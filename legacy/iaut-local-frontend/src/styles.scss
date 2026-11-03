@@ -1,0 +1,35 @@
+/* You can add global styles to this file, and also import other style files */
+/* Add application styles & imports to this file! */
+@import '~@angular/material/theming';
+
+// always include only once per project
+@include mat-core();
+
+// import my-theme
+@import './scss/theme.scss';
+
+// import custom componenet themes
+@import './scss/custom-component-themes.scss';
+
+// specify theme class eg: <body class="my-theme"> ... </body>
+.my-theme {
+  // use our theme with angular-material-theme mixin
+    @include angular-material-theme($my-theme);
+
+    @include custom-components-theme($my-theme, $my-theme-info, $my-theme-success, $my-theme-warning, $my-theme-error);
+}
+
+/* You can add global styles to this file, and also import other style files */
+
+html,
+body {
+    height: 100vh;
+}
+
+body {
+    margin: 0;
+}
+
+.fill-space {
+  flex: 1 1 auto;
+}

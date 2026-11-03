@@ -1,0 +1,48 @@
+<div *ngIf="auth.user$ | async as user;" fxLayout="column" fxFlex>
+  <button mat-icon-button
+         [matMenuTriggerFor]="menu"
+         [matTooltip]="user.displayName">
+    <app-avatar-generator></app-avatar-generator>
+    <!-- <mat-icon>expand_more</mat-icon> -->
+  </button>
+</div>
+
+<!-- Avatar menu openned -->
+<mat-menu #menu="matMenu" xPosition="before">
+  <div class="user-menu-container">
+    <mat-card style="padding: 0; transition: none !important; box-shadow: none !important;">
+      <mat-card-header>
+        <div mat-card-avatar
+              style="background-size: cover; .mat-elevation-z0">
+              <app-avatar-generator></app-avatar-generator>
+        </div>
+        <mat-card-title style="margin: 0px;">
+          {{(auth.user$ | async)?.displayName}}
+        </mat-card-title>
+        <mat-card-subtitle style="margin: 0px;">
+          {{(auth.user$ | async)?.email}}
+        </mat-card-subtitle>
+      </mat-card-header>
+    </mat-card>
+    <button mat-menu-item routerLink="/account">
+      <mat-icon>account_circle</mat-icon>
+      <span
+        i18n="Go to profile editing button|The option for user to access their profile@@menuAvatarOptionAccount" translate>title.avatar.account
+      </span>
+    </button>
+    <button mat-menu-item routerLink="/dashboard">
+      <mat-icon>donut_small</mat-icon>
+      <span
+        i18n="Go to dashboard button|The option for user to access their dashboard@@menuAvatarOptionDashboard"
+        translate>title.avatar.dashboard
+      </span>
+    </button>
+    <button mat-menu-item (click)="auth.signOut()">
+      <mat-icon>emoji_people</mat-icon>
+      <span
+        i18n="Logout button|The option for user to logout@@menuAvatarOptionLogout"
+        translate>title.avatar.logout
+      </span>
+    </button>
+  </div>
+</mat-menu>

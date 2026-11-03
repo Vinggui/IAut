@@ -1,0 +1,114 @@
+<div *ngIf="auth.user$ | async as user; else accessTemplate">
+  HI
+  <button (click)="testSignUp()" mat-raised-button color="primary">
+    {{ 'login.form.loginButtonText' | translate }}
+  </button>
+</div>
+
+<ng-template #accessTemplate>
+  <div *ngIf="isFirstAccess; then firstAccessTemplate else loginTemplate"></div>
+</ng-template>
+
+<ng-template #loginTemplate>
+  <div class="card">
+    <h4 class="card-header">{{ 'login.form.titleText' | translate }}</h4>
+    <div class=" card-body">
+      <form [formGroup]="loginForm" class="full-width" (ngSubmit)="doLogin()" (keydown)="keyDownFunction($event)">
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'login.form.emailText' | translate }}</mat-label>
+          <input matInput placeholder="{{ 'login.form.emailText' | translate }}" formControlName="email">
+          <mat-error *ngIf="loginForm.get('email').invalid">{{ 'login.form.emailErrorPatternText' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'login.form.passwordText' | translate }}</mat-label>
+          <input matInput [type]="hidePwd ? 'password' : 'text'"
+            placeholder="{{ 'login.form.passwordText' | translate }}" formControlName="password">
+          <button type="button" mat-icon-button matSuffix (click)="hidePwd = !hidePwd">
+            <mat-icon>{{hidePwd ? 'visibility_off' : 'visibility'}}</mat-icon>
+          </button>
+          <mat-error *ngIf="loginForm.get('password').invalid">{{ 'login.form.passwordMinSize' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+        <mat-error *ngIf="loginInvalid">{{ 'login.form.loginInvalid' | translate  }}
+        </mat-error>
+
+        <div fxLayoutAlign="center">
+          <button type="submit" mat-raised-button [disabled]="!loginForm.valid || loading" color="primary">
+            <span fxLayout="row" fxLayoutAlign="center center">
+              <mat-spinner [diameter]="20" *ngIf="loading"></mat-spinner>
+              {{ 'login.form.loginButtonText' | translate }}
+            </span>
+          </button>
+        </div>
+
+      </form>
+    </div>
+  </div>
+</ng-template>
+
+<ng-template #firstAccessTemplate>
+  <div class="card">
+    <h4 class="card-header">{{ 'register.form.firstAccessText' | translate }}</h4>
+    <div class=" card-body">
+      <form [formGroup]="registerForm" class="full-width" (ngSubmit)="doSignUp()" (keydown)="keyDownFunction($event)">
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'register.form.fullName' | translate }}</mat-label>
+          <input matInput placeholder="{{ 'register.form.fullName' | translate }}" formControlName="fullName">
+          <mat-error *ngIf="registerForm.get('fullName').invalid">
+            {{ 'register.form.nameErrorRequiredText' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'login.form.emailText' | translate }}</mat-label>
+          <input matInput placeholder="{{ 'login.form.emailText' | translate }}" formControlName="email">
+          <mat-error *ngIf="registerForm.get('email').invalid">{{ 'login.form.emailErrorPatternText' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'register.form.birthday' | translate }}</mat-label>
+          <input matInput [matDatepicker]="picker" formControlName="birthday">
+          <mat-datepicker-toggle matSuffix [for]="picker"></mat-datepicker-toggle>
+          <mat-datepicker #picker></mat-datepicker>
+        </mat-form-field>
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'login.form.passwordText' | translate }}</mat-label>
+          <input matInput [type]="hidePwd ? 'password' : 'text'"
+            placeholder="{{ 'login.form.passwordText' | translate }}" formControlName="password">
+          <button type="button" mat-icon-button matSuffix (click)="hidePwd = !hidePwd">
+            <mat-icon>{{hidePwd ? 'visibility_off' : 'visibility'}}</mat-icon>
+          </button>
+          <mat-error *ngIf="registerForm.get('password').invalid">{{ 'login.form.passwordMinSize' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+
+        <mat-form-field hideRequiredMarker class="full-width" appearance="fill">
+          <mat-label>{{ 'register.form.passwordConfirmationText' | translate }}</mat-label>
+          <input matInput [type]="hidePwd ? 'password' : 'text'"
+            placeholder="{{ 'register.form.passwordConfirmationText' | translate }}" formControlName="confirmPass">
+          <mat-error *ngIf="registerForm.get('confirmPass').invalid">
+            {{ 'register.form.passwordErrorMatchText' | translate  }}
+          </mat-error>
+        </mat-form-field>
+
+        <div fxLayoutAlign="center">
+          <button type="submit" mat-raised-button [disabled]="!registerForm.valid || loading" color="primary">
+            <span fxLayout="row" fxLayoutAlign="center center">
+              <mat-spinner [diameter]="20" *ngIf="loading"></mat-spinner>
+              {{ 'register.form.createAccountButtonText' | translate }}
+            </span>
+          </button>
+        </div>
+
+      </form>
+    </div>
+  </div>
+</ng-template>

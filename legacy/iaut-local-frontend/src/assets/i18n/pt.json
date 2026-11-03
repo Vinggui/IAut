@@ -1,0 +1,79 @@
+{
+	"dashboard": {
+		"sharedEnvironments": "Ambientes Compartilhados",
+		"title": "Painel de Controle",
+		"userEnvs": {
+			"text": "Estes são seus ambientes. Verifique quem tem acesso a ele."
+		},
+		"yourEnvironments": "Seus Ambientes"
+	},
+	"greetings": {
+		"welcomeText": "<div class=\"mat-display-1\">Bem-vindo ao IAut!</div>\n<div class=\"mat-headline\">Este é o seu centro automação rural e residencial.</div>\n<div class=\"mat-headline\">Faça login para acessar todos os recursos ou criar uma conta!</div>"
+	},
+	"login": {
+		"form": {
+			"createAccountButtonText": "CRIAR CONTA",
+			"dontHaveAnAccountText": "Não tem uma conta?",
+			"emailErrorPatternText": "Digite um endereço de e-mail válido",
+			"emailErrorRequiredText": "E-mail é obrigatório",
+			"emailText": "E-mail",
+			"forgotPasswordText": "Esqueceu a senha?",
+			"loginButtonText": "ENTRAR",
+			"loginInvalid": "Acesso negado. E-mail ou senha inválido!",
+			"orLabelText": "OU",
+			"passwordErrorRequiredText": "A senha é necessária",
+			"passwordMinSize": "Deve conter 6 ou mais dígitos.",
+			"passwordText": "Senha",
+			"rememberMeText": "Lembrar login",
+			"titleText": "Faça login na sua conta"
+		},
+		"success": {
+			"godashboard": "Ir para o painel de controle",
+			"greeting": "Você está logado!"
+		}
+	},
+	"mainSidenav": {
+		"configuration": "Configurações",
+		"devices": "Dispositívos",
+		"drivers": "Drivers",
+		"help": "Ajuda",
+		"hide": "Ocultar",
+		"home": "Início",
+		"login": "Logar",
+		"rules": "Regras",
+		"schedules": "Eventos"
+	},
+	"notFound": {
+		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"mat-headline\">A página não foi encontrada.</div>\n<div class=\"mat-headline\">Por favor, tente outra opção.</div>"
+	},
+	"register": {
+		"form": {
+			"alreadyHaveAccountText": "Já tem uma conta?",
+			"birthday": "Data de Aniversário",
+			"createAccountButtonText": "CRIAR CONTA",
+			"emailErrorPatternText": "Digite um endereço de e-mail válido",
+			"emailErrorRequiredText": "E-mail é obrigatório",
+			"emailText": "E-mail",
+			"firstAccessText": "Crie uma conta para seu primeiro acesso",
+			"fullName": "Nome completo",
+			"loginButtonText": "ENTRAR",
+			"nameErrorRequiredText": "O nome deve ter pelo menos 2 caracteres",
+			"nameText": "Nome",
+			"passwordConfirmationErrorRequiredText": "É necessária a confirmação da senha",
+			"passwordConfirmationText": "Confirme a Senha",
+			"passwordErrorMatchText": "A senha deve corresponder",
+			"passwordErrorRequiredText": "A senha é necessária",
+			"passwordText": "Senha",
+			"readAncAcceptText": "Eu leio e aceito",
+			"termsAndConditionsText": "termos e Condições",
+			"titleText": "Criar uma conta"
+		}
+	},
+	"title": {
+		"avatar": {
+			"account": "Conta",
+			"dashboard": "Painel de controle",
+			"logout": "Sair"
+		}
+	}
+}
