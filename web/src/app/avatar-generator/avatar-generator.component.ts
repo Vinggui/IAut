@@ -35,7 +35,7 @@ export class AvatarGeneratorComponent implements OnInit {
     if (!displayName) {
       return null;
     }
-    const initialsRegExp: RegExpMatchArray = displayName.match(/\b\w/g) || [];
+    const initialsRegExp: string[] = displayName.match(/\b\w/g) || [];
     const initials = ((initialsRegExp.shift() || '') + (initialsRegExp.pop() || '')).toUpperCase();
     return initials;
   }
