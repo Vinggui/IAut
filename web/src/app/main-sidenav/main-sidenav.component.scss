@@ -1,4 +1,4 @@
-@import '~@angular/material/theming';
+@use '~@angular/material' as mat;
 @import '../../scss/theme.scss';
 
 .sidenav-item {
@@ -18,5 +18,5 @@
 }
 
 .active-list-item {
-  color: mat-color($my-theme-accent) !important;
+  color: mat.get-color-from-palette($my-theme-accent) !important;
 }

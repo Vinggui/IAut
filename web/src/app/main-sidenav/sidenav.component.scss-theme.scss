@@ -1,4 +1,4 @@
-@import '~@angular/material/theming';
+@use '~@angular/material' as mat;
 @mixin sidenav-component-theme($theme) {
   // retrieve variables from theme 
   // (all possible variables, use only what you really need)
@@ -12,18 +12,21 @@
   .mat-sidenav {
     // let's take mat-toolbar's default theme
     // ref: https://github.com/angular/material2/blob/88601fa51d581f538468a9b63890b0e285e519cb/src/lib/toolbar/_toolbar-theme.scss#L39
-    background-color: mat-color($background, app-bar);
-    color: mat-color($foreground, text);
+    background-color: mat.get-color-from-palette($background, app-bar);
+    color: mat.get-color-from-palette($foreground, text);
 
     // now, mat-toolbar's colored themes
     &[color=primary]{
-      @include _mat-toolbar-color($primary);
+      background-color: mat.get-color-from-palette($primary);
+      color: mat.get-color-from-palette($primary, default-contrast);
     }
     &[color=accent]{
-      @include _mat-toolbar-color($accent);
+      background-color: mat.get-color-from-palette($accent);
+      color: mat.get-color-from-palette($accent, default-contrast);
     }
     &[color=warn]{
-      @include _mat-toolbar-color($warn);
+      background-color: mat.get-color-from-palette($warn);
+      color: mat.get-color-from-palette($warn, default-contrast);
     }
   }
 }
