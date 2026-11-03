@@ -31,10 +31,20 @@
       <app-avatar-button class="hide-xs"></app-avatar-button>
 
     </mat-toolbar-row>
+    <!-- Appears only after a short delay (CSS) so quick requests do not flash it -->
+    @if (net.busy()) {
+      <mat-progress-bar class="busy-bar" mode="indeterminate" data-testid="busy-bar"
+        [attr.aria-label]="'common.loading' | translate"></mat-progress-bar>
+    }
   </mat-toolbar>
 
   <app-main-sidenav class="grow">
     <main>
+      @if (net.offline()) {
+        <div class="conn-banner" role="status" data-testid="offline-banner">
+          <mat-icon>cloud_off</mat-icon>{{ 'conn.offline' | translate }}
+        </div>
+      }
       <router-outlet  style="margin-top: 80px;"></router-outlet>
     </main>
   </app-main-sidenav>

@@ -1,36 +1,45 @@
 {
-	"dashboard": {
-		"sharedEnvironments": "Shared Environments",
-		"title": "Dashboard",
-		"userEnvs": {
-			"text": "These are your environments. Check who has access to it."
-		},
-		"yourEnvironments": "Your Environments"
+	"common": {
+		"loading": "Loading…",
+		"retry": "Retry",
+		"refresh": "Refresh",
+		"cancel": "Cancel",
+		"delete": "Delete",
+		"save": "Save",
+		"close": "Close"
 	},
-	"greetings": {
-		"welcomeText": "<div class=\"iaut-display\">Welcome to IAut!</div>\n<div class=\"iaut-headline\">This is your rural and home automation center.</div>\n<div class=\"iaut-headline\">Login to access all the features or create an account!</div>"
+	"conn": {
+		"offline": "Cannot reach the IAUT kernel. Retrying…"
+	},
+	"drivers": {
+		"title": "Drivers",
+		"empty": "No drivers are installed yet.",
+		"loadFailed": "Could not load the drivers.",
+		"restarts": "Restarted {{count}} time(s)",
+		"state": {
+			"stopped": "Stopped",
+			"starting": "Starting",
+			"ready": "Ready",
+			"failed": "Failed",
+			"broken": "Disabled after repeated failures"
+		}
+	},
+	"error": {
+		"offline": "Cannot reach the IAUT kernel. Check that it is running.",
+		"unauthorized": "Your session is no longer valid.",
+		"forbidden": "You are not allowed to do that.",
+		"notFound": "Not found.",
+		"conflict": "That already exists or conflicts with the current state.",
+		"locked": "Too many attempts. Please wait a few minutes.",
+		"generic": "Something went wrong. Please try again."
 	},
 	"login": {
-		"form": {
-			"createAccountButtonText": "CREATE AN ACCOUNT",
-			"dontHaveAnAccountText": "Don't have an account?",
-			"emailErrorPatternText": "Please enter a valid email address",
-			"emailErrorRequiredText": "Email is required",
-			"emailText": "Email",
-			"forgotPasswordText": "Forgot Password?",
-			"loginButtonText": "LOGIN",
-			"loginInvalid": "Access denied. E-mail or password does not match!",
-			"orLabelText": "OR",
-			"passwordErrorRequiredText": "Password is required",
-			"passwordMinSize": "Must have 6 character or more.",
-			"passwordText": "Password",
-			"rememberMeText": "Remember Me",
-			"titleText": "Login to your account"
-		},
-		"success": {
-			"godashboard": "Go to dashboard",
-			"greeting": "You are logged in!"
-		}
+		"title": "Sign in",
+		"subtitle": "Access your home",
+		"username": "Username",
+		"password": "Password",
+		"submit": "Sign in",
+		"invalid": "Wrong username or password."
 	},
 	"mainSidenav": {
 		"configuration": "Configurations",
@@ -41,33 +50,21 @@
 		"home": "Home",
 		"login": "Login",
 		"rules": "Rules",
-		"schedules": "Schedules"
+		"schedules": "Schedules",
+		"zones": "Zones",
+		"users": "Users"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
 	},
-	"register": {
-		"form": {
-			"alreadyHaveAccountText": "Already have an account?",
-			"birthday": "Birthday",
-			"createAccountButtonText": "CREATE AN ACCOUNT",
-			"emailErrorPatternText": "Please enter a valid email address",
-			"emailErrorRequiredText": "Email is required",
-			"emailText": "Email",
-			"firstAccessText": "Create an account for your first access",
-			"fullName": "Full name",
-			"loginButtonText": "LOGIN",
-			"nameErrorRequiredText": "Name should have at least 2 character",
-			"nameText": "Name",
-			"passwordConfirmationErrorRequiredText": "Password confirmation is required",
-			"passwordConfirmationText": "Password Confirmation",
-			"passwordErrorMatchText": "Password must match",
-			"passwordErrorRequiredText": "Password is required",
-			"passwordText": "Password",
-			"readAncAcceptText": "I read and accept",
-			"termsAndConditionsText": "terms and conditions",
-			"titleText": "Create an account"
-		}
+	"setup": {
+		"title": "Welcome to IAUT",
+		"subtitle": "Create the first administrator to get started",
+		"displayName": "Display name",
+		"passwordHint": "At least 8 characters",
+		"confirm": "Confirm password",
+		"mismatch": "Passwords do not match",
+		"create": "Create administrator"
 	},
 	"theme": {
 		"system": "Theme: follow system",
@@ -76,9 +73,43 @@
 	},
 	"title": {
 		"avatar": {
-			"account": "Account",
-			"dashboard": "Dashboard",
 			"logout": "Logout"
 		}
+	},
+	"users": {
+		"title": "Users",
+		"add": "Add user",
+		"create": "Create user",
+		"role": "Role",
+		"roles": {
+			"admin": "Administrator",
+			"user": "User",
+			"guest": "Guest (read only)"
+		},
+		"you": "you",
+		"disabled": "disabled",
+		"disable": "Disable",
+		"enable": "Enable",
+		"permissions": "Permissions",
+		"permissionsFor": "Permissions for {{name}}",
+		"noZones": "Create a zone first, then grant access to it.",
+		"access": {
+			"none": "None",
+			"read": "View",
+			"control": "Control"
+		},
+		"deleteTitle": "Delete user?",
+		"deleteMessage": "Delete {{name}}? This cannot be undone.",
+		"lastAdmin": "There must always be one active administrator.",
+		"loadFailed": "Could not load the users."
+	},
+	"zones": {
+		"title": "Zones",
+		"name": "Zone name",
+		"add": "Add zone",
+		"empty": "No zones yet.",
+		"loadFailed": "Could not load the zones.",
+		"deleteTitle": "Delete zone?",
+		"deleteMessage": "Delete \"{{name}}\"? Permissions granted on this zone are removed."
 	}
 }

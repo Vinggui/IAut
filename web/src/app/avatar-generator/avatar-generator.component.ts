@@ -3,7 +3,7 @@ import { AuthService } from '../service/auth.service';
 
 import { Observable, of } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
-import { User } from '../db-models/user.model';
+import { User } from '../core/models';
 
 @Component({
     selector: 'app-avatar-generator',
@@ -29,7 +29,7 @@ export class AvatarGeneratorComponent implements OnInit {
   ngOnInit() {
     this.auth.user$.subscribe((user: User) => {
       this.user = user;
-      this.displayNameInitials = user ? this.getDisplayNameInitials(user.displayName) : null;
+      this.displayNameInitials = user ? this.getDisplayNameInitials(user.displayName || user.name) : null;
     });
   }
 
@@ -44,11 +44,9 @@ export class AvatarGeneratorComponent implements OnInit {
 
   public avatarStyle() {
     var style = {};
-    if (!this.user || !this.user.photoURL) {
-        style['background-color']= 'darkred';
-        style['width.px']= String(this.size);
-        style['height.px']= String(this.size);
-    }
+    style['background-color']= 'darkred';
+    style['width.px']= String(this.size);
+    style['height.px']= String(this.size);
 
 
     if(this.shape === "circle") {

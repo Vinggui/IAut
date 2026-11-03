@@ -1,11 +1,26 @@
 import { NgModule } from '@angular/core';
 import { Routes, RouterModule } from '@angular/router';
-// import { LoggedInGuard  } from 'ngx-auth-firebaseui';
 
-import { PagesComponent } from './pages/pages.component';
+import { adminGuard, authGuard } from './core/guards';
 
 const routes: Routes = [
-  { path: '', redirectTo: '/welcome', pathMatch: 'full' }
+  { path: '', redirectTo: '/drivers', pathMatch: 'full' },
+  { path: 'login', loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent) },
+  {
+    path: 'drivers',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/drivers/drivers.component').then(m => m.DriversComponent)
+  },
+  {
+    path: 'zones',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/zones/zones.component').then(m => m.ZonesComponent)
+  },
+  {
+    path: 'users',
+    canActivate: [adminGuard],
+    loadComponent: () => import('./features/users/users.component').then(m => m.UsersComponent)
+  }
 ];
 
 @NgModule({

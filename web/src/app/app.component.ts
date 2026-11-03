@@ -6,6 +6,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { MainSidenavService } from './service/main-sidenav.service';
 import { ThemeService } from './service/theme.service';
 import { LanguageService } from './service/language.service';
+import { NetworkStateService } from './core/network-state.service';
 
 @Component({
     selector: 'app-root',
@@ -22,6 +23,7 @@ export class AppComponent {
     public translate: TranslateService,
     public theme: ThemeService,
     public lang: LanguageService,
+    public net: NetworkStateService,
     private mainSidenav: MainSidenavService
   ) {
     lang.init();

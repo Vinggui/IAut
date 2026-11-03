@@ -33,3 +33,38 @@ $bp-xs: 599.98px;
   .hide-xs { display: none !important; }
   .welcome-row, .not-found-row { flex-direction: column; }
 }
+
+// Shared page layout
+.page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--iaut-space-3);
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--iaut-space-2);
+  margin-bottom: var(--iaut-space-3);
+
+  h1 { margin: 0; }
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: var(--iaut-space-3);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--iaut-space-2);
+  padding: var(--iaut-space-5) var(--iaut-space-3);
+  color: var(--mat-sys-on-surface-variant);
+  text-align: center;
+
+  mat-icon { font-size: 3rem; width: 3rem; height: 3rem; }
+}

@@ -17,3 +17,13 @@
 .active-list-item {
   color: var(--mat-sys-tertiary) !important;
 }
+
+mat-sidenav {
+  width: 16rem;
+  max-width: 85vw;
+  transition: width var(--iaut-transition);
+}
+
+mat-sidenav.collapsed {
+  width: 4.5rem;
+}

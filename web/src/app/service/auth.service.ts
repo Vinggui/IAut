@@ -1,174 +1,102 @@
-import { Injectable } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { BehaviorSubject, firstValueFrom } from 'rxjs';
 
-import PouchDB from 'pouchdb';
-import PouchAuth from 'pouchdb-authentication';
-PouchDB.plugin(PouchAuth);
+import { LoginResponse, User } from '../core/models';
+import { session } from '../core/session';
 
-import { Observable, of, defer, from, ReplaySubject } from 'rxjs';
-import { switchMap, catchError } from 'rxjs/operators';
-import { User } from '../db-models/user.model';
-
-@Injectable({
-  providedIn: 'root'
-})
+@Injectable({ providedIn: 'root' })
 export class AuthService {
-  user$: Observable<User>;
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
 
-  private lUsersDB: PouchDB.Database;
-  private userSubject: ReplaySubject<User>;
+  readonly user = signal<User | null>(null);
+  readonly needsSetup = signal(false);
+  /** True once the initial session check finished, so the UI can show skeletons until then. */
+  readonly ready = signal(false);
+  readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
-  constructor(
-    private router: Router
-  ) {
-    // this.lUsersDB = new PouchDB('http://10.0.0.42:5984/_users', {
-    //   fetch(url, opts) {
-    //     opts.credentials = 'include';
-    //     return PouchDB.fetch(url, opts);
-    //   },
-    //   skip_setup: true
-    // });
-    this.lUsersDB = new PouchDB('http://192.168.1.84:5984/_users', { skip_setup: true });
+  /** Kept for the shell components that subscribe to the current user. */
+  private readonly userSubject = new BehaviorSubject<User | null>(null);
+  readonly user$ = this.userSubject.asObservable();
 
-    this.recoverSession();
+  private initPromise?: Promise<void>;
 
-    this.userSubject = new ReplaySubject();
-
-    this.user$ = this.userSubject.asObservable();
+  init(): Promise<void> {
+    this.initPromise ??= this.restore();
+    return this.initPromise;
   }
 
-  private recoverSession() {
-    const recoveredSession = defer(() => from(this.lUsersDB.getSession())).pipe(
-      switchMap(response => {
-        console.log(response);
-        if (response.ok) {
-          if (!response.userCtx.name) {
-            return of(null);
-          } else {
-            return this.retrieveUserData(response.userCtx.name);
+  private async restore(): Promise<void> {
+    try {
+      if (session.get()) {
+        try {
+          const me = await firstValueFrom(this.http.get<{ user: User }>('/api/v1/me'));
+          this.setUser(me.user);
+          return;
+        } catch (e) {
+          // A rejected token is dropped; if the kernel is merely unreachable the token is kept for the retry.
+          if (e instanceof HttpErrorResponse && e.status === 401) {
+            session.clear();
           }
         }
-      }),
-      catchError(error => {
-        console.log('Recovering sessions');
-        console.log(error);
-        return of(null);
-      })
-    );
-    recoveredSession.subscribe(
-      (user) => { this.userSubject.next(user); },
-      (err) => { console.log(err); },
-      () => { }
-    );
-  }
-
-  private retrieveUserData(uid: string): Observable<User> {
-    return from(this.lUsersDB.getUser(uid)).pipe(
-      switchMap(response => {
-        if (response) {
-          const doc: User = {
-            uid: response._id,
-            email: (response as any).email,
-            displayName: (response as any).displayName,
-            birthday: (response as any).birthday,
-            roles: response.roles,
-          };
-          console.log(doc);
-          return of(doc);
-        }
-        return of(null);
-      }),
-      catchError(error => {
-        console.log('Recovering user data');
-        console.log(error);
-        return of(null);
-      })
-    );
-  }
-
-  async isFirstAccess() {
-    try {
-      const resp = await this.lUsersDB.info();
-      if (resp['error']) {
-        return false;
       }
-      return true;
-    } catch (err) {
-      console.log('Trying to verify for the first access');
-      console.log(err);
-      return false;
+      const s = await firstValueFrom(this.http.get<{ needsSetup: boolean }>('/api/v1/setup'));
+      this.needsSetup.set(s.needsSetup);
+    } catch {
+      /* kernel unreachable: the login page shows the offline banner and can retry */
+    } finally {
+      this.ready.set(true);
     }
   }
 
-  async signUp(userData: User, pwd: string) {
+  /** Re-runs the initial check, e.g. after the kernel comes back. */
+  retry(): Promise<void> {
+    this.initPromise = undefined;
+    this.ready.set(false);
+    return this.init();
+  }
+
+  async signIn(name: string, password: string): Promise<User> {
+    const r = await firstValueFrom(this.http.post<LoginResponse>('/api/v1/auth/login', { name, password }));
+    session.set(r.token);
+    this.needsSetup.set(false);
+    this.setUser(r.user);
+    return r.user;
+  }
+
+  async setup(name: string, displayName: string, password: string): Promise<User> {
+    await firstValueFrom(this.http.post('/api/v1/setup', { name, displayName, password }));
+    return this.signIn(name, password);
+  }
+
+  async signOut(): Promise<void> {
     try {
-      const ans = await this.lUsersDB.signUp(userData.email, pwd, {
-        metadata: {
-          displayName: userData.displayName,
-          birthday: userData.birthday
-        }
-      });
-      return true;
-    } catch (err) {
-      console.log(err);
-      return null;
+      await firstValueFrom(this.http.post('/api/v1/auth/logout', {}));
+    } catch {
+      /* the token is dropped locally either way */
     }
+    this.clear();
+    await this.router.navigate(['/login']);
   }
 
-  async signIn(email: string, pwd: string) {
-    try {
-      const ans = await this.lUsersDB.logIn(email, pwd);
-      console.log(ans);
-      this.recoverSession();
-      return true;
-    } catch (err) {
-      console.log(err);
-      return null;
+  /** Called by the HTTP interceptor when the server rejects our token. */
+  expire(): void {
+    if (!this.user()) {
+      return;
     }
+    this.clear();
+    void this.router.navigate(['/login']);
   }
 
-  async signOut() {
-    try {
-      const ans = await this.lUsersDB.logOut();
-      this.userSubject.next(null);
-    } catch (err) {
-      console.log(err);
-      return null;
-    }
-    return this.router.navigate(['/welcome']);
+  private clear(): void {
+    session.clear();
+    this.setUser(null);
   }
 
-  async updateUserData(user: User) {
-    const db = new PouchDB('http://10.0.0.42:5984/user_commands');
-
-    const device = {
-      identification: 'a@a',
-      registry: {
-        createdAt: '2020-08-05T16:43:34.556600549-07:00',
-        createdBy: 'deu certo',
-      },
-      commandType: 'device_input',
-
-      deviceInput: {
-        driverID: 'PMbNixmFx87HsVHS6iAz',
-        deviceAddress: 'asdasd',
-        deviceCode: 'sensor',
-        inputCode: 'in3',
-        value: 'begin',
-      },
-    };
-
-    const resp = await db.post(device);
-    // const userRef: AngularFirestoreDocument<User> = this.afs.doc(`users/${uid}`);
-
-    // const data = {
-    //   uid,
-    //   email,
-    //   displayName,
-    //   photoURL
-    // };
-
-    // return userRef.set(data, { merge: true });
-    return true;
+  private setUser(u: User | null): void {
+    this.user.set(u);
+    this.userSubject.next(u);
   }
 }

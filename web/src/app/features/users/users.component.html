@@ -1,0 +1,105 @@
+<section class="page">
+  <header class="page-header">
+    <h1 class="iaut-headline">{{ 'users.title' | translate }}</h1>
+    <button mat-flat-button type="button" (click)="showForm.set(!showForm())" data-testid="user-add-toggle">
+      <mat-icon>{{ showForm() ? 'close' : 'person_add' }}</mat-icon>{{ (showForm() ? 'common.cancel' : 'users.add') | translate }}
+    </button>
+  </header>
+
+  @if (showForm()) {
+    <form [formGroup]="form" (ngSubmit)="create()" class="add-form" data-testid="user-form">
+      <mat-form-field>
+        <mat-label>{{ 'login.username' | translate }}</mat-label>
+        <input matInput formControlName="name" autocomplete="off" data-testid="user-name" />
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>{{ 'setup.displayName' | translate }}</mat-label>
+        <input matInput formControlName="displayName" autocomplete="off" />
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>{{ 'login.password' | translate }}</mat-label>
+        <input matInput type="password" formControlName="password" autocomplete="new-password" data-testid="user-password" />
+        <mat-hint>{{ 'setup.passwordHint' | translate }}</mat-hint>
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label>{{ 'users.role' | translate }}</mat-label>
+        <mat-select formControlName="role">
+          @for (r of roles; track r) {
+            <mat-option [value]="r">{{ 'users.roles.' + r | translate }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <button mat-flat-button type="submit" [disabled]="creating() || form.invalid" data-testid="user-create">
+        @if (creating()) {
+          <mat-spinner diameter="20" />
+        }
+        {{ 'users.create' | translate }}
+      </button>
+    </form>
+  }
+
+  @if (loading()) {
+    <div class="card-grid" data-testid="users-loading" role="status" [attr.aria-label]="'common.loading' | translate">
+      @for (i of [1, 2, 3]; track i) {
+        <mat-card appearance="outlined">
+          <mat-card-content class="skeleton-card">
+            <app-skeleton width="55%" height="1.5rem" />
+            <app-skeleton width="30%" />
+            <app-skeleton height="2.5rem" />
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  } @else if (failed()) {
+    <div class="empty" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <p>{{ 'users.loadFailed' | translate }}</p>
+      <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
+    </div>
+  } @else {
+    <div class="card-grid" data-testid="users-list">
+      @for (u of users(); track u.id) {
+        <mat-card appearance="outlined" [class.disabled]="u.disabled">
+          <mat-card-header>
+            <mat-card-title>{{ u.displayName || u.name }}</mat-card-title>
+            <mat-card-subtitle>
+              {{ u.name }}
+              @if (u.disabled) {
+                · {{ 'users.disabled' | translate }}
+              }
+              @if (u.id === me()?.id) {
+                · {{ 'users.you' | translate }}
+              }
+            </mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content>
+            <mat-form-field subscriptSizing="dynamic" class="role-field">
+              <mat-label>{{ 'users.role' | translate }}</mat-label>
+              <mat-select [value]="u.role" (selectionChange)="setRole(u, $event.value)" [disabled]="working() === u.id">
+                @for (r of roles; track r) {
+                  <mat-option [value]="r">{{ 'users.roles.' + r | translate }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          </mat-card-content>
+          <mat-card-actions align="end">
+            @if (working() === u.id) {
+              <mat-spinner diameter="20" />
+            }
+            @if (u.role !== 'admin') {
+              <button mat-button type="button" (click)="permissions(u)" [disabled]="working() === u.id">
+                <mat-icon>key</mat-icon>{{ 'users.permissions' | translate }}
+              </button>
+            }
+            <button mat-button type="button" (click)="toggleDisabled(u)" [disabled]="working() === u.id || u.id === me()?.id">
+              <mat-icon>{{ u.disabled ? 'lock_open' : 'block' }}</mat-icon>{{ (u.disabled ? 'users.enable' : 'users.disable') | translate }}
+            </button>
+            <button mat-button type="button" (click)="remove(u)" [disabled]="working() === u.id || u.id === me()?.id">
+              <mat-icon>delete</mat-icon>{{ 'common.delete' | translate }}
+            </button>
+          </mat-card-actions>
+        </mat-card>
+      }
+    </div>
+  }
+</section>

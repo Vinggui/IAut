@@ -1,0 +1,41 @@
+.login-wrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--iaut-space-4, 1rem);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 28rem;
+  padding: var(--iaut-space-3, 0.75rem);
+}
+
+.logo {
+  height: 2.5rem;
+  margin-right: 0.75rem;
+  background: var(--iaut-brand-bar);
+  border-radius: var(--iaut-radius-s, 8px);
+  padding: 0.25rem 0.5rem;
+}
+
+.form,
+.skeleton-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.error {
+  color: var(--iaut-error);
+  margin: 0;
+}
+
+button[type='submit'] {
+  align-self: stretch;
+}
+
+button mat-spinner {
+  display: inline-block;
+  margin-right: 0.5rem;
+}

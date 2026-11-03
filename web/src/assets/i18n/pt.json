@@ -1,36 +1,45 @@
 {
-	"dashboard": {
-		"sharedEnvironments": "Ambientes Compartilhados",
-		"title": "Painel de Controle",
-		"userEnvs": {
-			"text": "Estes são seus ambientes. Verifique quem tem acesso a ele."
-		},
-		"yourEnvironments": "Seus Ambientes"
+	"common": {
+		"loading": "Carregando…",
+		"retry": "Tentar novamente",
+		"refresh": "Atualizar",
+		"cancel": "Cancelar",
+		"delete": "Excluir",
+		"save": "Salvar",
+		"close": "Fechar"
 	},
-	"greetings": {
-		"welcomeText": "<div class=\"iaut-display\">Bem-vindo ao IAut!</div>\n<div class=\"iaut-headline\">Este é o seu centro automação rural e residencial.</div>\n<div class=\"iaut-headline\">Faça login para acessar todos os recursos ou criar uma conta!</div>"
+	"conn": {
+		"offline": "Não foi possível alcançar o kernel do IAUT. Tentando novamente…"
+	},
+	"drivers": {
+		"title": "Drivers",
+		"empty": "Nenhum driver instalado ainda.",
+		"loadFailed": "Não foi possível carregar os drivers.",
+		"restarts": "Reiniciado {{count}} vez(es)",
+		"state": {
+			"stopped": "Parado",
+			"starting": "Iniciando",
+			"ready": "Pronto",
+			"failed": "Falhou",
+			"broken": "Desativado após falhas repetidas"
+		}
+	},
+	"error": {
+		"offline": "Não foi possível alcançar o kernel do IAUT. Verifique se ele está em execução.",
+		"unauthorized": "Sua sessão não é mais válida.",
+		"forbidden": "Você não tem permissão para fazer isso.",
+		"notFound": "Não encontrado.",
+		"conflict": "Isso já existe ou conflita com o estado atual.",
+		"locked": "Muitas tentativas. Aguarde alguns minutos.",
+		"generic": "Algo deu errado. Tente novamente."
 	},
 	"login": {
-		"form": {
-			"createAccountButtonText": "CRIAR CONTA",
-			"dontHaveAnAccountText": "Não tem uma conta?",
-			"emailErrorPatternText": "Digite um endereço de e-mail válido",
-			"emailErrorRequiredText": "E-mail é obrigatório",
-			"emailText": "E-mail",
-			"forgotPasswordText": "Esqueceu a senha?",
-			"loginButtonText": "ENTRAR",
-			"loginInvalid": "Acesso negado. E-mail ou senha inválido!",
-			"orLabelText": "OU",
-			"passwordErrorRequiredText": "A senha é necessária",
-			"passwordMinSize": "Deve conter 6 ou mais dígitos.",
-			"passwordText": "Senha",
-			"rememberMeText": "Lembrar login",
-			"titleText": "Faça login na sua conta"
-		},
-		"success": {
-			"godashboard": "Ir para o painel de controle",
-			"greeting": "Você está logado!"
-		}
+		"title": "Entrar",
+		"subtitle": "Acesse sua casa",
+		"username": "Usuário",
+		"password": "Senha",
+		"submit": "Entrar",
+		"invalid": "Usuário ou senha incorretos."
 	},
 	"mainSidenav": {
 		"configuration": "Configurações",
@@ -41,33 +50,21 @@
 		"home": "Início",
 		"login": "Logar",
 		"rules": "Regras",
-		"schedules": "Eventos"
+		"schedules": "Eventos",
+		"zones": "Zonas",
+		"users": "Usuários"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
 	},
-	"register": {
-		"form": {
-			"alreadyHaveAccountText": "Já tem uma conta?",
-			"birthday": "Data de Aniversário",
-			"createAccountButtonText": "CRIAR CONTA",
-			"emailErrorPatternText": "Digite um endereço de e-mail válido",
-			"emailErrorRequiredText": "E-mail é obrigatório",
-			"emailText": "E-mail",
-			"firstAccessText": "Crie uma conta para seu primeiro acesso",
-			"fullName": "Nome completo",
-			"loginButtonText": "ENTRAR",
-			"nameErrorRequiredText": "O nome deve ter pelo menos 2 caracteres",
-			"nameText": "Nome",
-			"passwordConfirmationErrorRequiredText": "É necessária a confirmação da senha",
-			"passwordConfirmationText": "Confirme a Senha",
-			"passwordErrorMatchText": "A senha deve corresponder",
-			"passwordErrorRequiredText": "A senha é necessária",
-			"passwordText": "Senha",
-			"readAncAcceptText": "Eu leio e aceito",
-			"termsAndConditionsText": "termos e Condições",
-			"titleText": "Criar uma conta"
-		}
+	"setup": {
+		"title": "Bem-vindo ao IAUT",
+		"subtitle": "Crie o primeiro administrador para começar",
+		"displayName": "Nome de exibição",
+		"passwordHint": "Pelo menos 8 caracteres",
+		"confirm": "Confirmar senha",
+		"mismatch": "As senhas não coincidem",
+		"create": "Criar administrador"
 	},
 	"theme": {
 		"system": "Tema: seguir o sistema",
@@ -76,9 +73,43 @@
 	},
 	"title": {
 		"avatar": {
-			"account": "Conta",
-			"dashboard": "Painel de controle",
 			"logout": "Sair"
 		}
+	},
+	"users": {
+		"title": "Usuários",
+		"add": "Adicionar usuário",
+		"create": "Criar usuário",
+		"role": "Perfil",
+		"roles": {
+			"admin": "Administrador",
+			"user": "Usuário",
+			"guest": "Convidado (somente leitura)"
+		},
+		"you": "você",
+		"disabled": "desativado",
+		"disable": "Desativar",
+		"enable": "Ativar",
+		"permissions": "Permissões",
+		"permissionsFor": "Permissões de {{name}}",
+		"noZones": "Crie uma zona primeiro e depois conceda acesso a ela.",
+		"access": {
+			"none": "Nenhum",
+			"read": "Ver",
+			"control": "Controlar"
+		},
+		"deleteTitle": "Excluir usuário?",
+		"deleteMessage": "Excluir {{name}}? Isso não pode ser desfeito.",
+		"lastAdmin": "Deve sempre existir um administrador ativo.",
+		"loadFailed": "Não foi possível carregar os usuários."
+	},
+	"zones": {
+		"title": "Zonas",
+		"name": "Nome da zona",
+		"add": "Adicionar zona",
+		"empty": "Nenhuma zona ainda.",
+		"loadFailed": "Não foi possível carregar as zonas.",
+		"deleteTitle": "Excluir zona?",
+		"deleteMessage": "Excluir \"{{name}}\"? As permissões concedidas nesta zona serão removidas."
 	}
 }

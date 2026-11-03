@@ -78,11 +78,8 @@ export class MainSidenavComponent implements OnInit {
 
     this.breakpoints.observe(Breakpoints.XSmall).subscribe((result) => {
       this.isXs = result.matches;
-      if (result.matches) {
-        this.openIcons();
-      } else {
-        this.closeIcons();
-      }
+      // Labels stay visible by default; the user can collapse to icons on larger screens.
+      this.openIcons();
     });
   }
 

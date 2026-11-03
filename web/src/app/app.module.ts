@@ -21,7 +21,10 @@ import { environment } from '../environments/environment';
 // import ngx-translate and the http loader
 import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
 import { TranslateHttpLoader } from '@ngx-translate/http-loader';
-import { HttpClient, provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
+import { MatDialogModule } from '@angular/material/dialog';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { apiInterceptor } from './core/api.interceptor';
 
 import { PagesModule } from './pages/pages.module';
 import { MainSidenavComponent } from './main-sidenav/main-sidenav.component';
@@ -46,6 +49,8 @@ import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.co
         MatCardModule,
         MatTooltipModule,
         MatSnackBarModule,
+        MatDialogModule,
+        MatProgressBarModule,
         TranslateModule.forRoot({
             loader: {
                 provide: TranslateLoader,
@@ -54,7 +59,7 @@ import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.co
             }
         }),
         BrowserAnimationsModule,
-        PagesModule], providers: [{ provide: MAT_SNACK_BAR_DEFAULT_OPTIONS, useValue: { duration: 3000 } }, provideHttpClient(withXhr(), withInterceptorsFromDi())] })
+        PagesModule], providers: [{ provide: MAT_SNACK_BAR_DEFAULT_OPTIONS, useValue: { duration: 3000 } }, provideHttpClient(withXhr(), withInterceptors([apiInterceptor]))] })
 export class AppModule { }
 
 // required for AOT compilation

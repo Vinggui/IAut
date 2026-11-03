@@ -27,3 +27,32 @@ app-main-sidenav { display: block; }
   color: var(--iaut-on-brand-bar);
   --mat-icon-button-icon-color: var(--iaut-on-brand-bar);
 }
+
+.app-toolbar { position: relative; }
+
+.busy-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  // Delay so only requests that take noticeable time show feedback.
+  opacity: 0;
+  animation: busy-in 0s linear 150ms forwards;
+}
+
+@keyframes busy-in { to { opacity: 1; } }
+
+.conn-banner {
+  position: fixed;
+  top: 64px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.4rem 1rem;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}

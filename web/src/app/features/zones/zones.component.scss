@@ -1,0 +1,15 @@
+.add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--iaut-space-2);
+  align-items: center;
+  margin-bottom: var(--iaut-space-3);
+}
+
+.add-form mat-form-field {
+  flex: 1 1 14rem;
+}
+
+.skeleton-card {
+  padding-top: 1rem;
+}

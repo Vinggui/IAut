@@ -1,6 +1,7 @@
 <mat-sidenav-container #mainSidenavContainer class="fill">
   <mat-sidenav #mainSidenav
     role="main"
+    [class.collapsed]="!iconsOnly"
     [mode]="isXs ? 'push' : 'side'"
     [opened]="!isXs">
     <!-- <[attr.color]="media.isActive('xs')? 'none' : 'accent'"> -->
@@ -17,7 +18,7 @@
             {{(auth.user$ | async)?.displayName}}
           </mat-card-title>
           <mat-card-subtitle style="margin: 0px;">
-            {{(auth.user$ | async)?.email}}
+            {{(auth.user$ | async)?.name}}
           </mat-card-subtitle>
         </mat-card-header>
         <mat-divider></mat-divider>
@@ -33,9 +34,9 @@
               routerLinkActive="{{option.activeLink}}"
               [matTooltipPosition]="'right'"
               matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
-              <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
+              <mat-icon matListItemIcon> {{option.icon}} </mat-icon>
               @if (iconsOnly) {
-                <p mat-line> {{option.text | translate}} </p>
+                <span matListItemTitle>{{option.text | translate}}</span>
               }
             </a>
           }
@@ -45,17 +46,19 @@
 
       @if (auth.user$ | async; as user;) {
         <div class="">
-          @for (option of sideNavOptions.loggedIn; track option) {
+          @for (option of sideNavOptions.loggedIn; track option.link) {
+            @if (!option.adminOnly || user.role === 'admin') {
             <a mat-list-item
               routerLink="{{option.link}}"
               routerLinkActive="{{option.activeLink}}"
               [matTooltipPosition]="'right'"
               matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
-              <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
+              <mat-icon matListItemIcon> {{option.icon}} </mat-icon>
               @if (iconsOnly) {
-                <p mat-line> {{option.text | translate}} </p>
+                <span matListItemTitle>{{option.text | translate}}</span>
               }
             </a>
+            }
           }
         </div>
       }
@@ -64,9 +67,9 @@
         <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
           [matTooltipPosition]="'right'"
           matTooltip="{{ 'mainSidenav.hide' | translate }}">
-          <mat-icon [@rotatedState]='state' mat-list-icon> arrow_back </mat-icon>
+          <mat-icon [@rotatedState]='state' matListItemIcon> arrow_back </mat-icon>
           @if (iconsOnly) {
-            <p mat-line> </p>
+            
           }
         </a>
       </div>

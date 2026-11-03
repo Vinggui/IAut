@@ -4,15 +4,11 @@ import { CommonModule } from '@angular/common';
 import { PagesRoutingModule } from './pages-routing.module';
 import { PagesComponent } from './pages.component';
 
-import { WelcomeModule } from './welcome/welcome.module';
-
 @NgModule({
   declarations: [PagesComponent],
   imports: [
     CommonModule,
-    PagesRoutingModule,
-
-    WelcomeModule
+    PagesRoutingModule
   ]
 })
 export class PagesModule { }

@@ -1,12 +1,6 @@
-@if (user?.photoURL) {
-  <div>
-    <img [ngStyle]="avatarStyle()" class="circleStyle" [src]="user.photoURL">
+<div [ngStyle]="avatarStyle()" class="circleStyle">
+  <div [ngStyle]="initialsStyle()" class="initialsStyle">
+    {{displayNameInitials}}
   </div>
-} @else {
-  <div [ngStyle]="avatarStyle()" class="circleStyle">
-    <div [ngStyle]="initialsStyle()" class="initialsStyle">
-      {{displayNameInitials}}
-    </div>
-  </div>
-}
+</div>
 
