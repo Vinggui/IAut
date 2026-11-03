@@ -12,21 +12,21 @@
   .mat-sidenav {
     // let's take mat-toolbar's default theme
     // ref: https://github.com/angular/material2/blob/88601fa51d581f538468a9b63890b0e285e519cb/src/lib/toolbar/_toolbar-theme.scss#L39
-    background-color: mat.get-color-from-palette($background, app-bar);
-    color: mat.get-color-from-palette($foreground, text);
+    background-color: mat.m2-get-color-from-palette($background, app-bar);
+    color: mat.m2-get-color-from-palette($foreground, text);
 
     // now, mat-toolbar's colored themes
     &[color=primary]{
-      background-color: mat.get-color-from-palette($primary);
-      color: mat.get-color-from-palette($primary, default-contrast);
+      background-color: mat.m2-get-color-from-palette($primary);
+      color: mat.m2-get-color-from-palette($primary, default-contrast);
     }
     &[color=accent]{
-      background-color: mat.get-color-from-palette($accent);
-      color: mat.get-color-from-palette($accent, default-contrast);
+      background-color: mat.m2-get-color-from-palette($accent);
+      color: mat.m2-get-color-from-palette($accent, default-contrast);
     }
     &[color=warn]{
-      background-color: mat.get-color-from-palette($warn);
-      color: mat.get-color-from-palette($warn, default-contrast);
+      background-color: mat.m2-get-color-from-palette($warn);
+      color: mat.m2-get-color-from-palette($warn, default-contrast);
     }
   }
 }
