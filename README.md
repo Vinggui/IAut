@@ -1,0 +1,81 @@
+# IAUT
+
+Local-first home automation: a Go kernel that supervises gRPC drivers, a REST API with local
+users and permissions, SQLite storage, and an Angular 22 responsive web UI.
+
+Runs on Raspberry Pi (arm64), Ubuntu and WSL.
+
+## Requirements
+
+- Go 1.22+
+- Node.js 22 and npm (web UI only)
+- Optional: `buf` (only to regenerate proto code)
+
+## Install and build
+
+```bash
+git clone <repo> iaut && cd iaut
+make build                # bin/iaut and bin/dummy
+cd web && npm install     # frontend dependencies
+```
+
+## Run the kernel
+
+```bash
+cp iaut.example.json iaut.json   # edit drivers / data_dir / listen as needed
+./bin/iaut -config iaut.json
+```
+
+The API listens on `127.0.0.1:8080` by default (`"listen"` in the config; `""` disables it).
+Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is written to
+`data/backups/<timestamp>/` on clean shutdown. Stop with Ctrl+C: drivers are shut down gracefully.
+
+Check it: `curl http://127.0.0.1:8080/api/v1/healthz`. The OpenAPI spec is at `/api/v1/openapi.yaml`.
+
+## Run and visualize the UI (live reload)
+
+Terminal 1: the kernel (above). Terminal 2:
+
+```bash
+cd web
+npm start        # ng serve, hot/live reload on http://localhost:4200
+```
+
+`ng serve` rebuilds and refreshes the browser on every source change. API calls to `/api` are
+proxied to the kernel on `127.0.0.1:8080` (see `web/proxy.conf.json`).
+
+To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
+(under WSL, you may need to forward the port from Windows).
+
+On first open you are asked to create the admin account; afterwards you sign in, and admins can
+manage users, per-zone permissions and zones.
+
+## Production build
+
+```bash
+cd web && npx ng build --configuration production   # output: web/dist/local-frontend/browser
+```
+
+## Tests
+
+```bash
+make test                                 # Go, with race detector and coverage
+cd web && npm run test:i18n               # translation key check
+cd web/e2e-smoke && npx playwright test   # UI flows on desktop, phone and tablet viewports
+```
+
+The Playwright tests need a built frontend (`ng build`) and mock the API. On a bare Linux/WSL
+install you may need `npx playwright install --with-deps chromium`.
+
+## Cross-compile
+
+```bash
+make dist    # dist/iaut-linux-arm64 and dist/iaut-linux-amd64
+```
+
+## Layout
+
+- `cmd/iaut` kernel entry point; `internal/{kernel,store,auth,api}` backend
+- `api/`, `pkg/` driver protocol (proto v1) and SDK; `drivers/` example drivers
+- `web/` Angular app (translations in `web/src/assets/i18n/<lang>.json`)
+- `legacy/` previous implementation, kept for reference
