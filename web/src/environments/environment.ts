@@ -3,11 +3,7 @@
 // The list of file replacements can be found in `angular.json`.
 
 export const environment = {
-  production: false,
-  languages: [
-    { code: "en", name: "USA"},
-    { code: "pt", name: "Brasil"}
-  ]
+  production: false
 };
 
 /*

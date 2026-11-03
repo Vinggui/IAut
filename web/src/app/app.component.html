@@ -1,7 +1,7 @@
 <div class="app-body">
 
   <!-- Top menu bar -->
-  <mat-toolbar  color="primary">
+  <mat-toolbar class="app-toolbar">
     <mat-toolbar-row>
 
       <img src="../assets/iaut-logos/logo-IAUT-small-white.svg">
@@ -13,8 +13,14 @@
         <mat-icon>menu</mat-icon>
       </button>
 
-      <select class="lang-select hide-xs" #langSelect (change)="useLanguage(langSelect.value)">
-        @for (langObj of langOptions; track langObj) {
+      <button mat-icon-button (click)="theme.cycle()" data-testid="theme-toggle"
+        [attr.aria-label]="'theme.' + theme.mode() | translate"
+        [matTooltip]="'theme.' + theme.mode() | translate">
+        <mat-icon>{{ theme.mode() === 'dark' ? 'dark_mode' : theme.mode() === 'light' ? 'light_mode' : 'brightness_auto' }}</mat-icon>
+      </button>
+
+      <select class="lang-select hide-xs" #langSelect (change)="lang.use(langSelect.value)">
+        @for (langObj of lang.languages(); track langObj.code) {
           <option class="lang-option"
             [value]="langObj.code"
             [selected]="langObj.code === translate.currentLang">{{ langObj.name }}

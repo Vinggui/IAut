@@ -8,7 +8,7 @@
 		"yourEnvironments": "Your Environments"
 	},
 	"greetings": {
-		"welcomeText": "<div class=\"mat-display-1\">Welcome to IAut!</div>\n<div class=\"mat-headline\">This is your rural and home automation center.</div>\n<div class=\"mat-headline\">Login to access all the features or create an account!</div>"
+		"welcomeText": "<div class=\"iaut-display\">Welcome to IAut!</div>\n<div class=\"iaut-headline\">This is your rural and home automation center.</div>\n<div class=\"iaut-headline\">Login to access all the features or create an account!</div>"
 	},
 	"login": {
 		"form": {
@@ -44,7 +44,7 @@
 		"schedules": "Schedules"
 	},
 	"notFound": {
-		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"mat-headline\">Page was not found.</div>\n<div class=\"mat-headline\">Please, try another option.</div>"
+		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
 	},
 	"register": {
 		"form": {
@@ -68,6 +68,11 @@
 			"termsAndConditionsText": "terms and conditions",
 			"titleText": "Create an account"
 		}
+	},
+	"theme": {
+		"system": "Theme: follow system",
+		"light": "Theme: light",
+		"dark": "Theme: dark"
 	},
 	"title": {
 		"avatar": {

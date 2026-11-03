@@ -5,7 +5,8 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
-    "test": "ng test"
+    "test": "ng test",
+    "test:i18n": "node scripts/check-i18n.mjs"
   },
   "private": true,
   "dependencies": {

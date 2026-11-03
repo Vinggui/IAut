@@ -1,11 +1,11 @@
 import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { AuthService } from './service/auth.service';
 import { TranslateService } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
 
-import { environment } from '../environments/environment';
 
 import { MainSidenavService } from './service/main-sidenav.service';
+import { ThemeService } from './service/theme.service';
+import { LanguageService } from './service/language.service';
 
 @Component({
     selector: 'app-root',
@@ -16,27 +16,15 @@ import { MainSidenavService } from './service/main-sidenav.service';
 })
 export class AppComponent {
   title = 'iaut-main-frontend';
-  currentLang = {};
-  langOptions = environment.languages;
 
   constructor(
     public auth: AuthService,
     public translate: TranslateService,
-
+    public theme: ThemeService,
+    public lang: LanguageService,
     private mainSidenav: MainSidenavService
   ) {
-    translate.addLangs(['en', 'pt']);
-    translate.setDefaultLang('en');
-
-    const browserLang = translate.getBrowserLang();
-
-    //todo Verify user database setting
-    translate.use(browserLang.match(/en|pt/) ? browserLang : 'en');
-  }
-
-  useLanguage(language) {
-    console.log(language);
-    this.translate.use(language);
+    lang.init();
   }
 
   public toggleSideNav() {

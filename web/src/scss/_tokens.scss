@@ -1,0 +1,22 @@
+// Design tokens exposed as CSS custom properties. Components should use
+// these (or the --mat-sys-* tokens) instead of hard-coded values.
+:root {
+  --iaut-space-1: 4px;
+  --iaut-space-2: 8px;
+  --iaut-space-3: 16px;
+  --iaut-space-4: 24px;
+  --iaut-space-5: 32px;
+  --iaut-radius-s: 8px;
+  --iaut-radius-m: 12px;
+  --iaut-radius-l: 20px;
+  --iaut-transition: 150ms ease-out;
+
+  --iaut-brand-bar: light-dark(#0b57d0, #0a2a63);
+  --iaut-on-brand-bar: #ffffff;
+
+  // Semantic status colours (light/dark aware through color-scheme)
+  --iaut-info: light-dark(#0b57d0, #a8c7fa);
+  --iaut-success: light-dark(#146c2e, #6dd58c);
+  --iaut-warning: light-dark(#8a5300, #ffb951);
+  --iaut-error: var(--mat-sys-error);
+}

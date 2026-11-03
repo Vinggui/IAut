@@ -8,7 +8,7 @@
 		"yourEnvironments": "Seus Ambientes"
 	},
 	"greetings": {
-		"welcomeText": "<div class=\"mat-display-1\">Bem-vindo ao IAut!</div>\n<div class=\"mat-headline\">Este é o seu centro automação rural e residencial.</div>\n<div class=\"mat-headline\">Faça login para acessar todos os recursos ou criar uma conta!</div>"
+		"welcomeText": "<div class=\"iaut-display\">Bem-vindo ao IAut!</div>\n<div class=\"iaut-headline\">Este é o seu centro automação rural e residencial.</div>\n<div class=\"iaut-headline\">Faça login para acessar todos os recursos ou criar uma conta!</div>"
 	},
 	"login": {
 		"form": {
@@ -44,7 +44,7 @@
 		"schedules": "Eventos"
 	},
 	"notFound": {
-		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"mat-headline\">A página não foi encontrada.</div>\n<div class=\"mat-headline\">Por favor, tente outra opção.</div>"
+		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
 	},
 	"register": {
 		"form": {
@@ -68,6 +68,11 @@
 			"termsAndConditionsText": "termos e Condições",
 			"titleText": "Criar uma conta"
 		}
+	},
+	"theme": {
+		"system": "Tema: seguir o sistema",
+		"light": "Tema: claro",
+		"dark": "Tema: escuro"
 	},
 	"title": {
 		"avatar": {
