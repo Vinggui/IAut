@@ -5,7 +5,6 @@ import { NgModule } from '@angular/core';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 
-import { FlexLayoutModule } from '@angular/flex-layout';
 
 import { MatLegacyButtonModule as MatButtonModule } from '@angular/material/legacy-button';
 import { MatLegacyCardModule as MatCardModule } from '@angular/material/legacy-card';
@@ -40,7 +39,6 @@ import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.co
   imports: [
     BrowserModule,
     AppRoutingModule,
-    FlexLayoutModule,
 
     MatSidenavModule,
     MatToolbarModule,

@@ -36,9 +36,9 @@
         <mat-error *ngIf="loginInvalid">{{ 'login.form.loginInvalid' | translate  }}
         </mat-error>
 
-        <div fxLayoutAlign="center">
+        <div class="center-row">
           <button type="submit" mat-raised-button [disabled]="!loginForm.valid || loading" color="primary">
-            <span fxLayout="row" fxLayoutAlign="center center">
+            <span class="center-row">
               <mat-spinner [diameter]="20" *ngIf="loading"></mat-spinner>
               {{ 'login.form.loginButtonText' | translate }}
             </span>
@@ -99,9 +99,9 @@
           </mat-error>
         </mat-form-field>
 
-        <div fxLayoutAlign="center">
+        <div class="center-row">
           <button type="submit" mat-raised-button [disabled]="!registerForm.valid || loading" color="primary">
-            <span fxLayout="row" fxLayoutAlign="center center">
+            <span class="center-row">
               <mat-spinner [diameter]="20" *ngIf="loading"></mat-spinner>
               {{ 'register.form.createAccountButtonText' | translate }}
             </span>

@@ -1,11 +1,11 @@
-<mat-sidenav-container #mainSidenavContainer fxFlexFill>
+<mat-sidenav-container #mainSidenavContainer class="fill">
   <mat-sidenav #mainSidenav
     role="main"
-    [mode]="media.isActive('xs') ? 'push' : 'side'"
-    [opened]="!media.isActive('xs')">
+    [mode]="isXs ? 'push' : 'side'"
+    [opened]="!isXs">
     <!-- <[attr.color]="media.isActive('xs')? 'none' : 'accent'"> -->
 
-      <mat-card fxHide fxShow.lt-sm
+      <mat-card class="show-xs-only"
                 *ngIf="(auth.user$ | async)"
                 class="avatar-card-small-screen">
         <mat-card-header>
@@ -48,7 +48,7 @@
         </div>
 
         <div class="bottomOptions">
-          <a class=""mat-list-item (click)="toggleIcons()" fxShow fxHide.xs
+          <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
             [matTooltipPosition]="'right'"
             matTooltip="{{ 'mainSidenav.hide' | translate }}">
             <mat-icon [@rotatedState]='state' mat-list-icon> arrow_back </mat-icon>

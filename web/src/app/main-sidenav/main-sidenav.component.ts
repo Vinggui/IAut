@@ -2,7 +2,7 @@ import { Component, OnInit, ViewChild } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSidenav, MatSidenavContainer } from '@angular/material/sidenav';
 import { MatLegacyTooltipModule as MatTooltipModule } from '@angular/material/legacy-tooltip';
-import { MediaObserver } from '@angular/flex-layout';
+import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { trigger, state, style, animate, transition } from '@angular/animations';
 
 import { AuthService } from '../service/auth.service';
@@ -32,10 +32,11 @@ export class MainSidenavComponent implements OnInit {
   userLoginStatus
   iconsOnly = true
   state: string = 'default'
+  isXs = false
   sideNavOptions = sideNavOptions
 
   constructor(
-    public media: MediaObserver,
+    private breakpoints: BreakpointObserver,
     public auth: AuthService,
     private mainSidenav: MainSidenavService
   ) { }
@@ -73,8 +74,9 @@ export class MainSidenavComponent implements OnInit {
       }
     });
 
-    this.media.media$.subscribe((change) => {
-      if (change.mqAlias == 'xs') {
+    this.breakpoints.observe(Breakpoints.XSmall).subscribe((result) => {
+      this.isXs = result.matches;
+      if (result.matches) {
         this.openIcons();
       } else {
         this.closeIcons();

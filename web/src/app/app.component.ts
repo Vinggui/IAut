@@ -3,8 +3,6 @@ import { AuthService } from './service/auth.service';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
-import { MediaObserver } from '@angular/flex-layout';
-
 import { environment } from '../environments/environment';
 
 import { MainSidenavService } from './service/main-sidenav.service';
@@ -21,7 +19,6 @@ export class AppComponent {
 
   constructor(
     public auth: AuthService,
-    public media: MediaObserver,
     public translate: TranslateService,
 
     private mainSidenav: MainSidenavService

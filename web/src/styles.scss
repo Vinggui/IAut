@@ -42,3 +42,21 @@ body {
 .fill-space {
   flex: 1 1 auto;
 }
+
+// Layout utilities (replace the retired @angular/flex-layout directives)
+$bp-xs: 599.98px;
+
+.flex-col { display: flex; flex-direction: column; }
+.grow { flex: 1 1 auto; }
+.fill { height: 100%; width: 100%; }
+.center-row { display: flex; flex-direction: row; justify-content: center; align-items: center; }
+.show-xs-only { display: none !important; }
+.welcome-row { display: flex; flex-flow: row wrap; justify-content: center; gap: 0.5%; }
+.welcome-col { flex: 1 1 0%; min-width: 0; }
+.not-found-row { display: flex; flex-flow: row wrap; justify-content: center; align-items: center; }
+
+@media (max-width: $bp-xs) {
+  .show-xs-only { display: revert !important; }
+  .hide-xs { display: none !important; }
+  .welcome-row, .not-found-row { flex-direction: column; }
+}

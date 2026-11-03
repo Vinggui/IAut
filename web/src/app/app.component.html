@@ -1,4 +1,4 @@
-<div fxLayout="column" fxFlex class="app-body">
+<div class="app-body">
 
   <!-- Top menu bar -->
   <mat-toolbar  color="primary">
@@ -8,13 +8,12 @@
 
     <span class="fill-space"></span>
 
-    <button mat-icon-button fxHide fxShow.xs
+    <button mat-icon-button class="show-xs-only"
               (click)="toggleSideNav()">
         <mat-icon>menu</mat-icon>
     </button>
 
-    <select fxShow fxHide.lt-sm
-    class="lang-select" #langSelect (change)="useLanguage(langSelect.value)">
+    <select class="lang-select hide-xs" #langSelect (change)="useLanguage(langSelect.value)">
       <option class="lang-option"
         *ngFor="let langObj of langOptions"
         [value]="langObj.code"
@@ -22,12 +21,12 @@
       </option>
     </select>
 
-    <app-avatar-button fxShow fxHide.lt-sm></app-avatar-button>
+    <app-avatar-button class="hide-xs"></app-avatar-button>
 
     </mat-toolbar-row>
   </mat-toolbar>
 
-  <app-main-sidenav fxFlex>
+  <app-main-sidenav class="grow">
     <main>
       <router-outlet  style="margin-top: 80px;"></router-outlet>
     </main>

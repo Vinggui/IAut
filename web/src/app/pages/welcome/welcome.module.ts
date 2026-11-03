@@ -2,7 +2,6 @@ import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslateModule } from '@ngx-translate/core';
 
-import { FlexLayoutModule } from '@angular/flex-layout';
 
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 
@@ -40,8 +39,6 @@ import { WelcomeComponent } from './welcome.component';
     WelcomeRoutingModule,
 
     TranslateModule,
-
-    FlexLayoutModule,
 
     MatGridListModule,
     MatCardModule,
