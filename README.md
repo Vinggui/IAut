@@ -7,9 +7,17 @@ Runs on Raspberry Pi (arm64), Ubuntu and WSL.
 
 ## Requirements
 
-- Go 1.22+
+- Go 1.27+ (see `go.mod`)
 - Node.js 22 and npm (web UI only)
 - Optional: `buf` (only to regenerate proto code)
+
+If `make build` says `go: No such file or directory`, Go is not on your `PATH`. Install it from
+https://go.dev/dl/ (e.g. extract to `~/.local/go`) and add it to your shell profile:
+
+```bash
+echo 'export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH' >> ~/.bashrc && source ~/.bashrc
+go version
+```
 
 ## Install and build
 
