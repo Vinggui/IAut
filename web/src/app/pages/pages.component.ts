@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { AuthService } from '../service/auth.service';
 
 
@@ -6,6 +6,7 @@ import { AuthService } from '../service/auth.service';
     selector: 'app-pages',
     templateUrl: './pages.component.html',
     styleUrls: ['./pages.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PagesComponent implements OnInit {

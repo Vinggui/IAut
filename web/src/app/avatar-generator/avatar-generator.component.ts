@@ -1,4 +1,4 @@
-import { Component, OnInit, Input } from '@angular/core';
+import { Component, OnInit, Input, ChangeDetectionStrategy } from '@angular/core';
 import { AuthService } from '../service/auth.service';
 
 import { Observable, of } from 'rxjs';
@@ -9,6 +9,7 @@ import { User } from '../db-models/user.model';
     selector: 'app-avatar-generator',
     templateUrl: './avatar-generator.component.html',
     styleUrls: ['./avatar-generator.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class AvatarGeneratorComponent implements OnInit {
