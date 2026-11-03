@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -115,8 +116,16 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 		}
-		if s.webDir != "" && !strings.HasPrefix(r.URL.Path, "/api/") {
-			s.serveWeb(w, r)
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			if s.webDir != "" {
+				s.serveWeb(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, "IAUT kernel is running, but no web app is configured.\n"+
+				"Build it (cd web && npm install && npx ng build --configuration production) and set \"web_dir\" in iaut.json\n"+
+				"to web/dist/local-frontend/browser. The API is at /api/v1/.\n")
 			return
 		}
 		s.mux.ServeHTTP(w, r)

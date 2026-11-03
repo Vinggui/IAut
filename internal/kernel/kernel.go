@@ -145,6 +145,11 @@ func (k *Kernel) Run(ctx context.Context) error {
 			k.Shutdown("listen failed")
 			return err
 		}
+		if k.cfg.WebDir == "" {
+			k.log.Warn("web_dir is not set: only the API is served, the web UI is not available from this address")
+		} else if _, err := os.Stat(filepath.Join(k.cfg.WebDir, "index.html")); err != nil {
+			k.log.Warn("web_dir has no index.html: build the web app first", "web_dir", k.cfg.WebDir)
+		}
 		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

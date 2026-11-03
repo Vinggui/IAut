@@ -42,7 +42,7 @@ Check it: `curl http://127.0.0.1:8080/api/v1/healthz`. The OpenAPI spec is at `/
 
 ## Run and visualize the UI
 
-**Through the kernel (normal use).** Build the web app once (see *Production build*), set `"web_dir"` in
+**Through the kernel (normal use).** (If `/` shows `404 page not found` or a "no web app configured" note, `web_dir` is missing or the web app isn't built. Paths in `iaut.json` are relative to where you start `./bin/iaut`, so run it from the repo root or use an absolute path.) Build the web app once (see *Production build*), set `"web_dir"` in
 `iaut.json` (the example already does) and open the kernel's address, e.g. http://127.0.0.1:8080 or
 `http://<server-ip>:8080`. The app is then bound to that system: no system picker, the sidebar shows
 the system name, and you just sign in.
