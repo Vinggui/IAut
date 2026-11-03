@@ -1,4 +1,4 @@
-import { async, ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
 import { AvatarButtonComponent } from './avatar-button.component';
 
@@ -6,7 +6,7 @@ describe('AvatarButtonComponent', () => {
   let component: AvatarButtonComponent;
   let fixture: ComponentFixture<AvatarButtonComponent>;
 
-  beforeEach(async(() => {
+  beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({
       declarations: [ AvatarButtonComponent ]
     })

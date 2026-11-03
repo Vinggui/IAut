@@ -1,4 +1,4 @@
-import { async, ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
 import { MainSidenavComponent } from './main-sidenav.component';
 
@@ -6,7 +6,7 @@ describe('MainSidenavComponent', () => {
   let component: MainSidenavComponent;
   let fixture: ComponentFixture<MainSidenavComponent>;
 
-  beforeEach(async(() => {
+  beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({
       declarations: [ MainSidenavComponent ]
     })
