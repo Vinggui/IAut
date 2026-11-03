@@ -11,7 +11,9 @@
 }
 
 .lang-option {
-  color: initial;
+  // The popup is drawn by the browser, so it needs its own explicit colours in both themes.
+  background-color: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
 }
 
 app-main-sidenav { display: block; }
