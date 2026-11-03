@@ -1,0 +1,58 @@
+<div class="page">
+  <div class="page-header">
+    <h1>{{ 'systems.title' | translate }}</h1>
+  </div>
+  <p class="hint">{{ 'systems.subtitle' | translate }}</p>
+
+  @if (auth.systems().length) {
+    <div class="card-grid" data-testid="systems-list">
+      @for (s of auth.systems(); track s.id) {
+        <mat-card appearance="outlined" class="system-card" [attr.data-testid]="'system-' + s.id">
+          <mat-card-header>
+            <mat-icon mat-card-avatar>home</mat-icon>
+            <mat-card-title>{{ s.name }}</mat-card-title>
+            <mat-card-subtitle>{{ s.url || ('systems.thisHost' | translate) }}</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-actions>
+            <button mat-flat-button type="button" [disabled]="busy()" (click)="open(s)" data-testid="system-open">
+              {{ (s.token ? 'systems.continue' : 'systems.signIn') | translate }}
+            </button>
+            <button mat-icon-button type="button" (click)="forget(s)" [attr.aria-label]="'systems.forget' | translate">
+              <mat-icon>delete</mat-icon>
+            </button>
+          </mat-card-actions>
+        </mat-card>
+      }
+    </div>
+  } @else {
+    <p class="empty" data-testid="systems-empty">{{ 'systems.empty' | translate }}</p>
+  }
+
+  <h2>{{ 'systems.addTitle' | translate }}</h2>
+  <form [formGroup]="form" (ngSubmit)="pair()" class="add-form" data-testid="pair-form">
+    <mat-form-field>
+      <mat-label>{{ 'systems.code' | translate }}</mat-label>
+      <input matInput formControlName="code" autocomplete="off" autocapitalize="none" data-testid="pair-code" />
+      <mat-hint>{{ 'systems.codeHint' | translate }}</mat-hint>
+    </mat-form-field>
+    <button mat-flat-button type="submit" [disabled]="busy() || form.invalid" data-testid="pair-submit">
+      @if (busy()) {
+        <mat-spinner diameter="20" />
+      }
+      {{ 'systems.connect' | translate }}
+    </button>
+    @if (canScan) {
+      <button mat-stroked-button type="button" (click)="scanning() ? stopScan() : startScan()" data-testid="pair-scan">
+        <mat-icon>qr_code_scanner</mat-icon>
+        {{ (scanning() ? 'common.cancel' : 'systems.scan') | translate }}
+      </button>
+    }
+  </form>
+
+  @if (scanning()) {
+    <video #video class="scanner" playsinline muted></video>
+  }
+  @if (error(); as e) {
+    <p class="error" role="alert" data-testid="pair-error">{{ e | translate }}</p>
+  }
+</div>

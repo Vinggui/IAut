@@ -7,6 +7,7 @@ const errorsByPage = new WeakMap();
 
 test.beforeEach(async ({ page }) => {
   // Anonymous kernel that has already been set up.
+  await page.route('**/api/v1/system', (r) => r.fulfill({ json: { id: 'sys-smoke', name: 'Smoke Home' } }));
   await page.route('**/api/v1/setup', (r) => r.fulfill({ json: { needsSetup: false } }));
   const errors = [];
   errorsByPage.set(page, errors);

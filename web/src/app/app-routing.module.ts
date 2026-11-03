@@ -6,6 +6,7 @@ import { adminGuard, authGuard } from './core/guards';
 const routes: Routes = [
   { path: '', redirectTo: '/drivers', pathMatch: 'full' },
   { path: 'login', loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent) },
+  { path: 'systems', loadComponent: () => import('./features/systems/systems.component').then(m => m.SystemsComponent) },
   {
     path: 'drivers',
     canActivate: [authGuard],

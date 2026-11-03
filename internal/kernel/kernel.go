@@ -3,6 +3,8 @@ package kernel
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Vinggui/iaut/internal/api"
@@ -32,6 +35,7 @@ type DriverConfig struct {
 
 // Config is the kernel configuration.
 type Config struct {
+	Name             string         `json:"name"` // shown in the UI; defaults to the hostname
 	DataDir          string         `json:"data_dir"`
 	RuntimeDir       string         `json:"runtime_dir"`
 	Listen           string         `json:"listen"` // HTTP address, "" disables the API
@@ -104,6 +108,31 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 	return k, nil
 }
 
+// info returns the stable system identity: a random id persisted in the data dir plus the display name.
+func (k *Kernel) info() api.Info {
+	name := k.cfg.Name
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	if name == "" {
+		name = "IAUT"
+	}
+	path := filepath.Join(k.cfg.DataDir, "system_id")
+	id := ""
+	if b, err := os.ReadFile(path); err == nil {
+		id = strings.TrimSpace(string(b))
+	}
+	if id == "" {
+		buf := make([]byte, 8)
+		_, _ = rand.Read(buf)
+		id = hex.EncodeToString(buf)
+		if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
+			k.log.Warn("persist system id", "err", err)
+		}
+	}
+	return api.Info{ID: id, Name: name}
+}
+
 // Run starts the system and blocks until ctx is cancelled, then runs the close cycle.
 func (k *Kernel) Run(ctx context.Context) error {
 	if err := k.Sup.Start(ctx); err != nil {
@@ -115,7 +144,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 			k.Shutdown("listen failed")
 			return err
 		}
-		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).Handler(), ReadHeaderTimeout: 10 * time.Second}
+		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				k.log.Error("http", "err", err)

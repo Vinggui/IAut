@@ -6,23 +6,19 @@
     [opened]="!isXs">
     <!-- <[attr.color]="media.isActive('xs')? 'none' : 'accent'"> -->
 
-    @if ((auth.user$ | async)) {
-      <mat-card class="show-xs-only"
-        class="avatar-card-small-screen">
-        <mat-card-header>
-          <div mat-card-avatar
-            style="background-size: cover; .mat-elevation-z0">
-            <app-avatar-generator></app-avatar-generator>
-          </div>
-          <mat-card-title style="margin: 0px;">
-            {{(auth.user$ | async)?.displayName}}
-          </mat-card-title>
-          <mat-card-subtitle style="margin: 0px;">
-            {{(auth.user$ | async)?.name}}
-          </mat-card-subtitle>
-        </mat-card-header>
-        <mat-divider></mat-divider>
-      </mat-card>
+    @if (auth.user$ | async) {
+      <div class="system-badge" data-testid="system-badge">
+        <mat-icon class="system-icon">home</mat-icon>
+        @if (iconsOnly) {
+          <span class="system-name" data-testid="system-name">{{ auth.activeSystem()?.name }}</span>
+        }
+        <button mat-icon-button type="button" class="switch-btn" data-testid="switch-environment"
+          [matTooltip]="'mainSidenav.switch' | translate"
+          [attr.aria-label]="'mainSidenav.switch' | translate"
+          (click)="switchEnvironment()">
+          <mat-icon>swap_horiz</mat-icon>
+        </button>
+      </div>
     }
 
     <mat-nav-list>

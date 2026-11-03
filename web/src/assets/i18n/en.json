@@ -52,7 +52,8 @@
 		"rules": "Rules",
 		"schedules": "Schedules",
 		"zones": "Zones",
-		"users": "Users"
+		"users": "Users",
+		"switch": "Switch environment"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
@@ -111,5 +112,23 @@
 		"loadFailed": "Could not load the zones.",
 		"deleteTitle": "Delete zone?",
 		"deleteMessage": "Delete \"{{name}}\"? Permissions granted on this zone are removed."
+	},
+	"systems": {
+		"title": "Your systems",
+		"subtitle": "Choose which home to open. Pair another one with its code or QR.",
+		"thisHost": "This device's server",
+		"continue": "Open",
+		"signIn": "Sign in",
+		"forget": "Remove",
+		"forgetTitle": "Remove this system?",
+		"forgetMessage": "\"{{name}}\" will be removed from this device. You can pair it again later.",
+		"empty": "No systems paired yet. Add one below.",
+		"addTitle": "Add a system",
+		"code": "Pairing code or address",
+		"codeHint": "Paste the code, link or address (e.g. 192.168.1.10:8080)",
+		"connect": "Connect",
+		"scan": "Scan QR",
+		"pairFailed": "Could not reach an IAUT system at that address.",
+		"cameraDenied": "Camera access was denied."
 	}
 }

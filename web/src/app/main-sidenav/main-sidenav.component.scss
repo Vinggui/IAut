@@ -18,7 +18,37 @@
   color: var(--mat-sys-tertiary) !important;
 }
 
+.system-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem 0.75rem 1rem;
+  min-height: 3.5rem;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.system-icon {
+  flex: none;
+  color: var(--mat-sys-primary);
+}
+
+.system-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--mat-sys-title-medium);
+}
+
+.collapsed .system-badge {
+  flex-direction: column;
+  padding: 0.5rem 0;
+  gap: 0;
+}
+
 mat-sidenav {
+  background: var(--mat-sys-surface-container);
   width: 16rem;
   max-width: 85vw;
   transition: width var(--iaut-transition);

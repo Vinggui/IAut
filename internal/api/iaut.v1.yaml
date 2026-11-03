@@ -44,6 +44,8 @@ security:
 paths:
   /healthz:
     get: { security: [], summary: Liveness probe, responses: { "200": { description: ok } } }
+  /system:
+    get: { security: [], summary: "System identity {id,name} used by clients paired with several systems", responses: { "200": { description: ok } } }
   /setup:
     get: { security: [], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
     post:

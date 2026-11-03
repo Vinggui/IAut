@@ -5,6 +5,7 @@ import { catchError, finalize, tap, throwError } from 'rxjs';
 import { AuthService } from '../service/auth.service';
 import { NetworkStateService } from './network-state.service';
 import { session } from './session';
+import { activeSystem } from './systems';
 
 /** Adds the bearer token to API calls, tracks network state and drops the session on 401. */
 export const apiInterceptor: HttpInterceptorFn = (req, next) => {
@@ -14,7 +15,8 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   const net = inject(NetworkStateService);
   const injector = inject(Injector);
   const token = session.get();
-  const authed = token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
+  const routed = req.clone({ url: (activeSystem()?.url ?? '') + req.url });
+  const authed = token ? routed.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : routed;
 
   net.begin();
   return next(authed).pipe(

@@ -52,7 +52,8 @@
 		"rules": "Regras",
 		"schedules": "Eventos",
 		"zones": "Zonas",
-		"users": "Usuários"
+		"users": "Usuários",
+		"switch": "Trocar de ambiente"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
@@ -111,5 +112,23 @@
 		"loadFailed": "Não foi possível carregar as zonas.",
 		"deleteTitle": "Excluir zona?",
 		"deleteMessage": "Excluir \"{{name}}\"? As permissões concedidas nesta zona serão removidas."
+	},
+	"systems": {
+		"title": "Seus sistemas",
+		"subtitle": "Escolha qual casa abrir. Adicione outra com o código ou QR.",
+		"thisHost": "Servidor deste dispositivo",
+		"continue": "Abrir",
+		"signIn": "Entrar",
+		"forget": "Remover",
+		"forgetTitle": "Remover este sistema?",
+		"forgetMessage": "\"{{name}}\" será removido deste dispositivo. Você pode adicioná-lo novamente depois.",
+		"empty": "Nenhum sistema adicionado. Adicione um abaixo.",
+		"addTitle": "Adicionar um sistema",
+		"code": "Código ou endereço de pareamento",
+		"codeHint": "Cole o código, link ou endereço (ex.: 192.168.1.10:8080)",
+		"connect": "Conectar",
+		"scan": "Ler QR",
+		"pairFailed": "Não foi possível encontrar um sistema IAUT nesse endereço.",
+		"cameraDenied": "Acesso à câmera negado."
 	}
 }

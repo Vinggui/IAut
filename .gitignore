@@ -20,6 +20,7 @@ data/
 *.db
 *.db-wal
 *.db-shm
+iaut.json
 
 test-results/
 playwright-report/

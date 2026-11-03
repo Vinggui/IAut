@@ -55,6 +55,15 @@ proxied to the kernel on `127.0.0.1:8080` (see `web/proxy.conf.json`).
 To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
 (under WSL, you may need to forward the port from Windows).
 
+### Several systems
+
+The web app can be paired with more than one IAUT system (home, holiday house, ...). Give each kernel a
+name with `"name"` in `iaut.json` (defaults to the hostname). In the app, **Switch environment** (top of
+the sidebar) opens the system picker, where you add a system by pasting its address or an
+`iaut://pair?url=https://host` link, or by scanning its QR code (browsers with `BarcodeDetector`).
+Each system keeps its own session; with a single paired system the app opens it directly. Kernels
+answer CORS and expose `GET /api/v1/system` (`{id, name}`) for this.
+
 On first open you are asked to create the admin account; afterwards you sign in, and admins can
 manage users, per-zone permissions and zones.
 

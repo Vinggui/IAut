@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Vinggui/iaut/internal/auth"
@@ -166,5 +167,25 @@ func TestBadBodyAndDriversAndAudit(t *testing.T) {
 	_, _, raw = e.do("GET", "/api/v1/audit", admin, nil)
 	if !bytes.Contains(raw, []byte("setup")) {
 		t.Fatalf("audit missing setup: %s", raw)
+	}
+}
+
+func TestSystemInfoAndCORS(t *testing.T) {
+	st, _ := store.OpenMemory()
+	t.Cleanup(func() { st.Close() })
+	h := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetInfo(Info{ID: "abc", Name: "Home"}).Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/system", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Home"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+
+	req := httptest.NewRequest("OPTIONS", "/api/v1/me", nil)
+	req.Header.Set("Origin", "http://x")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Headers") == "" {
+		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
 	}
 }

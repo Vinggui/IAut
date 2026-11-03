@@ -83,6 +83,13 @@ export class MainSidenavComponent implements OnInit {
     });
   }
 
+  switchEnvironment() {
+    if (this.isXs) {
+      this.sidenav.close();
+    }
+    void this.auth.switchEnvironment();
+  }
+
   public resizeSidenav() {
     setTimeout(() => {
       this.sidenavContainer.updateContentMargins();

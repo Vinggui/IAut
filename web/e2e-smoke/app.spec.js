@@ -19,6 +19,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin } = {})
     const authed = (req.headers()['authorization'] || '') === 'Bearer iaut_token';
     const body = req.postDataJSON?.() ?? null;
 
+    if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House' });
     if (path === '/setup' && m === 'GET') return send(route, 200, { needsSetup: state.setup });
     if (path === '/setup' && m === 'POST') {
       state.setup = false;
@@ -54,6 +55,37 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin } = {})
     return send(route, 404, { error: 'not found' });
   });
   return state;
+}
+
+/** Pretends this browser already signed in to the mocked home system. */
+async function seedSession(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: '', token: 'iaut_token' }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  });
+}
+
+/** A second kernel on another origin, to exercise multi-system pairing (needs CORS like the real kernel). */
+async function mockRemoteKernel(page, origin, info) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace('/api/v1', '');
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: info });
+    if (path === '/setup') return route.fulfill({ status: 200, headers: cors, json: { needsSetup: false } });
+    if (path === '/auth/login') return route.fulfill({ status: 200, headers: cors, json: { token: 'garden_token', user: admin } });
+    if (!(req.headers()['authorization'] || '').includes('garden_token')) return route.fulfill({ status: 401, headers: cors, json: { error: 'authentication required' } });
+    if (path === '/me') return route.fulfill({ status: 200, headers: cors, json: { user: admin, grants: [] } });
+    if (path === '/drivers') return route.fulfill({ status: 200, headers: cors, json: [{ id: 'sprinkler', state: 'ready', restarts: 0, name: 'Sprinkler', version: '1.0.0' }] });
+    return route.fulfill({ status: 404, headers: cors, json: { error: 'not found' } });
+  });
+}
+
+/** On phones the sidebar is a drawer behind the menu button. */
+async function openSidebar(page) {
+  const menu = page.locator('button.show-xs-only');
+  if ((await menu.isVisible()) && !(await page.getByTestId('switch-environment').isVisible())) await menu.click();
 }
 
 async function login(page, name = 'root', password = 'password1') {
@@ -94,15 +126,19 @@ test('session persists across reload and sign out clears it', async ({ page }) =
   await expect(page).toHaveURL(/\/drivers$/);
   await page.reload();
   await expect(page.getByTestId('drivers-list')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('iaut.token'))).toBe('iaut_token');
-  await page.evaluate(() => localStorage.removeItem('iaut.token'));
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].token)).toBe('iaut_token');
+  await page.evaluate(() => {
+    const l = JSON.parse(localStorage.getItem('iaut.systems'));
+    delete l[0].token;
+    localStorage.setItem('iaut.systems', JSON.stringify(l));
+  });
   await page.goto('/drivers');
   await expect(page).toHaveURL(/\/login$/);
 });
 
 test('slow responses show skeletons and the busy bar instead of a frozen page', async ({ page }) => {
   await mockKernel(page, { delay: 700 });
-  await page.addInitScript(() => localStorage.setItem('iaut.token', 'iaut_token'));
+  await seedSession(page);
   await page.goto('/drivers');
   await expect(page.getByTestId('login-loading').or(page.getByTestId('drivers-loading'))).toBeVisible();
   await expect(page.getByTestId('busy-bar')).toBeVisible();
@@ -111,7 +147,7 @@ test('slow responses show skeletons and the busy bar instead of a frozen page', 
 
 test('unreachable kernel shows the offline banner and recovers', async ({ page }) => {
   await mockKernel(page);
-  await page.addInitScript(() => localStorage.setItem('iaut.token', 'iaut_token'));
+  await seedSession(page);
   await page.goto('/drivers');
   await expect(page.getByTestId('drivers-list')).toBeVisible();
   await page.route('**/api/v1/drivers', (r) => r.abort());
@@ -162,4 +198,78 @@ test('layout does not overflow on any page', async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, p).toBeLessThanOrEqual(1);
   }
+});
+
+test('sidebar shows the system name (not the user), a switch button and a tinted background', async ({ page }) => {
+  await mockKernel(page);
+  await login(page);
+  await expect(page).toHaveURL(/\/drivers$/);
+  await openSidebar(page);
+  await expect(page.getByTestId('system-name')).toHaveText('Beach House');
+  await expect(page.getByTestId('switch-environment')).toBeVisible();
+  const bg = await page.evaluate(() => ({
+    side: getComputedStyle(document.querySelector('mat-sidenav')).backgroundColor,
+    main: getComputedStyle(document.querySelector('mat-sidenav-content')).backgroundColor,
+  }));
+  expect(bg.side).not.toBe(bg.main);
+});
+
+test('a single paired system is opened directly without a picker', async ({ page }) => {
+  await mockKernel(page);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByTestId('login-form')).toBeVisible();
+});
+
+test('pair a second system, pick between systems and switch environment', async ({ page }) => {
+  await mockKernel(page);
+  await mockRemoteKernel(page, 'http://garden.test:9000', { id: 'sys-garden', name: 'Garden Shed' });
+  await login(page);
+  await expect(page).toHaveURL(/\/drivers$/);
+
+  await openSidebar(page);
+  await page.getByTestId('switch-environment').click();
+  await expect(page).toHaveURL(/\/systems$/);
+  await expect(page.getByTestId('system-sys-home')).toContainText('Beach House');
+
+  await page.getByTestId('pair-code').fill('iaut://pair?url=http://garden.test:9000');
+  await page.getByTestId('pair-submit').click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('drivers-list')).toContainText('Sprinkler');
+  await openSidebar(page);
+  await expect(page.getByTestId('system-name')).toHaveText('Garden Shed');
+
+  // Switching back: the home system is still signed in, so opening it goes straight to its drivers.
+  await openSidebar(page);
+  await page.getByTestId('switch-environment').click();
+  await expect(page.getByTestId('systems-list').locator('mat-card')).toHaveCount(2);
+  await page.getByTestId('system-sys-home').getByTestId('system-open').click();
+  await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
+  await openSidebar(page);
+  await expect(page.getByTestId('system-name')).toHaveText('Beach House');
+});
+
+test('several systems and none selected: protected pages ask which system to use', async ({ page }) => {
+  await mockKernel(page);
+  await page.addInitScript(() =>
+    localStorage.setItem('iaut.systems', JSON.stringify([
+      { id: 'sys-home', name: 'Beach House', url: '' },
+      { id: 'sys-garden', name: 'Garden Shed', url: 'http://garden.test:9000' },
+    ])));
+  await page.goto('/drivers');
+  await expect(page).toHaveURL(/\/systems$/);
+  await expect(page.getByTestId('systems-list').locator('mat-card')).toHaveCount(2);
+});
+
+test('pairing an unreachable address shows an error', async ({ page }) => {
+  await mockKernel(page);
+  await page.route('http://nowhere.test:1/**', (r) => r.abort());
+  await seedSession(page);
+  await page.goto('/systems');
+  await page.getByTestId('pair-code').fill('nowhere.test:1');
+  await page.getByTestId('pair-submit').click();
+  await expect(page.getByTestId('pair-error')).toBeVisible();
 });

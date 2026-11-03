@@ -1,0 +1,41 @@
+.hint {
+  color: var(--mat-sys-on-surface-variant);
+  margin-top: 0;
+}
+
+.add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--iaut-space-2);
+  align-items: flex-start;
+  max-width: 40rem;
+}
+
+.add-form mat-form-field {
+  flex: 1 1 16rem;
+}
+
+.add-form button {
+  margin-top: 0.4rem;
+}
+
+.system-card mat-card-actions {
+  justify-content: space-between;
+  padding: 0 1rem 1rem;
+}
+
+.scanner {
+  width: 100%;
+  max-width: 24rem;
+  border-radius: var(--iaut-radius-s, 8px);
+  margin-top: var(--iaut-space-2);
+}
+
+.error {
+  color: var(--iaut-error);
+}
+
+button mat-spinner {
+  display: inline-block;
+  margin-right: 0.5rem;
+}

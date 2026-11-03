@@ -2,11 +2,13 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,6 +108,21 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest("GET", "http://"+addr+"/api/v1/system", nil)
+	req.Header.Set("Origin", "http://other.example")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sys struct{ ID, Name string }
+	json.NewDecoder(resp.Body).Decode(&sys)
+	resp.Body.Close()
+	if sys.ID == "" || sys.Name == "" || resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("system info/CORS wrong: %+v %v", sys, resp.Header)
+	}
+	if b, _ := os.ReadFile(filepath.Join(cfg.DataDir, "system_id")); strings.TrimSpace(string(b)) != sys.ID {
+		t.Fatal("system id not persisted")
 	}
 	cancel()
 	select {

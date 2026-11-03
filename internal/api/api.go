@@ -24,7 +24,14 @@ type DriverLister interface {
 	Statuses() []supervisor.Status
 }
 
+// Info identifies this system to clients that can be paired with several of them.
+type Info struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Server struct {
+	info    Info
 	st      *store.Store
 	au      *auth.Service
 	drivers DriverLister
@@ -35,6 +42,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux()}
 	m := s.mux
 	m.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
+	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { write(w, 200, s.info) })
 	m.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		w.Write(openapiSpec)
@@ -63,7 +71,29 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+// SetInfo sets the identity returned by GET /api/v1/system.
+func (s *Server) SetInfo(i Info) *Server {
+	s.info = i
+	return s
+}
+
+// Handler adds CORS so one web app can talk to several systems. Auth is a bearer header,
+// not cookies, so allowing any origin does not expose ambient credentials.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Origin") != "" {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+}
 
 type problem struct {
 	Error string `json:"error"`

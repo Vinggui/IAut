@@ -52,7 +52,9 @@ export class LoginComponent {
 
   constructor() {
     void this.auth.init().then(() => {
-      if (this.auth.user()) {
+      if (!this.auth.activeSystem()) {
+        void this.router.navigate(['/systems']);
+      } else if (this.auth.user()) {
         void this.router.navigate(['/drivers']);
       }
     });

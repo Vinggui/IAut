@@ -1,26 +1,20 @@
-const KEY = 'iaut.token';
+import { activeId, activeSystem, registry } from './systems';
 
-/** Persists the API token. Kept separate so the HTTP interceptor can read it without depending on AuthService. */
+/** Token of the active system. Kept separate so the HTTP interceptor can read it without depending on AuthService. */
 export const session = {
   get(): string | null {
-    try {
-      return localStorage.getItem(KEY);
-    } catch {
-      return null;
-    }
+    return activeSystem()?.token ?? null;
   },
   set(token: string): void {
-    try {
-      localStorage.setItem(KEY, token);
-    } catch {
-      /* storage unavailable: session lasts until reload */
+    const id = activeId();
+    if (id) {
+      registry.setToken(id, token);
     }
   },
   clear(): void {
-    try {
-      localStorage.removeItem(KEY);
-    } catch {
-      /* ignore */
+    const id = activeId();
+    if (id) {
+      registry.setToken(id, undefined);
     }
   },
 };
