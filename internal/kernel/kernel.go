@@ -4,12 +4,18 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/Vinggui/iaut/internal/api"
+	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
 
@@ -28,6 +34,7 @@ type DriverConfig struct {
 type Config struct {
 	DataDir          string         `json:"data_dir"`
 	RuntimeDir       string         `json:"runtime_dir"`
+	Listen           string         `json:"listen"` // HTTP address, "" disables the API
 	BackupOnShutdown bool           `json:"backup_on_shutdown"`
 	Drivers          []DriverConfig `json:"drivers"`
 }
@@ -45,6 +52,9 @@ func LoadConfig(path string) (Config, error) {
 	if c.DataDir == "" {
 		c.DataDir = "data"
 	}
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1:8080"
+	}
 	if c.RuntimeDir == "" {
 		c.RuntimeDir = filepath.Join(os.TempDir(), "iaut")
 	}
@@ -61,6 +71,11 @@ type Kernel struct {
 	cfg Config
 	log *slog.Logger
 	Sup *supervisor.Supervisor
+	St  *store.Store
+	Au  *auth.Service
+	srv *http.Server
+	// Addr is the bound API address once Run has started listening.
+	Addr chan string
 }
 
 // New builds a kernel and registers every enabled driver.
@@ -68,12 +83,21 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 	supOpts.DataDir = filepath.Join(cfg.DataDir, "drivers")
 	supOpts.RuntimeDir = cfg.RuntimeDir
 	supOpts.Logger = log
-	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts)}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "iaut.db"))
+	if err != nil {
+		return nil, err
+	}
+	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
+	k.Au = auth.New(st, auth.Config{})
 	for _, d := range cfg.Drivers {
 		if !d.Enabled {
 			continue
 		}
 		if err := k.Sup.Add(supervisor.Spec{ID: d.ID, Cmd: d.Cmd, Args: d.Args, Priority: d.Priority, Config: d.Config}); err != nil {
+			st.Close()
 			return nil, err
 		}
 	}
@@ -85,6 +109,21 @@ func (k *Kernel) Run(ctx context.Context) error {
 	if err := k.Sup.Start(ctx); err != nil {
 		return err
 	}
+	if k.cfg.Listen != "" {
+		ln, err := net.Listen("tcp", k.cfg.Listen)
+		if err != nil {
+			k.Shutdown("listen failed")
+			return err
+		}
+		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).Handler(), ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				k.log.Error("http", "err", err)
+			}
+		}()
+		k.Addr <- ln.Addr().String()
+		k.log.Info("api listening", "addr", ln.Addr().String())
+	}
 	k.log.Info("kernel running")
 	<-ctx.Done()
 	return k.Shutdown("shutdown")
@@ -95,8 +134,16 @@ func (k *Kernel) Shutdown(reason string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	k.log.Info("kernel closing", "reason", reason)
+	if k.srv != nil {
+		k.srv.Shutdown(ctx)
+	}
 	if k.cfg.BackupOnShutdown {
 		dir := filepath.Join(k.cfg.DataDir, "backups", time.Now().UTC().Format("20060102-150405"))
+		if err := os.MkdirAll(dir, 0o700); err == nil {
+			if err := k.St.Backup(ctx, filepath.Join(dir, "iaut.db")); err != nil {
+				k.log.Error("store backup failed", "err", err)
+			}
+		}
 		for id, err := range k.Sup.BackupAll(ctx, dir) {
 			if err != nil {
 				k.log.Error("driver backup failed", "driver", id, "err", err)
@@ -104,5 +151,5 @@ func (k *Kernel) Shutdown(reason string) error {
 		}
 	}
 	k.Sup.Stop(ctx, reason)
-	return nil
+	return k.St.Close()
 }

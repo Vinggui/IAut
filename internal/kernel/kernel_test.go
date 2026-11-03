@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,5 +81,43 @@ func TestRunStartsDriversAndBacksUpOnShutdown(t *testing.T) {
 	m, _ := filepath.Glob(filepath.Join(cfg.DataDir, "backups", "*", "d1", "dummy-state.json"))
 	if len(m) != 1 {
 		t.Errorf("backup-on-shutdown file missing: %v", m)
+	}
+}
+
+func TestRunServesAPIAndClosesStore(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(), Listen: "127.0.0.1:0", BackupOnShutdown: true}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx) }()
+	var addr string
+	select {
+	case addr = <-k.Addr:
+	case <-time.After(5 * time.Second):
+		t.Fatal("api did not start")
+	}
+	resp, err := http.Get("http://" + addr + "/api/v1/setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("shutdown hung")
+	}
+	if _, err := http.Get("http://" + addr + "/api/v1/setup"); err == nil {
+		t.Fatal("server still up after shutdown")
+	}
+	matches, _ := filepath.Glob(filepath.Join(cfg.DataDir, "backups", "*", "iaut.db"))
+	if len(matches) != 1 {
+		t.Fatalf("store backup missing: %v", matches)
 	}
 }

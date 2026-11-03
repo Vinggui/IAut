@@ -1,0 +1,86 @@
+openapi: 3.0.3
+info:
+  title: IAUT kernel API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        displayName: { type: string }
+        role: { type: string, enum: [admin, user, guest] }
+        disabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    Grant:
+      type: object
+      required: [scope, scopeId, level]
+      properties:
+        scope: { type: string, enum: [zone, device] }
+        scopeId: { type: string }
+        level: { type: string, enum: [read, control] }
+    Zone:
+      type: object
+      properties: { id: { type: string }, name: { type: string } }
+    Credentials:
+      type: object
+      required: [name, password]
+      properties:
+        name: { type: string }
+        password: { type: string, minLength: 8 }
+        displayName: { type: string }
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get: { security: [], summary: Liveness probe, responses: { "200": { description: ok } } }
+  /setup:
+    get: { security: [], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
+    post:
+      security: []
+      summary: Create the first admin (only while no users exist)
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
+      responses: { "201": { description: created }, "409": { description: setup already completed } }
+  /auth/login:
+    post:
+      security: []
+      summary: Exchange credentials for a session token
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
+      responses: { "200": { description: "{token,user}" }, "401": { description: invalid credentials }, "429": { description: locked out } }
+  /auth/logout:
+    post: { summary: Revoke the current token, responses: { "204": { description: ok } } }
+  /me:
+    get: { summary: Current user and grants, responses: { "200": { description: ok } } }
+  /users:
+    get: { summary: "List users (admin)", responses: { "200": { description: ok } } }
+    post: { summary: "Create user (admin)", responses: { "201": { description: created } } }
+  /users/{id}:
+    patch: { summary: "Update user (admin); refuses to remove the last admin", responses: { "200": { description: ok }, "409": { description: last admin } } }
+    delete: { summary: "Delete user (admin)", responses: { "204": { description: ok }, "409": { description: last admin } } }
+  /users/{id}/grants:
+    get: { summary: "List grants (admin)", responses: { "200": { description: ok } } }
+    put: { summary: "Replace grants (admin)", responses: { "200": { description: ok } } }
+  /tokens:
+    get: { summary: List own device tokens, responses: { "200": { description: ok } } }
+    post: { summary: Create a device token (secret shown once), responses: { "201": { description: created } } }
+  /tokens/{id}:
+    delete: { summary: Revoke own token, responses: { "204": { description: ok } } }
+  /zones:
+    get: { summary: List zones, responses: { "200": { description: ok } } }
+    post: { summary: "Create zone (admin)", responses: { "201": { description: created } } }
+  /zones/{id}:
+    delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
+  /drivers:
+    get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
+  /audit:
+    get: { summary: "Audit log (admin)", responses: { "200": { description: ok } } }
