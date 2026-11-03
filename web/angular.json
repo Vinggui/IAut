@@ -117,7 +117,6 @@
       }
     }
   },
-  "defaultProject": "local-frontend",
   "cli": {
     "analytics": "1a68c617-21ad-41f5-83d7-aed8d6d6c9d0"
   }

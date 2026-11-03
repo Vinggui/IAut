@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import {
-  FormGroup,
-  FormControl,
+  UntypedFormGroup,
+  UntypedFormControl,
   Validators,
   ValidatorFn,
   ValidationErrors
@@ -21,24 +21,24 @@ export class LoginComponent {
   loading = false;
   loginInvalid = false;
   isFirstAccess = false;
-  loginForm: FormGroup;
-  registerForm: FormGroup;
+  loginForm: UntypedFormGroup;
+  registerForm: UntypedFormGroup;
 
   constructor(
     public auth: AuthService,
     private router: Router
   ) {
-    this.loginForm = new FormGroup({
-      email: new FormControl('', [Validators.required, Validators.email]),
-      password: new FormControl('', [Validators.required, Validators.minLength(6)])
+    this.loginForm = new UntypedFormGroup({
+      email: new UntypedFormControl('', [Validators.required, Validators.email]),
+      password: new UntypedFormControl('', [Validators.required, Validators.minLength(6)])
     });
 
-    this.registerForm = new FormGroup({
-      email: new FormControl('', [Validators.required, Validators.email]),
-      password: new FormControl('', [Validators.required, Validators.minLength(6)]),
-      confirmPass: new FormControl(''),
-      fullName: new FormControl('', [Validators.required, Validators.minLength(2)]),
-      birthday: new FormControl('', [Validators.required])
+    this.registerForm = new UntypedFormGroup({
+      email: new UntypedFormControl('', [Validators.required, Validators.email]),
+      password: new UntypedFormControl('', [Validators.required, Validators.minLength(6)]),
+      confirmPass: new UntypedFormControl(''),
+      fullName: new UntypedFormControl('', [Validators.required, Validators.minLength(2)]),
+      birthday: new UntypedFormControl('', [Validators.required])
     }, { validators: this.mustMatchValidator });
 
     auth.isFirstAccess().then(
@@ -48,7 +48,7 @@ export class LoginComponent {
     );
   }
 
-  private mustMatchValidator: ValidatorFn = (control: FormGroup): ValidationErrors | null => {
+  private mustMatchValidator: ValidatorFn = (control: UntypedFormGroup): ValidationErrors | null => {
     const fisrtCtrl = control.get('password');
     const matchCtrl = control.get('confirmPass');
 
