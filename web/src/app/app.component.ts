@@ -8,9 +8,10 @@ import { environment } from '../environments/environment';
 import { MainSidenavService } from './service/main-sidenav.service';
 
 @Component({
-  selector: 'app-root',
-  templateUrl: './app.component.html',
-  styleUrls: ['./app.component.scss']
+    selector: 'app-root',
+    templateUrl: './app.component.html',
+    styleUrls: ['./app.component.scss'],
+    standalone: false
 })
 export class AppComponent {
   title = 'iaut-main-frontend';

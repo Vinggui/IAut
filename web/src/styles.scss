@@ -3,7 +3,8 @@
 /* Add application styles & imports to this file! */
 
 // always include only once per project
-@include mat.core();
+@include mat.elevation-classes();
+@include mat.app-background();
 
 // import my-theme
 @import './scss/theme.scss';

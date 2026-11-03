@@ -6,9 +6,10 @@ import { switchMap } from 'rxjs/operators';
 import { User } from '../db-models/user.model';
 
 @Component({
-  selector: 'app-avatar-generator',
-  templateUrl: './avatar-generator.component.html',
-  styleUrls: ['./avatar-generator.component.scss']
+    selector: 'app-avatar-generator',
+    templateUrl: './avatar-generator.component.html',
+    styleUrls: ['./avatar-generator.component.scss'],
+    standalone: false
 })
 export class AvatarGeneratorComponent implements OnInit {
   @Input()
@@ -42,7 +43,6 @@ export class AvatarGeneratorComponent implements OnInit {
 
   public avatarStyle() {
     var style = {};
-    var teste = !null;
     if (!this.user || !this.user.photoURL) {
         style['background-color']= 'darkred';
         style['width.px']= String(this.size);

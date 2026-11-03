@@ -3,9 +3,10 @@ import { AuthService } from '../service/auth.service';
 import { TranslateService } from '@ngx-translate/core';
 
 @Component({
-  selector: 'app-avatar-button',
-  templateUrl: './avatar-button.component.html',
-  styleUrls: ['./avatar-button.component.scss']
+    selector: 'app-avatar-button',
+    templateUrl: './avatar-button.component.html',
+    styleUrls: ['./avatar-button.component.scss'],
+    standalone: false
 })
 export class AvatarButtonComponent implements OnInit {
 
