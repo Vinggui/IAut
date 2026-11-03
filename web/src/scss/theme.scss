@@ -1,5 +1,5 @@
 // define 3 theme color
-@use '~@angular/material' as mat;
+@use '@angular/material' as mat;
 // mat-palette accepts $palette-name, main, lighter and darker variants
 $my-theme-primary: mat.define-palette(mat.$light-blue-palette,700, 50, 900);
 $my-theme-accent: mat.define-palette(mat.$green-palette, 500, 300, 900, 50);
