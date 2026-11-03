@@ -71,8 +71,7 @@
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "options": {
-            "buildTarget": "local-frontend:build",
-            "proxyConfig": "proxy.conf.json"
+            "buildTarget": "local-frontend:build"
           },
           "configurations": {
             "production": {

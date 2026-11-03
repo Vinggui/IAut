@@ -54,6 +54,15 @@ export class SystemsComponent implements OnDestroy {
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
   private stream?: MediaStream;
 
+  constructor() {
+    // A kernel-served app is bound to its own system, so there is nothing to pick.
+    void this.auth.init().then(() => {
+      if (this.auth.embedded()) {
+        void this.router.navigate(['/']);
+      }
+    });
+  }
+
   ngOnDestroy(): void {
     this.stopScan();
   }

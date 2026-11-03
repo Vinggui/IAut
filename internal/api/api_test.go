@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -187,5 +189,31 @@ func TestSystemInfoAndCORS(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Headers") == "" {
 		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
+	}
+}
+
+func TestServesWebAppWithSPAFallback(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>app</html>"), 0o600)
+	os.WriteFile(filepath.Join(dir, "main.js"), []byte("console.log(1)"), 0o600)
+	st, _ := store.OpenMemory()
+	t.Cleanup(func() { st.Close() })
+	h := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetWebDir(dir).Handler()
+	get := func(p string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		return rec.Code, rec.Body.String()
+	}
+	if c, b := get("/main.js"); c != 200 || !strings.Contains(b, "console") {
+		t.Fatalf("asset: %d %s", c, b)
+	}
+	if c, b := get("/drivers"); c != 200 || !strings.Contains(b, "app") {
+		t.Fatalf("spa fallback: %d %s", c, b)
+	}
+	if c, b := get("/api/v1/nope"); c != 404 || strings.Contains(b, "app") {
+		t.Fatalf("api must not fall back to the app: %d %s", c, b)
+	}
+	if c, _ := get("/api/v1/healthz"); c != 200 {
+		t.Fatal("api broken")
 	}
 }

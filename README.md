@@ -40,29 +40,34 @@ Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is
 
 Check it: `curl http://127.0.0.1:8080/api/v1/healthz`. The OpenAPI spec is at `/api/v1/openapi.yaml`.
 
-## Run and visualize the UI (live reload)
+## Run and visualize the UI
 
-Terminal 1: the kernel (above). Terminal 2:
+**Through the kernel (normal use).** Build the web app once (see *Production build*), set `"web_dir"` in
+`iaut.json` (the example already does) and open the kernel's address, e.g. http://127.0.0.1:8080 or
+`http://<server-ip>:8080`. The app is then bound to that system: no system picker, the sidebar shows
+the system name, and you just sign in.
+
+**Standalone, with live reload (development; simulates the future app).**
 
 ```bash
 cd web
-npm start        # ng serve, hot/live reload on http://localhost:4200
+npm start        # ng serve on http://localhost:4200, live reload on every source change
 ```
 
-`ng serve` rebuilds and refreshes the browser on every source change. API calls to `/api` are
-proxied to the kernel on `127.0.0.1:8080` (see `web/proxy.conf.json`).
+This app is not served by a kernel, so it starts at the system picker: add your kernel by its address
+(e.g. `http://127.0.0.1:8080`) or an `iaut://pair?url=...` link. Kernels allow cross-origin calls, so
+no proxy is needed. To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
+(under WSL you may need to forward the port from Windows).
 
-To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
-(under WSL, you may need to forward the port from Windows).
+### Several systems (standalone app only)
 
-### Several systems
-
-The web app can be paired with more than one IAUT system (home, holiday house, ...). Give each kernel a
-name with `"name"` in `iaut.json` (defaults to the hostname). In the app, **Switch environment** (top of
-the sidebar) opens the system picker, where you add a system by pasting its address or an
-`iaut://pair?url=https://host` link, or by scanning its QR code (browsers with `BarcodeDetector`).
-Each system keeps its own session; with a single paired system the app opens it directly. Kernels
-answer CORS and expose `GET /api/v1/system` (`{id, name}`) for this.
+A standalone app can be paired with more than one IAUT system (home, holiday house, ...). Give each
+kernel a name with `"name"` in `iaut.json` (defaults to the hostname). **Switch environment** (top of
+the sidebar) opens the picker, where you add a system by pasting its address or an
+`iaut://pair?url=https://host` link, or by scanning a QR code (browsers with `BarcodeDetector`). Each
+system keeps its own session; with a single paired system the app opens it directly. Kernels expose
+`GET /api/v1/system` (`{id, name}`) and answer CORS for this. The app detects "served by a kernel"
+by probing that endpoint on its own origin.
 
 On first open you are asked to create the admin account; afterwards you sign in, and admins can
 manage users, per-zone permissions and zones.

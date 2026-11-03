@@ -1,5 +1,6 @@
 {
   "name": "My Home",
+  "web_dir": "web/dist/local-frontend/browser",
   "data_dir": "data",
   "backup_on_shutdown": true,
   "drivers": [

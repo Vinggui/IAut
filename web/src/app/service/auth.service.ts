@@ -7,6 +7,8 @@ import { LoginResponse, User } from '../core/models';
 import { session } from '../core/session';
 import { SystemEntry, activeSystem, parsePairingCode, registry, systems } from '../core/systems';
 
+const EMBEDDED_KEY = 'iaut.embedded';
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -21,6 +23,12 @@ export class AuthService {
   /** Kept for the shell components that subscribe to the current user. */
   private readonly userSubject = new BehaviorSubject<User | null>(null);
   readonly user$ = this.userSubject.asObservable();
+
+  /**
+   * True when the kernel itself served this app (opened by its address): the app is then bound to
+   * that one system and never offers a picker. False for standalone use (dev server, future app).
+   */
+  readonly embedded = signal(localStorage.getItem(EMBEDDED_KEY) === '1');
 
   /** Paired systems and the one this app is currently signed in to. */
   readonly systems = systems;
@@ -61,17 +69,46 @@ export class AuthService {
     }
   }
 
-  /** Registers the serving origin when nothing is paired yet, and auto-selects when there is only one system. */
+  /**
+   * Detects whether the serving origin is an IAUT kernel. If so the app binds to it; otherwise it runs
+   * standalone and the user picks among the paired systems (auto-selected when there is only one).
+   */
   private async bootstrapSystems(): Promise<void> {
-    if (systems().length === 0) {
-      try {
-        registry.upsert({ ...(await this.probe('')), url: '' });
-      } catch {
-        /* the web app is not served by a kernel (e.g. installed app): the user pairs a system by hand */
+    try {
+      const info = await this.probe('');
+      this.markEmbedded(true);
+      registry.upsert({ ...info, url: '' });
+      registry.activate(info.id);
+      return;
+    } catch (e) {
+      // Kernel briefly unreachable: trust what we learned on a previous visit to this origin.
+      const unreachable = e instanceof HttpErrorResponse && e.status === 0;
+      if (!(unreachable && this.embedded())) {
+        this.markEmbedded(false);
       }
+    }
+    if (this.embedded()) {
+      const own = systems().find((s) => s.url === '');
+      if (own) {
+        registry.activate(own.id);
+      }
+      return;
     }
     if (!activeSystem() && systems().length === 1) {
       registry.activate(systems()[0].id);
+    }
+  }
+
+  private markEmbedded(v: boolean): void {
+    this.embedded.set(v);
+    try {
+      if (v) {
+        localStorage.setItem(EMBEDDED_KEY, '1');
+      } else {
+        localStorage.removeItem(EMBEDDED_KEY);
+      }
+    } catch {
+      /* storage unavailable */
     }
   }
 
@@ -92,7 +129,7 @@ export class AuthService {
   }
 
   private async probe(baseUrl: string): Promise<{ id: string; name: string }> {
-    const info = await firstValueFrom(this.http.get<{ id: string; name: string }>(`${baseUrl}/api/v1/system`));
+    const info = await firstValueFrom(this.http.get<{ id: string; name: string }>(`${baseUrl || location.origin}/api/v1/system`));
     if (!info || typeof info.id !== 'string' || !info.id) {
       throw new Error('not an IAUT system');
     }
@@ -124,6 +161,9 @@ export class AuthService {
 
   /** Back to the system picker ("switch environment"). Tokens stay stored for each system. */
   async switchEnvironment(): Promise<void> {
+    if (this.embedded()) {
+      return;
+    }
     this.setUser(null);
     this.needsSetup.set(false);
     registry.activate(null);

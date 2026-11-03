@@ -5,15 +5,26 @@ const { test, expect } = require('@playwright/test');
 const admin = { id: 'u1', name: 'root', displayName: 'Root', role: 'admin', disabled: false, createdAt: '2025-01-01T00:00:00Z' };
 const kid = { id: 'u2', name: 'kid', displayName: 'Kid', role: 'user', disabled: false, createdAt: '2025-01-02T00:00:00Z' };
 
-/** Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response. */
-async function mockKernel(page, { setup = false, delay = 0, user = admin } = {}) {
+const APP_ORIGIN = 'http://127.0.0.1:4300';
+const HOME = 'http://home.test:8080';
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
+
+/**
+ * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
+ * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
+ */
+async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false } = {}) {
   const state = { setup, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
-    await route.fulfill({ status, json });
+    await route.fulfill({ status, json, headers: cors });
   };
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (standalone && new URL(req.url()).origin === APP_ORIGIN) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html></html>' });
+    }
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     const m = req.method();
     const authed = (req.headers()['authorization'] || '') === 'Bearer iaut_token';
@@ -65,9 +76,8 @@ async function seedSession(page) {
   });
 }
 
-/** A second kernel on another origin, to exercise multi-system pairing (needs CORS like the real kernel). */
+/** A second kernel on another origin (needs CORS like the real kernel). */
 async function mockRemoteKernel(page, origin, info) {
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
   await page.route(`${origin}/api/v1/**`, async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
@@ -93,6 +103,8 @@ async function login(page, name = 'root', password = 'password1') {
   await page.getByTestId('login-name').fill(name);
   await page.getByTestId('login-password').fill(password);
   await page.getByTestId('login-submit').click();
+  // Wait for the sign-in to finish so later navigations see the stored session.
+  await expect(page.getByTestId('login-submit')).toHaveCount(0, { timeout: 8000 }).catch(() => {});
 }
 
 test('first run shows setup, validates passwords, creates the admin and signs in', async ({ page }) => {
@@ -200,32 +212,64 @@ test('layout does not overflow on any page', async ({ page }) => {
   }
 });
 
-test('sidebar shows the system name (not the user), a switch button and a tinted background', async ({ page }) => {
+/** Standalone app (dev server / future app) that already paired the home system. */
+async function seedStandalone(page, { token = true } = {}) {
+  await page.addInitScript(({ url, token }) => {
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url, token: token ? 'iaut_token' : undefined }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  }, { url: HOME, token });
+}
+
+test('opened through the kernel: shows the system name, no switch button, no picker, tinted sidebar', async ({ page }) => {
   await mockKernel(page);
   await login(page);
   await expect(page).toHaveURL(/\/drivers$/);
   await openSidebar(page);
   await expect(page.getByTestId('system-name')).toHaveText('Beach House');
-  await expect(page.getByTestId('switch-environment')).toBeVisible();
+  await expect(page.getByTestId('switch-environment')).toHaveCount(0);
   const bg = await page.evaluate(() => ({
     side: getComputedStyle(document.querySelector('mat-sidenav')).backgroundColor,
     main: getComputedStyle(document.querySelector('mat-sidenav-content')).backgroundColor,
   }));
   expect(bg.side).not.toBe(bg.main);
+  await page.goto('/systems');
+  await expect(page).toHaveURL(/\/drivers$/);
 });
 
-test('a single paired system is opened directly without a picker', async ({ page }) => {
+test('opened through the kernel with nothing stored: goes straight to its login', async ({ page }) => {
   await mockKernel(page);
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByTestId('login-form')).toBeVisible();
 });
 
-test('pair a second system, pick between systems and switch environment', async ({ page }) => {
-  await mockKernel(page);
+test('standalone with no systems paired shows the picker', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/systems$/);
+  await expect(page.getByTestId('systems-empty')).toBeVisible();
+});
+
+test('standalone with one paired system opens it directly (no picker)', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
+  await seedStandalone(page, { token: false });
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
+  await openSidebar(page);
+  await expect(page.getByTestId('system-name')).toHaveText('Beach House');
+  await expect(page.getByTestId('switch-environment')).toBeVisible();
+});
+
+test('standalone: pair a second system, pick between systems and switch environment', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
   await mockRemoteKernel(page, 'http://garden.test:9000', { id: 'sys-garden', name: 'Garden Shed' });
-  await login(page);
-  await expect(page).toHaveURL(/\/drivers$/);
+  await seedStandalone(page);
+  await page.goto('/drivers');
+  await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
 
   await openSidebar(page);
   await page.getByTestId('switch-environment').click();
@@ -243,7 +287,6 @@ test('pair a second system, pick between systems and switch environment', async 
   await expect(page.getByTestId('system-name')).toHaveText('Garden Shed');
 
   // Switching back: the home system is still signed in, so opening it goes straight to its drivers.
-  await openSidebar(page);
   await page.getByTestId('switch-environment').click();
   await expect(page.getByTestId('systems-list').locator('mat-card')).toHaveCount(2);
   await page.getByTestId('system-sys-home').getByTestId('system-open').click();
@@ -252,22 +295,21 @@ test('pair a second system, pick between systems and switch environment', async 
   await expect(page.getByTestId('system-name')).toHaveText('Beach House');
 });
 
-test('several systems and none selected: protected pages ask which system to use', async ({ page }) => {
-  await mockKernel(page);
-  await page.addInitScript(() =>
+test('standalone with several systems and none selected: protected pages ask which one', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
+  await page.addInitScript((url) =>
     localStorage.setItem('iaut.systems', JSON.stringify([
-      { id: 'sys-home', name: 'Beach House', url: '' },
+      { id: 'sys-home', name: 'Beach House', url },
       { id: 'sys-garden', name: 'Garden Shed', url: 'http://garden.test:9000' },
-    ])));
+    ])), HOME);
   await page.goto('/drivers');
   await expect(page).toHaveURL(/\/systems$/);
   await expect(page.getByTestId('systems-list').locator('mat-card')).toHaveCount(2);
 });
 
 test('pairing an unreachable address shows an error', async ({ page }) => {
-  await mockKernel(page);
+  await mockKernel(page, { standalone: true });
   await page.route('http://nowhere.test:1/**', (r) => r.abort());
-  await seedSession(page);
   await page.goto('/systems');
   await page.getByTestId('pair-code').fill('nowhere.test:1');
   await page.getByTestId('pair-submit').click();

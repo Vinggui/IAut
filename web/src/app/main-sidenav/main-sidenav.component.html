@@ -12,12 +12,14 @@
         @if (iconsOnly) {
           <span class="system-name" data-testid="system-name">{{ auth.activeSystem()?.name }}</span>
         }
+        @if (!auth.embedded()) {
         <button mat-icon-button type="button" class="switch-btn" data-testid="switch-environment"
           [matTooltip]="'mainSidenav.switch' | translate"
           [attr.aria-label]="'mainSidenav.switch' | translate"
           (click)="switchEnvironment()">
           <mat-icon>swap_horiz</mat-icon>
         </button>
+        }
       </div>
     }
 

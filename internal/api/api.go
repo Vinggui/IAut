@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +33,7 @@ type Info struct {
 }
 
 type Server struct {
+	webDir  string
 	info    Info
 	st      *store.Store
 	au      *auth.Service
@@ -77,6 +80,27 @@ func (s *Server) SetInfo(i Info) *Server {
 	return s
 }
 
+// SetWebDir makes the server also serve the built web app from dir (SPA fallback to index.html),
+// so opening the kernel's address in a browser gives the UI of that system directly.
+func (s *Server) SetWebDir(dir string) *Server {
+	s.webDir = dir
+	return s
+}
+
+func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
+	root := http.Dir(s.webDir)
+	name := path.Clean("/" + r.URL.Path)
+	if f, err := root.Open(name); err == nil {
+		st, serr := f.Stat()
+		f.Close()
+		if serr == nil && !st.IsDir() {
+			http.FileServer(root).ServeHTTP(w, r)
+			return
+		}
+	}
+	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
+}
+
 // Handler adds CORS so one web app can talk to several systems. Auth is a bearer header,
 // not cookies, so allowing any origin does not expose ambient credentials.
 func (s *Server) Handler() http.Handler {
@@ -90,6 +114,10 @@ func (s *Server) Handler() http.Handler {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+		}
+		if s.webDir != "" && !strings.HasPrefix(r.URL.Path, "/api/") {
+			s.serveWeb(w, r)
+			return
 		}
 		s.mux.ServeHTTP(w, r)
 	})

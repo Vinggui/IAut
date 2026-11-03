@@ -35,7 +35,8 @@ type DriverConfig struct {
 
 // Config is the kernel configuration.
 type Config struct {
-	Name             string         `json:"name"` // shown in the UI; defaults to the hostname
+	Name             string         `json:"name"`    // shown in the UI; defaults to the hostname
+	WebDir           string         `json:"web_dir"` // built web app to serve at /; "" serves the API only
 	DataDir          string         `json:"data_dir"`
 	RuntimeDir       string         `json:"runtime_dir"`
 	Listen           string         `json:"listen"` // HTTP address, "" disables the API
@@ -144,7 +145,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 			k.Shutdown("listen failed")
 			return err
 		}
-		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).Handler(), ReadHeaderTimeout: 10 * time.Second}
+		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				k.log.Error("http", "err", err)

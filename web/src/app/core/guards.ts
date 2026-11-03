@@ -9,7 +9,7 @@ export const authGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
   await auth.init();
-  if (!activeSystem()) {
+  if (!activeSystem() && !auth.embedded()) {
     return router.createUrlTree(['/systems']);
   }
   return auth.user() ? true : router.createUrlTree(['/login']);
@@ -19,7 +19,7 @@ export const adminGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
   await auth.init();
-  if (!activeSystem()) {
+  if (!activeSystem() && !auth.embedded()) {
     return router.createUrlTree(['/systems']);
   }
   if (!auth.user()) {
