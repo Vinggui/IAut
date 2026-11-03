@@ -5,12 +5,12 @@
     [opened]="!isXs">
     <!-- <[attr.color]="media.isActive('xs')? 'none' : 'accent'"> -->
 
+    @if ((auth.user$ | async)) {
       <mat-card class="show-xs-only"
-                *ngIf="(auth.user$ | async)"
-                class="avatar-card-small-screen">
+        class="avatar-card-small-screen">
         <mat-card-header>
           <div mat-card-avatar
-                style="background-size: cover; .mat-elevation-z0">
+            style="background-size: cover; .mat-elevation-z0">
             <app-avatar-generator></app-avatar-generator>
           </div>
           <mat-card-title style="margin: 0px;">
@@ -22,43 +22,58 @@
         </mat-card-header>
         <mat-divider></mat-divider>
       </mat-card>
+    }
 
-      <mat-nav-list>
-        <div *ngIf="!(auth.user$ | async)">
-          <a mat-list-item *ngFor="let option of sideNavOptions.notLogged"
-            routerLink="{{option.link}}"
-            routerLinkActive="{{option.activeLink}}"
-            [matTooltipPosition]="'right'"
-            matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
-            <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
-            <p mat-line *ngIf="iconsOnly"> {{option.text | translate}} </p>
-          </a>
+    <mat-nav-list>
+      @if (!(auth.user$ | async)) {
+        <div>
+          @for (option of sideNavOptions.notLogged; track option) {
+            <a mat-list-item
+              routerLink="{{option.link}}"
+              routerLinkActive="{{option.activeLink}}"
+              [matTooltipPosition]="'right'"
+              matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
+              <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
+              @if (iconsOnly) {
+                <p mat-line> {{option.text | translate}} </p>
+              }
+            </a>
+          }
         </div>
+      }
 
 
-        <div class="" *ngIf="auth.user$ | async as user;">
-          <a mat-list-item *ngFor="let option of sideNavOptions.loggedIn"
-            routerLink="{{option.link}}"
-            routerLinkActive="{{option.activeLink}}"
-            [matTooltipPosition]="'right'"
-            matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
-            <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
-            <p mat-line *ngIf="iconsOnly"> {{option.text | translate}} </p>
-          </a>
+      @if (auth.user$ | async; as user;) {
+        <div class="">
+          @for (option of sideNavOptions.loggedIn; track option) {
+            <a mat-list-item
+              routerLink="{{option.link}}"
+              routerLinkActive="{{option.activeLink}}"
+              [matTooltipPosition]="'right'"
+              matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
+              <mat-icon mat-list-icon> {{option.icon}} </mat-icon>
+              @if (iconsOnly) {
+                <p mat-line> {{option.text | translate}} </p>
+              }
+            </a>
+          }
         </div>
+      }
 
-        <div class="bottomOptions">
-          <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
-            [matTooltipPosition]="'right'"
-            matTooltip="{{ 'mainSidenav.hide' | translate }}">
-            <mat-icon [@rotatedState]='state' mat-list-icon> arrow_back </mat-icon>
-            <p mat-line *ngIf="iconsOnly"> </p>
-          </a>
-        </div>
-      </mat-nav-list>
+      <div class="bottomOptions">
+        <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
+          [matTooltipPosition]="'right'"
+          matTooltip="{{ 'mainSidenav.hide' | translate }}">
+          <mat-icon [@rotatedState]='state' mat-list-icon> arrow_back </mat-icon>
+          @if (iconsOnly) {
+            <p mat-line> </p>
+          }
+        </a>
+      </div>
+    </mat-nav-list>
 
   </mat-sidenav>
-  
+
   <mat-sidenav-content>
     <ng-content></ng-content>
   </mat-sidenav-content>

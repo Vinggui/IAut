@@ -4,24 +4,25 @@
   <mat-toolbar  color="primary">
     <mat-toolbar-row>
 
-    <img src="../assets/iaut-logos/logo-IAUT-small-white.svg">
+      <img src="../assets/iaut-logos/logo-IAUT-small-white.svg">
 
-    <span class="fill-space"></span>
+      <span class="fill-space"></span>
 
-    <button mat-icon-button class="show-xs-only"
-              (click)="toggleSideNav()">
+      <button mat-icon-button class="show-xs-only"
+        (click)="toggleSideNav()">
         <mat-icon>menu</mat-icon>
-    </button>
+      </button>
 
-    <select class="lang-select hide-xs" #langSelect (change)="useLanguage(langSelect.value)">
-      <option class="lang-option"
-        *ngFor="let langObj of langOptions"
-        [value]="langObj.code"
-        [selected]="langObj.code === translate.currentLang">{{ langObj.name }}
-      </option>
-    </select>
+      <select class="lang-select hide-xs" #langSelect (change)="useLanguage(langSelect.value)">
+        @for (langObj of langOptions; track langObj) {
+          <option class="lang-option"
+            [value]="langObj.code"
+            [selected]="langObj.code === translate.currentLang">{{ langObj.name }}
+          </option>
+        }
+      </select>
 
-    <app-avatar-button class="hide-xs"></app-avatar-button>
+      <app-avatar-button class="hide-xs"></app-avatar-button>
 
     </mat-toolbar-row>
   </mat-toolbar>
