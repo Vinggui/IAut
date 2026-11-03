@@ -17,10 +17,10 @@ import { User } from '../../../db-models/user.model';
   styleUrls: ['./login.component.scss']
 })
 export class LoginComponent {
-  private hidePwd = true;
-  private loading = false;
-  private loginInvalid = false;
-  private isFirstAccess = false;
+  hidePwd = true;
+  loading = false;
+  loginInvalid = false;
+  isFirstAccess = false;
   loginForm: FormGroup;
   registerForm: FormGroup;
 
@@ -101,7 +101,7 @@ export class LoginComponent {
     }
   }
 
-  private keyDownFunction(event) {
+  keyDownFunction(event) {
     if (event.keyCode === 13 && this.loginForm.valid) {
       this.doLogin();
     }

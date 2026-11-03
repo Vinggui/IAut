@@ -1,3 +1,7 @@
 export const environment = {
-  production: true
+  production: true,
+  languages: [
+    { code: "en", name: "USA"},
+    { code: "pt", name: "Brasil"}
+  ]
 };

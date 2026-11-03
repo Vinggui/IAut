@@ -1,10 +1,7 @@
 import { Component, OnInit, ViewChild } from '@angular/core';
-import {
-  MatSidenav,
-  MatSidenavContainer,
-  MatIconModule,
-  MatTooltipModule
-} from '@angular/material';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSidenav, MatSidenavContainer } from '@angular/material/sidenav';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MediaObserver } from '@angular/flex-layout';
 import { trigger, state, style, animate, transition } from '@angular/animations';
 
@@ -30,8 +27,8 @@ import { sideNavOptions } from './side-options';
   ]
 })
 export class MainSidenavComponent implements OnInit {
-  @ViewChild('mainSidenav', null) public sidenav: MatSidenav;
-  @ViewChild('mainSidenavContainer', null) public sidenavContainer: MatSidenavContainer;
+  @ViewChild('mainSidenav') public sidenav: MatSidenav;
+  @ViewChild('mainSidenavContainer') public sidenavContainer: MatSidenavContainer;
   userLoginStatus
   iconsOnly = true
   state: string = 'default'

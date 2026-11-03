@@ -22,7 +22,7 @@ export class AppComponent {
   constructor(
     public auth: AuthService,
     public media: MediaObserver,
-    private translate: TranslateService,
+    public translate: TranslateService,
 
     private mainSidenav: MainSidenavService
   ) {

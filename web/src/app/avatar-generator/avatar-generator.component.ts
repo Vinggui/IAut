@@ -17,8 +17,8 @@ export class AvatarGeneratorComponent implements OnInit {
   @Input()
   shape: String = 'circle';
 
-  private user: User;
-  private displayNameInitials: String;
+  user: User;
+  displayNameInitials: string;
 
   constructor(
     public auth: AuthService)

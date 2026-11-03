@@ -11,7 +11,7 @@ export class AvatarButtonComponent implements OnInit {
 
   constructor(
     public auth: AuthService,
-    private translate: TranslateService
+    public translate: TranslateService
   ) { }
 
   ngOnInit() {
