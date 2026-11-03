@@ -1,0 +1,7 @@
+{
+  "data_dir": "data",
+  "backup_on_shutdown": true,
+  "drivers": [
+    { "id": "dummy", "cmd": "bin/dummy", "enabled": true, "source": "local" }
+  ]
+}

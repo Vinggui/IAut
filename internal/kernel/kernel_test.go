@@ -1,0 +1,84 @@
+package kernel
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Vinggui/iaut/internal/supervisor"
+)
+
+func TestLoadConfigValidation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	_ = os.WriteFile(p, []byte(`{"drivers":[{"id":"a","cmd":"x","enabled":true,"source":"internet"}]}`), 0o600)
+	if _, err := LoadConfig(p); err == nil {
+		t.Fatal("unknown driver source must be rejected")
+	}
+	_ = os.WriteFile(p, []byte(`{"drivers":[{"id":"a","cmd":"x","enabled":true,"source":"local"}]}`), 0o600)
+	c, err := LoadConfig(p)
+	if err != nil || c.DataDir != "data" {
+		t.Fatalf("%v %+v", err, c)
+	}
+}
+
+func TestDisabledDriversAreNotStarted(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(), Drivers: []DriverConfig{{ID: "off", Cmd: "x", Source: "local"}}}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(k.Sup.Statuses()); n != 0 {
+		t.Fatalf("disabled driver registered: %d", n)
+	}
+}
+
+func TestRunStartsDriversAndBacksUpOnShutdown(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "dummy")
+	if out, err := exec.Command("go", "build", "-o", bin, "github.com/Vinggui/iaut/drivers/dummy").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	rt, _ := os.MkdirTemp("", "iaut")
+	defer os.RemoveAll(rt)
+	cfg := Config{
+		DataDir: t.TempDir(), RuntimeDir: rt, BackupOnShutdown: true,
+		Drivers: []DriverConfig{{ID: "d1", Cmd: bin, Enabled: true, Source: "local"}},
+	}
+	k, err := New(cfg, slog.Default(), supervisor.Options{StopGrace: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if st := k.Sup.Statuses(); len(st) == 1 && st[0].State == supervisor.StateReady {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("driver never ready")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("kernel did not shut down")
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "drivers", "d1", "closed")); err != nil {
+		t.Errorf("driver close cycle missing: %v", err)
+	}
+	m, _ := filepath.Glob(filepath.Join(cfg.DataDir, "backups", "*", "d1", "dummy-state.json"))
+	if len(m) != 1 {
+		t.Errorf("backup-on-shutdown file missing: %v", m)
+	}
+}
