@@ -81,6 +81,16 @@ an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trig
 one second. Rules act with the kernel's authority, so only admins can manage them
 (`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
 
+### AI assistant (optional)
+
+Admins get an **AI assistant** page. AI is never required: the default is *Disabled*, and nothing
+is sent anywhere. Choose where it runs (*local only*, *local + external provider*, or *external
+only*) and what it may do (*look up*, *look up and control devices*, or *full control*: install
+drivers and create drivers and automations). Provider API keys are write-only: the kernel never
+sends them back to the browser. The chat box and the *AI prompt* rule block (offered once a local
+AI is configured) are placeholders for now: no model is called yet, and a rule continues past the
+AI block as if it had been a no-op.
+
 ### Several systems (standalone app only)
 
 A standalone app can be paired with more than one IAUT system (home, holiday house, ...). Give each

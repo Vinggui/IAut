@@ -249,3 +249,43 @@ func TestIfElseBranchValidation(t *testing.T) {
 		t.Fatal("if/else needs an operator")
 	}
 }
+
+func TestAIPromptIsNoopAndFlowContinues(t *testing.T) {
+	const rule = `{"nodes":[
+	 {"id":"t","type":"trigger.state","data":{"device":"d/sensor","io":"motion","op":"any"}},
+	 {"id":"q","type":"action.ai","data":{"prompt":"Is it night time?"}},
+	 {"id":"c","type":"condition.state","data":{"device":"d/sensor","io":"motion","op":"eq","value":"off"}},
+	 {"id":"a","type":"action.command","data":{"device":"d/lamp","io":"power","value":"on"}}],
+	 "edges":[{"from":"t","to":"q"},{"from":"q","to":"c"},{"from":"c","to":"a"}]}`
+	h := newFakeHub()
+	e := NewEngine(h, fakeRules{}, nil)
+	g, err := ParseGraph([]byte(rule))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := e.DryRun(g, "t")
+	if err != nil || len(steps) != 4 {
+		t.Fatalf("the flow must continue after the AI block: %+v %v", steps, err)
+	}
+	if steps[1].Type != ActAI || steps[1].Status != "skipped" || !strings.Contains(steps[1].Detail, "no-op") {
+		t.Fatalf("%+v", steps[1])
+	}
+	if len(h.sent()) != 0 {
+		t.Fatal("a no-op must not send anything")
+	}
+}
+
+func TestAIPromptValidation(t *testing.T) {
+	mk := func(p string) string {
+		return `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"q","type":"action.ai","data":{"prompt":"` + p + `"}}],"edges":[{"from":"t","to":"q"}]}`
+	}
+	if _, err := ParseGraph([]byte(mk("  "))); err == nil {
+		t.Fatal("empty prompt must be rejected")
+	}
+	if _, err := ParseGraph([]byte(mk(strings.Repeat("x", maxPrompt+1)))); err == nil {
+		t.Fatal("long prompt must be rejected")
+	}
+	if _, err := ParseGraph([]byte(mk("hello"))); err != nil {
+		t.Fatal(err)
+	}
+}

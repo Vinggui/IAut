@@ -17,9 +17,11 @@ const (
 	CondIf       = "condition.ifelse" // two outputs: branch "true" and branch "false"
 	ActCommand   = "action.command"
 	ActDelay     = "action.delay"
+	ActAI        = "action.ai" // sends a text prompt to the local AI, then continues with the next blocks
 
-	maxNodes = 100
-	maxDelay = 30 * 24 * 3600 // 30 days
+	maxNodes  = 100
+	maxPrompt = 2000
+	maxDelay  = 30 * 24 * 3600 // 30 days
 )
 
 // Node is one block in the visual editor. X/Y are editor layout only. Data holds the block's settings.
@@ -176,6 +178,10 @@ func (n Node) validate() error {
 		s, err := strconv.Atoi(d["seconds"])
 		if err != nil || s < 1 || s > maxDelay {
 			return fmt.Errorf("seconds must be 1..%d", maxDelay)
+		}
+	case ActAI:
+		if p := strings.TrimSpace(d["prompt"]); p == "" || len(p) > maxPrompt {
+			return fmt.Errorf("prompt is required (max %d characters)", maxPrompt)
 		}
 	default:
 		return fmt.Errorf("unknown block type %q", n.Type)

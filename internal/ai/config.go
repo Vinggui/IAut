@@ -1,0 +1,105 @@
+// Package ai holds the user's AI preferences. No model is called yet: the gateway that uses
+// this configuration comes later, so everything here is configuration and validation only.
+package ai
+
+import (
+	"errors"
+	"net/url"
+	"strings"
+)
+
+// Modes say where the assistant runs. Disabled is the default: AI is never required.
+const (
+	ModeDisabled   = "disabled"
+	ModeLocal      = "local"       // only a model on this network
+	ModeLocalProxy = "local_proxy" // local model that may escalate to an external provider
+	ModeExternal   = "external"    // external provider only
+)
+
+// Autonomy says what the assistant may do.
+const (
+	AutonomyQuery   = "query"   // read device state only
+	AutonomyActuate = "actuate" // also send device commands
+	AutonomyFull    = "full"    // also install and create drivers and rules
+)
+
+type Endpoint struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+}
+
+type Provider struct {
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	APIKey   string `json:"apiKey,omitempty"` // write-only: never returned to clients
+}
+
+type Config struct {
+	Mode     string   `json:"mode"`
+	Autonomy string   `json:"autonomy"`
+	Local    Endpoint `json:"local"`
+	Provider Provider `json:"provider"`
+}
+
+// Default is the state of a fresh install: no AI.
+func Default() Config {
+	return Config{Mode: ModeDisabled, Autonomy: AutonomyQuery}
+}
+
+func (c Config) UsesLocal() bool    { return c.Mode == ModeLocal || c.Mode == ModeLocalProxy }
+func (c Config) UsesProvider() bool { return c.Mode == ModeLocalProxy || c.Mode == ModeExternal }
+
+// LocalConfigured reports whether a local model is selected and has an address. The "AI prompt"
+// rule block is offered only then.
+func (c Config) LocalConfigured() bool { return c.UsesLocal() && c.Local.Endpoint != "" }
+
+func (c *Config) Normalize() {
+	c.Local.Endpoint = strings.TrimSpace(c.Local.Endpoint)
+	c.Local.Model = strings.TrimSpace(c.Local.Model)
+	c.Provider.Name = strings.TrimSpace(c.Provider.Name)
+	c.Provider.Endpoint = strings.TrimSpace(c.Provider.Endpoint)
+	c.Provider.Model = strings.TrimSpace(c.Provider.Model)
+}
+
+func (c Config) Validate() error {
+	switch c.Mode {
+	case ModeDisabled:
+		return nil
+	case ModeLocal, ModeLocalProxy, ModeExternal:
+	default:
+		return errors.New("unknown mode")
+	}
+	switch c.Autonomy {
+	case AutonomyQuery, AutonomyActuate, AutonomyFull:
+	default:
+		return errors.New("unknown autonomy level")
+	}
+	if c.UsesLocal() {
+		if err := checkURL(c.Local.Endpoint); err != nil {
+			return errors.New("local endpoint: " + err.Error())
+		}
+	}
+	if c.UsesProvider() {
+		if err := checkURL(c.Provider.Endpoint); err != nil {
+			return errors.New("provider endpoint: " + err.Error())
+		}
+		if c.Provider.Name == "" {
+			return errors.New("provider name is required")
+		}
+	}
+	for _, v := range []string{c.Local.Model, c.Provider.Model, c.Provider.Name, c.Provider.APIKey} {
+		if len(v) > 200 {
+			return errors.New("a value is too long")
+		}
+	}
+	return nil
+}
+
+func checkURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be an http(s) URL")
+	}
+	return nil
+}

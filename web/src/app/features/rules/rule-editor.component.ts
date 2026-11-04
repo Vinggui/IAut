@@ -10,7 +10,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { BlockType, Device, Rule, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
+import { AiConfig, BlockType, Device, Rule, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 export const NODE_W = 200;
@@ -25,6 +25,7 @@ const BLOCKS: { type: BlockType; icon: string }[] = [
   { type: 'condition.ifelse', icon: 'call_split' },
   { type: 'action.command', icon: 'bolt' },
   { type: 'action.delay', icon: 'hourglass_top' },
+  { type: 'action.ai', icon: 'smart_toy' },
 ];
 
 const DEFAULTS: Record<BlockType, Record<string, string>> = {
@@ -34,6 +35,7 @@ const DEFAULTS: Record<BlockType, Record<string, string>> = {
   'condition.ifelse': { device: '', io: '', op: 'eq', value: '' },
   'action.command': { device: '', io: '', value: '' },
   'action.delay': { seconds: '5', amount: '5', unit: 'seconds' },
+  'action.ai': { prompt: '' },
 };
 
 @Component({
@@ -54,7 +56,9 @@ export class RuleEditorComponent implements OnInit {
 
   protected readonly NODE_W = NODE_W;
   protected readonly NODE_H = NODE_H;
-  protected readonly blocks = BLOCKS;
+  // The AI block is offered only when a local AI is configured (Automations > AI settings).
+  protected readonly aiReady = signal(false);
+  protected readonly blocks = computed(() => BLOCKS.filter((b) => b.type !== 'action.ai' || this.aiReady()));
   protected readonly days = DAYS;
   protected readonly branches = ['true', 'false'] as const;
 
@@ -105,6 +109,8 @@ export class RuleEditorComponent implements OnInit {
     this.failed.set(false);
     try {
       const devs = firstValueFrom(this.http.get<Device[]>('/api/v1/devices'));
+      // Not essential: without it the AI block is simply not offered.
+      const ai = firstValueFrom(this.http.get<AiConfig>('/api/v1/ai/config')).then((c) => c.localConfigured, () => false);
       if (this.id() !== 'new') {
         const rules = await firstValueFrom(this.http.get<Rule[]>('/api/v1/rules'));
         const r = rules.find((x) => x.id === this.id());
@@ -117,6 +123,7 @@ export class RuleEditorComponent implements OnInit {
         this.edges.set(r.graph.edges ?? []);
       }
       this.devices.set(await devs);
+      this.aiReady.set(await ai);
     } catch {
       this.failed.set(true);
     } finally {
@@ -156,6 +163,8 @@ export class RuleEditorComponent implements OnInit {
         return `${d['time']} ${d['days'] || this.t.instant('rules.daily')}`;
       case 'action.command':
         return d['device'] ? `${this.deviceName(d['device'])} · ${d['io']} → ${d['value']}` : '…';
+      case 'action.ai':
+        return d['prompt'] || '…';
       case 'action.delay':
         return `${d['amount'] ?? d['seconds']} ${this.t.instant('rules.unit.' + (d['unit'] ?? 'seconds'))}`;
     }

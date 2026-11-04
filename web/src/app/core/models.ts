@@ -58,7 +58,7 @@ export interface Device {
   ios: DeviceIO[];
 }
 
-export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'condition.ifelse' | 'action.command' | 'action.delay';
+export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'condition.ifelse' | 'action.command' | 'action.delay' | 'action.ai';
 
 export interface RuleNode {
   id: string;
@@ -102,4 +102,17 @@ export interface RuleRun {
   at: number;
   trigger: string;
   steps: RuleStep[];
+}
+
+export type AiMode = 'disabled' | 'local' | 'local_proxy' | 'external';
+export type AiAutonomy = 'query' | 'actuate' | 'full';
+
+export interface AiConfig {
+  mode: AiMode;
+  autonomy: AiAutonomy;
+  local: { endpoint: string; model: string };
+  provider: { name: string; endpoint: string; model: string; hasKey: boolean };
+  /** A local model is selected and has an address: enables the "AI prompt" rule block. */
+  localConfigured: boolean;
+  connected: boolean;
 }

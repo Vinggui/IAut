@@ -1,0 +1,128 @@
+<section class="page ai">
+  <header class="page-header">
+    <h1 class="iaut-headline">{{ 'ai.title' | translate }}</h1>
+  </header>
+
+  @if (loading()) {
+    <div class="skeletons" data-testid="ai-loading" role="status" [attr.aria-label]="'common.loading' | translate">
+      <app-skeleton width="100%" height="12rem" />
+      <app-skeleton width="100%" height="14rem" />
+    </div>
+  } @else if (failed()) {
+    <div class="empty" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <p>{{ 'ai.loadFailed' | translate }}</p>
+      <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
+    </div>
+  } @else {
+    <mat-card appearance="outlined" class="settings">
+      <mat-card-header>
+        <mat-card-title>{{ 'ai.settings' | translate }}</mat-card-title>
+        <mat-card-subtitle>{{ 'ai.optional' | translate }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        <form class="grid" [formGroup]="form" (ngSubmit)="save()" id="ai-form">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>{{ 'ai.mode' | translate }}</mat-label>
+            <mat-select [value]="mode()" (selectionChange)="mode.set($event.value)" data-testid="ai-mode">
+              @for (m of modes; track m) {
+                <mat-option [value]="m">{{ 'ai.mode_' + m | translate }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <p class="hint wide" data-testid="ai-mode-hint">{{ 'ai.modeHint_' + mode() | translate }}</p>
+
+          @if (mode() !== 'disabled') {
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.autonomy' | translate }}</mat-label>
+              <mat-select [value]="autonomy()" (selectionChange)="autonomy.set($event.value)" data-testid="ai-autonomy">
+                @for (l of levels; track l) {
+                  <mat-option [value]="l">{{ 'ai.level_' + l | translate }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <p class="hint wide">{{ 'ai.levelHint_' + autonomy() | translate }}</p>
+          }
+
+          @if (usesLocal()) {
+            <h3 class="wide">{{ 'ai.local' | translate }}</h3>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.endpoint' | translate }}</mat-label>
+              <input matInput formControlName="localEndpoint" placeholder="http://127.0.0.1:11434" data-testid="ai-local-endpoint" />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.model' | translate }}</mat-label>
+              <input matInput formControlName="localModel" data-testid="ai-local-model" />
+            </mat-form-field>
+          }
+
+          @if (usesProvider()) {
+            <h3 class="wide">{{ mode() === 'external' ? ('ai.provider' | translate) : ('ai.proxyProvider' | translate) }}</h3>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.providerName' | translate }}</mat-label>
+              <input matInput formControlName="providerName" data-testid="ai-provider-name" />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.endpoint' | translate }}</mat-label>
+              <input matInput formControlName="providerEndpoint" placeholder="https://api.example.com/v1" data-testid="ai-provider-endpoint" />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.model' | translate }}</mat-label>
+              <input matInput formControlName="providerModel" data-testid="ai-provider-model" />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'ai.apiKey' | translate }}</mat-label>
+              <input matInput type="password" autocomplete="off" formControlName="apiKey" [placeholder]="config()?.provider?.hasKey ? ('ai.keyStored' | translate) : ''" data-testid="ai-api-key" />
+            </mat-form-field>
+            @if (config()?.provider?.hasKey) {
+              <mat-checkbox formControlName="clearKey">{{ 'ai.removeKey' | translate }}</mat-checkbox>
+            }
+          }
+        </form>
+      </mat-card-content>
+      <mat-card-actions>
+        <span class="status" data-testid="ai-status">
+          <mat-icon>{{ config()?.connected ? 'check_circle' : 'info' }}</mat-icon>
+          {{ (config()?.connected ? 'ai.connected' : 'ai.notConnected') | translate }}
+        </span>
+        <span class="spacer"></span>
+        <button mat-flat-button type="submit" form="ai-form" [disabled]="saving()" data-testid="ai-save">
+          @if (saving()) {
+            <mat-spinner diameter="18" />
+          } @else {
+            <mat-icon>save</mat-icon>
+          }
+          {{ 'common.save' | translate }}
+        </button>
+      </mat-card-actions>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="chat">
+      <mat-card-header>
+        <mat-card-title>{{ 'ai.chat' | translate }}</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <div class="log" #log role="log" aria-live="polite" data-testid="ai-log">
+          @if (chat().length === 0) {
+            <p class="hint">{{ (config()?.mode === 'disabled' ? 'ai.chatDisabled' : 'ai.chatEmpty') | translate }}</p>
+          }
+          @for (l of chat(); track $index) {
+            <div class="line" [class.me]="l.from === 'me'" [class.note]="l.from === 'note'">{{ l.text }}</div>
+          }
+          @if (sending()) {
+            <div class="line note"><mat-spinner diameter="16" /></div>
+          }
+        </div>
+        <form class="compose" (submit)="$event.preventDefault(); send()">
+          <mat-form-field subscriptSizing="dynamic" class="msg">
+            <mat-label>{{ 'ai.message' | translate }}</mat-label>
+            <input matInput [formControl]="message" maxlength="4000" autocomplete="off" data-testid="ai-message" />
+          </mat-form-field>
+          <button mat-flat-button type="submit" [disabled]="sending() || !message.value.trim()" data-testid="ai-send">
+            <mat-icon>send</mat-icon>{{ 'ai.send' | translate }}
+          </button>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+</section>

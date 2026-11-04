@@ -309,6 +309,9 @@ func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
 			st.Status, st.Detail = "error", err.Error()
 			e.log.Warn("rule action failed", "device", d["device"], "err", err)
 		}
+	case ActAI:
+		// Placeholder until the AI gateway exists: nothing is sent anywhere and the flow continues.
+		st.Status, st.Detail = "skipped", "AI is not connected yet (no-op)"
 	case ActDelay:
 		var secs int
 		fmt.Sscan(d["seconds"], &secs)

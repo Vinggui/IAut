@@ -22,6 +22,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         { id: 'lux', name: 'Light', type: 'int', value: '42', writable: false }] },
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
+    ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
+    aiSaved: [], chats: [],
     rules: [], saved: [], dry: null, commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -82,6 +84,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.putGrants = body;
       return send(route, 200, body);
     }
+    if (path === '/ai/config' && m === 'GET') return send(route, 200, state.ai);
+    if (path === '/ai/config' && m === 'PUT') {
+      state.aiSaved.push(body);
+      if (body.mode === 'local' && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
+      state.ai = { mode: body.mode, autonomy: body.autonomy, local: body.local,
+        provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
+        localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && !!body.local.endpoint, connected: false };
+      return send(route, 200, state.ai);
+    }
+    if (path === '/ai/chat') { state.chats.push(body.message); return send(route, 200, { noop: true, reply: '' }); }
     if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
     if (path === '/rules' && m === 'POST') {
       const r = { id: 'r' + (state.rules.length + 1), updatedAt: 1, ...body };
@@ -598,6 +610,83 @@ test('rule editor: ports are vertical and phones get a bottom Save/Test bar', as
   } else {
     expect(save.y).toBeLessThan(vh / 2);
   }
+});
+
+test('AI tab: AI is optional, modes show the right fields, settings save and chat is a no-op', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/ai');
+  await expect(page.getByTestId('ai-mode')).toContainText('Disabled');
+  await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
+  await expect(page.getByTestId('ai-log')).toContainText('disabled');
+
+  await page.getByTestId('ai-mode').click();
+  await page.getByRole('option', { name: 'Local AI + external provider' }).click();
+  await expect(page.getByTestId('ai-local-endpoint')).toBeVisible();
+  await expect(page.getByTestId('ai-provider-endpoint')).toBeVisible();
+  await page.getByTestId('ai-autonomy').click();
+  await page.getByRole('option', { name: 'Full control' }).click();
+  await page.getByTestId('ai-local-endpoint').fill('http://127.0.0.1:11434');
+  await page.getByTestId('ai-provider-name').fill('Acme');
+  await page.getByTestId('ai-provider-endpoint').fill('https://api.example.com/v1');
+  await page.getByTestId('ai-api-key').fill('sk-secret');
+  await page.getByTestId('ai-save').click();
+  await expect.poll(() => state.aiSaved.length).toBe(1);
+  expect(state.aiSaved[0]).toMatchObject({ mode: 'local_proxy', autonomy: 'full', local: { endpoint: 'http://127.0.0.1:11434' }, provider: { name: 'Acme', apiKey: 'sk-secret' } });
+  // The key is write-only: the field is emptied and only "stored" is hinted.
+  await expect(page.getByTestId('ai-api-key')).toHaveValue('');
+  await expect(page.getByTestId('ai-api-key')).toHaveAttribute('placeholder', /stored/);
+
+  await page.getByTestId('ai-message').fill('turn on the lamp');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('turn on the lamp');
+  await expect(page.getByTestId('ai-log')).toContainText('not connected');
+  expect(state.chats).toEqual(['turn on the lamp']);
+});
+
+test('AI tab: the kernel explains invalid settings', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/ai');
+  await page.getByTestId('ai-mode').click();
+  await page.getByRole('option', { name: 'Local AI only' }).click();
+  await page.getByTestId('ai-local-endpoint').fill('ftp://nope');
+  await page.getByTestId('ai-save').click();
+  await expect(page.getByText('must be an http(s) URL')).toBeVisible();
+});
+
+test('AI tab is admin only', async ({ page }) => {
+  await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await expect(page.locator('a[href="/ai"]')).toHaveCount(0);
+  await page.goto('/ai');
+  await expect(page).toHaveURL(/\/devices$/);
+});
+
+test('rule editor: the AI prompt block appears only with a configured local AI', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await expect(page.getByTestId('add-trigger.time')).toBeVisible();
+  await expect(page.getByTestId('add-action.ai')).toHaveCount(0);
+
+  state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://127.0.0.1:11434', model: '' } };
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-name').fill('Ask AI');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('add-action.ai').click();
+  await page.getByTestId('f-prompt').fill('Is anybody home?');
+  await page.getByTestId('add-condition.ifelse').click();
+  await page.getByTestId('out-n1').click();
+  await page.getByTestId('in-n2').click();
+  await page.getByTestId('out-n2').click();
+  await page.getByTestId('in-n3').click();
+  await expect(page.getByTestId('edge')).toHaveCount(2);
+  await expect(page.getByTestId('node-n2')).toContainText('Is anybody home?');
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0].graph.nodes[1]).toMatchObject({ type: 'action.ai', data: { prompt: 'Is anybody home?' } });
+  expect(state.saved[0].graph.edges).toContainEqual({ from: 'n2', to: 'n3' });
 });
 
 test('rule editor: dragging from an output dot to an input dot creates a link', async ({ page }) => {

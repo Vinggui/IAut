@@ -120,6 +120,10 @@ var migrations = []string{
 		created_by TEXT NOT NULL DEFAULT '',
 		updated_at INTEGER NOT NULL
 	);`,
+	`CREATE TABLE settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -77,6 +77,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("DELETE /api/v1/zones/{id}", s.admin(s.deleteZone))
 	m.HandleFunc("GET /api/v1/drivers", s.authed(s.listDrivers))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
+	s.registerAI()
 	return s
 }
 

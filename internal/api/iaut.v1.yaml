@@ -100,6 +100,11 @@ paths:
     post: { summary: "Simulate a graph {graph,trigger?}: conditions use real state, actions are only described", responses: { "200": { description: steps } } }
   /rules/runs:
     get: { summary: "Recent executions (admin)", responses: { "200": { description: ok } } }
+  /ai/config:
+    get: { summary: "AI settings (admin). The provider key is never returned, only hasKey", responses: { "200": { description: "mode, autonomy, local, provider, localConfigured, connected" } } }
+    put: { summary: "Save AI settings (admin). Blank apiKey keeps the stored key; clearKey removes it. Modes: disabled, local, local_proxy, external. Autonomy: query, actuate, full", responses: { "200": { description: saved }, "400": { description: invalid } } }
+  /ai/chat:
+    post: { summary: "Chat with the assistant (admin). Placeholder: returns {noop:true} until the AI gateway exists", responses: { "200": { description: ok } } }
   /drivers:
     get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
   /audit:

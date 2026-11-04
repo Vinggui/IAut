@@ -30,7 +30,7 @@
 .unsaved { color: var(--mat-sys-tertiary); font: var(--mat-sys-label-large); }
 .hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); margin: 0.25rem 0; }
 
-input, select {
+input, select, textarea {
   box-sizing: border-box;
   background: var(--mat-sys-surface-container);
   color: var(--mat-sys-on-surface);

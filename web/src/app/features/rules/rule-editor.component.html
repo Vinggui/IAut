@@ -34,7 +34,7 @@
     </div>
 
     <div class="palette" role="toolbar" [attr.aria-label]="'rules.palette' | translate">
-      @for (b of blocks; track b.type) {
+      @for (b of blocks(); track b.type) {
         <button mat-stroked-button type="button" (click)="addBlock(b.type)" [attr.data-testid]="'add-' + b.type">
           <mat-icon>{{ b.icon }}</mat-icon>{{ label(b.type) | translate }}
         </button>
@@ -114,6 +114,12 @@
                 }
               </div>
               <p class="hint">{{ 'rules.daysHint' | translate }}</p>
+            }
+            @case ('action.ai') {
+              <label>{{ 'rules.aiPrompt' | translate }}
+                <textarea rows="5" maxlength="2000" [value]="n.data['prompt']" (input)="setData('prompt', $any($event.target).value)" [placeholder]="'rules.aiPromptHint' | translate" data-testid="f-prompt"></textarea>
+              </label>
+              <p class="hint">{{ 'rules.aiNote' | translate }}</p>
             }
             @case ('action.delay') {
               <label>{{ 'rules.amount' | translate }}
