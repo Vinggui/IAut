@@ -197,6 +197,9 @@
 		"day_thu": "Thu",
 		"day_fri": "Fri",
 		"day_sat": "Sat",
-		"day_sun": "Sun"
+		"day_sun": "Sun",
+		"block_condition_ifelse": "If / else",
+		"branch_true": "yes",
+		"branch_false": "no"
 	}
 }

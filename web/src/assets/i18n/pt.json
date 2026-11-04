@@ -197,6 +197,9 @@
 		"day_thu": "Qui",
 		"day_fri": "Sex",
 		"day_sat": "Sáb",
-		"day_sun": "Dom"
+		"day_sun": "Dom",
+		"block_condition_ifelse": "Se / senão",
+		"branch_true": "sim",
+		"branch_false": "não"
 	}
 }

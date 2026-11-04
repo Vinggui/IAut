@@ -14,6 +14,7 @@ const (
 	TriggerState = "trigger.state"
 	TriggerTime  = "trigger.time"
 	CondState    = "condition.state"
+	CondIf       = "condition.ifelse" // two outputs: branch "true" and branch "false"
 	ActCommand   = "action.command"
 	ActDelay     = "action.delay"
 
@@ -34,6 +35,8 @@ type Node struct {
 type Edge struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Branch is "true" or "false" for edges leaving an if/else block, empty otherwise.
+	Branch string `json:"branch,omitempty"`
 }
 
 type Graph struct {
@@ -85,13 +88,19 @@ func (g Graph) Validate() error {
 	}
 	next := map[string][]string{}
 	for _, e := range g.Edges {
-		_, ok1 := byID[e.From]
+		from, ok1 := byID[e.From]
 		to, ok2 := byID[e.To]
 		if !ok1 || !ok2 {
 			return fmt.Errorf("edge %s→%s points at a missing block", e.From, e.To)
 		}
 		if strings.HasPrefix(to.Type, "trigger.") {
 			return fmt.Errorf("trigger %q cannot have an input", to.ID)
+		}
+		if from.Type == CondIf && e.Branch != "true" && e.Branch != "false" {
+			return fmt.Errorf("links from %q must be the true or the false branch", from.ID)
+		}
+		if from.Type != CondIf && e.Branch != "" {
+			return fmt.Errorf("only if/else blocks have branches (%q)", from.ID)
 		}
 		next[e.From] = append(next[e.From], e.To)
 	}
@@ -132,7 +141,7 @@ func (n Node) validate() error {
 		return nil
 	}
 	switch n.Type {
-	case TriggerState, CondState:
+	case TriggerState, CondState, CondIf:
 		if err := need("device", "io"); err != nil {
 			return err
 		}
@@ -141,7 +150,7 @@ func (n Node) validate() error {
 		default:
 			return fmt.Errorf("unknown operator %q", d["op"])
 		}
-		if n.Type == CondState && (d["op"] == "" || d["op"] == "any") {
+		if n.Type != TriggerState && (d["op"] == "" || d["op"] == "any") {
 			return errors.New("a condition needs an operator")
 		}
 		if d["op"] != "" && d["op"] != "any" {

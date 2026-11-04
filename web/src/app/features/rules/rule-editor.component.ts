@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -10,7 +10,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { BlockType, Device, Rule, RuleGraph, RuleNode, RuleStep } from '../../core/models';
+import { BlockType, Device, Rule, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 export const NODE_W = 200;
@@ -22,6 +22,7 @@ const BLOCKS: { type: BlockType; icon: string }[] = [
   { type: 'trigger.state', icon: 'sensors' },
   { type: 'trigger.time', icon: 'schedule' },
   { type: 'condition.state', icon: 'help' },
+  { type: 'condition.ifelse', icon: 'call_split' },
   { type: 'action.command', icon: 'bolt' },
   { type: 'action.delay', icon: 'hourglass_top' },
 ];
@@ -30,6 +31,7 @@ const DEFAULTS: Record<BlockType, Record<string, string>> = {
   'trigger.state': { device: '', io: '', op: 'any', value: '' },
   'trigger.time': { time: '07:00', days: '' },
   'condition.state': { device: '', io: '', op: 'eq', value: '' },
+  'condition.ifelse': { device: '', io: '', op: 'eq', value: '' },
   'action.command': { device: '', io: '', value: '' },
   'action.delay': { seconds: '5' },
 };
@@ -54,6 +56,7 @@ export class RuleEditorComponent implements OnInit {
   protected readonly NODE_H = NODE_H;
   protected readonly blocks = BLOCKS;
   protected readonly days = DAYS;
+  protected readonly branches = ['true', 'false'] as const;
 
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
@@ -64,12 +67,13 @@ export class RuleEditorComponent implements OnInit {
   protected readonly name = signal('');
   protected readonly enabled = signal(false);
   protected readonly nodes = signal<RuleNode[]>([]);
-  protected readonly edges = signal<RuleGraph['edges']>([]);
+  protected readonly edges = signal<RuleEdge[]>([]);
   protected readonly devices = signal<Device[]>([]);
 
   protected readonly selected = signal<string | null>(null);
   protected readonly selectedEdge = signal<number | null>(null);
-  protected readonly connecting = signal<string | null>(null);
+  /** Output being linked from: the block id plus the branch for if/else blocks. */
+  protected readonly connecting = signal<{ id: string; branch?: 'true' | 'false' } | null>(null);
   protected readonly steps = signal<RuleStep[] | null>(null);
   protected readonly stepStatus = computed(() => {
     const m = new Map<string, string>();
@@ -87,6 +91,9 @@ export class RuleEditorComponent implements OnInit {
     h: Math.max(420, ...this.nodes().map((n) => n.y + NODE_H + 80)),
   }));
 
+  protected readonly linkDrag = signal<{ from: string; branch?: 'true' | 'false'; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null);
+  private readonly canvasEl = viewChild<ElementRef<HTMLElement>>('canvas');
+  private suppressClick = false;
   private drag: { id: string; px: number; py: number; nx: number; ny: number } | null = null;
 
   ngOnInit(): void {
@@ -137,7 +144,8 @@ export class RuleEditorComponent implements OnInit {
     const d = n.data;
     switch (n.type) {
       case 'trigger.state':
-      case 'condition.state': {
+      case 'condition.state':
+      case 'condition.ifelse': {
         const sym: Record<string, string> = { any: '', eq: '=', ne: '≠', gt: '>', lt: '<' };
         if (!d['device']) {
           return '…';
@@ -250,14 +258,78 @@ export class RuleEditorComponent implements OnInit {
   }
 
   // Connecting: tap an output port, then the input port of another block.
-  protected outPort(n: RuleNode): void {
-    this.connecting.set(this.connecting() === n.id ? null : n.id);
+  protected outPort(n: RuleNode, branch?: 'true' | 'false'): void {
+    const c = this.connecting();
+    this.connecting.set(c?.id === n.id && c.branch === branch ? null : { id: n.id, branch });
+  }
+
+  protected isArmed(n: RuleNode, branch?: 'true' | 'false'): boolean {
+    const c = this.connecting();
+    return c?.id === n.id && c.branch === branch;
   }
 
   protected inPort(n: RuleNode): void {
     const from = this.connecting();
     this.connecting.set(null);
-    if (!from || from === n.id || this.edges().some((e) => e.from === from && e.to === n.id)) {
+    this.connect(from, n);
+  }
+
+  /** Drag a link: press an output dot, move, release over an input dot. A plain click still works as before. */
+  protected linkStart(ev: PointerEvent, n: RuleNode, branch?: 'true' | 'false'): void {
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    this.linkDrag.set({ from: n.id, branch, x: ev.clientX, y: ev.clientY, sx: ev.clientX, sy: ev.clientY, moved: false });
+    this.select(n.id);
+  }
+
+  protected linkMove(ev: PointerEvent): void {
+    const d = this.linkDrag();
+    if (d) {
+      const moved = d.moved || Math.hypot(ev.clientX - d.sx, ev.clientY - d.sy) > 5;
+      this.linkDrag.set({ ...d, x: ev.clientX, y: ev.clientY, moved });
+    }
+  }
+
+  protected linkEnd(ev: PointerEvent): void {
+    const d = this.linkDrag();
+    this.linkDrag.set(null);
+    if (!d?.moved) {
+      return;
+    }
+    this.suppressClick = true;
+    setTimeout(() => (this.suppressClick = false));
+    const id = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-in]')?.getAttribute('data-in');
+    const to = this.nodes().find((n) => n.id === id);
+    if (to) {
+      this.connect({ id: d.from, branch: d.branch }, to);
+    }
+  }
+
+  protected linkPreview = computed(() => {
+    const d = this.linkDrag();
+    const a = d && this.nodes().find((n) => n.id === d.from);
+    const box = this.canvasEl()?.nativeElement.getBoundingClientRect();
+    if (!d || !a || !box || !d.moved) {
+      return '';
+    }
+    const ax = a.x + NODE_W, ay = a.y + this.outY(d.branch), bx = d.x - box.left, by = d.y - box.top;
+    const k = Math.max(50, Math.abs(bx - ax) / 2);
+    return `M ${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`;
+  });
+
+  protected outClick(n: RuleNode, branch?: 'true' | 'false'): void {
+    if (!this.suppressClick) {
+      this.outPort(n, branch);
+    }
+  }
+
+  /** Vertical position of an output dot inside its block. */
+  protected outY(branch?: 'true' | 'false'): number {
+    return branch === 'true' ? NODE_H * 0.3 : branch === 'false' ? NODE_H * 0.72 : NODE_H / 2;
+  }
+
+  private connect(src: { id: string; branch?: 'true' | 'false' } | null, n: RuleNode): void {
+    const from = src?.id;
+    if (!src || !from || from === n.id || this.edges().some((e) => e.from === from && e.to === n.id && e.branch === src.branch)) {
       return;
     }
     // Refuse links that would close a loop; the kernel rejects them too.
@@ -265,7 +337,7 @@ export class RuleEditorComponent implements OnInit {
       this.snack.open(this.t.instant('rules.loop'), this.t.instant('common.close'), { duration: 3000 });
       return;
     }
-    this.edges.update((l) => [...l, { from, to: n.id }]);
+    this.edges.update((l) => [...l, src.branch ? { from, to: n.id, branch: src.branch } : { from, to: n.id }]);
     this.touch();
   }
 
@@ -292,7 +364,7 @@ export class RuleEditorComponent implements OnInit {
     if (!a || !b) {
       return '';
     }
-    const ax = a.x + NODE_W, ay = a.y + NODE_H / 2, bx = b.x, by = b.y + NODE_H / 2;
+    const ax = a.x + NODE_W, ay = a.y + this.outY(e.branch), bx = b.x, by = b.y + NODE_H / 2;
     const k = Math.max(50, Math.abs(bx - ax) / 2);
     return `M ${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`;
   }

@@ -58,7 +58,7 @@ export interface Device {
   ios: DeviceIO[];
 }
 
-export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'action.command' | 'action.delay';
+export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'condition.ifelse' | 'action.command' | 'action.delay';
 
 export interface RuleNode {
   id: string;
@@ -68,9 +68,16 @@ export interface RuleNode {
   data: Record<string, string>;
 }
 
+export interface RuleEdge {
+  from: string;
+  to: string;
+  /** Only for links leaving an if/else block. */
+  branch?: 'true' | 'false';
+}
+
 export interface RuleGraph {
   nodes: RuleNode[];
-  edges: { from: string; to: string }[];
+  edges: RuleEdge[];
 }
 
 export interface Rule {
@@ -86,6 +93,7 @@ export interface RuleStep {
   type: string;
   status: 'ok' | 'skipped' | 'error';
   detail?: string;
+  branch?: 'true' | 'false';
 }
 
 export interface RuleRun {

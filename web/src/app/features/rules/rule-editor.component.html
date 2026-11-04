@@ -45,11 +45,14 @@
 
     <div class="workspace">
       <div class="canvas-scroll">
-        <div class="canvas" data-testid="canvas" [style.width.px]="canvasSize().w" [style.height.px]="canvasSize().h" (click)="select(null); connecting.set(null)" (keydown.escape)="connecting.set(null)">
+        <div class="canvas" #canvas data-testid="canvas" [style.width.px]="canvasSize().w" [style.height.px]="canvasSize().h" (click)="select(null); connecting.set(null)" (keydown.escape)="connecting.set(null)">
           <svg class="edges" [attr.width]="canvasSize().w" [attr.height]="canvasSize().h" aria-hidden="true">
             @for (e of edges(); track $index) {
               <path class="edge-hit" [attr.d]="edgePath($index)" (click)="selectedEdge.set($index); selected.set(null); $event.stopPropagation()" />
               <path class="edge" [class.sel]="selectedEdge() === $index" [attr.d]="edgePath($index)" data-testid="edge" />
+            }
+            @if (linkPreview()) {
+              <path class="edge preview" [attr.d]="linkPreview()" />
             }
           </svg>
 
@@ -78,9 +81,18 @@
               </div>
               <div class="node-body">{{ summary(n) }}</div>
               @if (!isTrigger(n)) {
-                <button type="button" class="port in" [class.armed]="connecting()" (click)="inPort(n); $event.stopPropagation()" [attr.aria-label]="'rules.inPort' | translate" [attr.data-testid]="'in-' + n.id"></button>
+                <button type="button" class="port in" [attr.data-in]="n.id" [class.armed]="connecting() || linkDrag()?.moved" (click)="inPort(n); $event.stopPropagation()" [attr.aria-label]="'rules.inPort' | translate" [attr.data-testid]="'in-' + n.id"></button>
               }
-              <button type="button" class="port out" [class.on]="connecting() === n.id" (click)="outPort(n); $event.stopPropagation()" [attr.aria-label]="'rules.outPort' | translate" [attr.data-testid]="'out-' + n.id"></button>
+              @if (n.type === 'condition.ifelse') {
+                @for (b of branches; track b) {
+                  <button type="button" class="port out branch" [class.t]="b === 'true'" [class.f]="b === 'false'" [class.on]="isArmed(n, b)" [style.top.px]="outY(b)"
+                    (pointerdown)="linkStart($event, n, b); $event.stopPropagation()" (pointermove)="linkMove($event)" (pointerup)="linkEnd($event)" (pointercancel)="linkDrag.set(null)" (click)="outClick(n, b); $event.stopPropagation()"
+                    [attr.aria-label]="('rules.branch_' + b) | translate" [attr.data-testid]="'out-' + n.id + '-' + b"></button>
+                  <span class="branch-label" [style.top.px]="outY(b) - 8">{{ 'rules.branch_' + b | translate }}</span>
+                }
+              } @else {
+                <button type="button" class="port out" [class.on]="isArmed(n)" (pointerdown)="linkStart($event, n); $event.stopPropagation()" (pointermove)="linkMove($event)" (pointerup)="linkEnd($event)" (pointercancel)="linkDrag.set(null)" (click)="outClick(n); $event.stopPropagation()" [attr.aria-label]="'rules.outPort' | translate" [attr.data-testid]="'out-' + n.id"></button>
+              }
             </div>
           }
         </div>

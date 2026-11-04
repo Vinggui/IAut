@@ -30,6 +30,8 @@ type Step struct {
 	Type   string `json:"type"`
 	Status string `json:"status"` // ok, skipped (condition false / dry-run), error
 	Detail string `json:"detail,omitempty"`
+	// Branch is the answer of an if/else block: "true" or "false".
+	Branch string `json:"branch,omitempty"`
 }
 
 // Run is a recorded execution, kept in memory for the UI.
@@ -234,22 +236,34 @@ func (e *Engine) walk(ctx context.Context, g Graph, trig Node, dry bool) []Step 
 	for _, n := range g.Nodes {
 		byID[n.ID] = n
 	}
-	next := map[string][]string{}
+	next := map[string][]Edge{}
 	for _, ed := range g.Edges {
-		next[ed.From] = append(next[ed.From], ed.To)
+		next[ed.From] = append(next[ed.From], ed)
 	}
 	steps := []Step{{Node: trig.ID, Type: trig.Type, Status: "ok"}}
+	lastBranch := map[string]string{}
 	var follow func(id string)
 	follow = func(id string) {
-		for _, to := range next[id] {
+		for _, ed := range next[id] {
 			if ctx.Err() != nil {
 				return
 			}
-			n := byID[to]
+			// An if/else only follows the branch that matches its answer.
+			if from := byID[id]; from.Type == CondIf && ed.Branch != lastBranch[id] {
+				continue
+			}
+			n := byID[ed.To]
 			st := e.exec(ctx, n, dry)
 			steps = append(steps, st)
+			if n.Type == CondIf {
+				lastBranch[n.ID] = st.Branch
+				if st.Status != "error" {
+					follow(ed.To)
+				}
+				continue
+			}
 			if st.Status != "error" && !(n.Type == CondState && st.Status == "skipped") {
-				follow(to)
+				follow(ed.To)
 			}
 		}
 	}
@@ -261,7 +275,7 @@ func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
 	st := Step{Node: n.ID, Type: n.Type, Status: "ok"}
 	d := n.Data
 	switch n.Type {
-	case CondState:
+	case CondState, CondIf:
 		dev, ok := e.hub.Get(d["device"])
 		have, found := "", false
 		if ok {
@@ -278,6 +292,13 @@ func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
 			st.Detail = "now " + have
 		default:
 			st.Status, st.Detail = "skipped", "condition false (now "+have+")"
+		}
+		if n.Type == CondIf && st.Status != "error" {
+			st.Branch = "true"
+			if st.Status == "skipped" {
+				st.Status, st.Branch = "ok", "false"
+			}
+			st.Detail = st.Branch + " (now " + have + ")"
 		}
 	case ActCommand:
 		if dry {

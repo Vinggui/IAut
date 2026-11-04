@@ -529,3 +529,60 @@ test('regular users get no Automations entry and cannot open it', async ({ page 
   await page.goto('/rules');
   await expect(page).toHaveURL(/\/devices$/);
 });
+
+test('rule editor: if/else block has yes and no outputs that save as branches', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-name').fill('Branching');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('add-condition.ifelse').click();
+  await page.getByTestId('f-device').selectOption('dummy/lamp');
+  await page.getByTestId('f-io').selectOption('lux');
+  await page.getByTestId('f-op').selectOption('gt');
+  await page.getByTestId('f-value').fill('20');
+  await page.getByTestId('add-action.command').click();
+  await page.getByTestId('add-action.delay').click();
+
+  await page.getByTestId('out-n1').click();
+  await page.getByTestId('in-n2').click();
+  await page.getByTestId('out-n2-true').click();
+  await page.getByTestId('in-n3').click();
+  await page.getByTestId('out-n2-false').click();
+  await page.getByTestId('in-n4').click();
+  await expect(page.getByTestId('edge')).toHaveCount(3);
+
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0].graph.edges).toEqual([
+    { from: 'n1', to: 'n2' },
+    { from: 'n2', to: 'n3', branch: 'true' },
+    { from: 'n2', to: 'n4', branch: 'false' },
+  ]);
+});
+
+test('rule editor: dragging from an output dot to an input dot creates a link', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.rules = [structuredClone({ ...demoRule, graph: { ...demoRule.graph, edges: [] } })];
+  await seedSession(page);
+  await page.goto('/rules/r1');
+  await expect(page.getByTestId('edge')).toHaveCount(0);
+  const out = await page.getByTestId('out-n1').boundingBox();
+  const inn = await page.getByTestId('in-n2').boundingBox();
+  await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(out.x + 60, out.y + 30, { steps: 3 });
+  await expect(page.locator('.edge.preview')).toHaveCount(1);
+  await page.mouse.move(inn.x + inn.width / 2, inn.y + inn.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('edge')).toHaveCount(1);
+  await expect(page.locator('.edge.preview')).toHaveCount(0);
+  await expect(page.getByTestId('connect-hint')).toHaveCount(0);
+
+  // Released over empty canvas: nothing new.
+  await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(out.x + 80, out.y + 150, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('edge')).toHaveCount(1);
+});

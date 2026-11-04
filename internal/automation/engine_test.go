@@ -196,3 +196,56 @@ func TestInvalidStoredGraphIsSkipped(t *testing.T) {
 		t.Fatal("invalid rules must not load")
 	}
 }
+
+const ifElseRule = `{"nodes":[
+ {"id":"t","type":"trigger.state","data":{"device":"d/sensor","io":"motion","op":"eq","value":"on"}},
+ {"id":"i","type":"condition.ifelse","data":{"device":"d/sensor","io":"lux","op":"lt","value":"10"}},
+ {"id":"on","type":"action.command","data":{"device":"d/lamp","io":"power","value":"on"}},
+ {"id":"off","type":"action.command","data":{"device":"d/lamp","io":"power","value":"off"}}],
+ "edges":[{"from":"t","to":"i"},{"from":"i","to":"on","branch":"true"},{"from":"i","to":"off","branch":"false"}]}`
+
+func TestIfElseFollowsOnlyTheMatchingBranch(t *testing.T) {
+	for lux, want := range map[string]string{"5": "would set d/lamp.power=on", "500": "would set d/lamp.power=off"} {
+		h := newFakeHub()
+		h.devs["d/sensor"] = devices.Device{Key: "d/sensor", IOs: []devices.IO{{ID: "lux", Value: lux}, {ID: "motion"}}}
+		g, err := ParseGraph([]byte(ifElseRule))
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps, err := NewEngine(h, fakeRules{}, nil).DryRun(g, "")
+		if err != nil || len(steps) != 3 || !strings.Contains(steps[2].Detail, want) || steps[1].Status != "ok" {
+			t.Fatalf("lux %s: %+v %v", lux, steps, err)
+		}
+	}
+}
+
+func TestIfElseRunsRealCommandOnElseBranch(t *testing.T) {
+	h := newFakeHub()
+	h.devs["d/sensor"] = devices.Device{Key: "d/sensor", IOs: []devices.IO{{ID: "lux", Value: "500"}, {ID: "motion"}}}
+	e := NewEngine(h, fakeRules{{ID: "r", Name: "ie", Enabled: true, Graph: []byte(ifElseRule)}}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	h.ch <- devices.Event{Kind: "state", Device: "d/sensor", IO: "motion", Value: "on"}
+	waitFor(t, func() bool { return len(h.sent()) == 1 })
+	if h.sent()[0] != "d/lamp.power=off@rule" {
+		t.Fatal(h.sent())
+	}
+	cancel()
+	<-done
+}
+
+func TestIfElseBranchValidation(t *testing.T) {
+	noBranch := strings.Replace(ifElseRule, `,"branch":"true"`, "", 1)
+	if _, err := ParseGraph([]byte(noBranch)); err == nil {
+		t.Fatal("if/else links need a branch")
+	}
+	stray := strings.Replace(motionRule, `{"from":"t","to":"c"}`, `{"from":"t","to":"c","branch":"true"}`, 1)
+	if _, err := ParseGraph([]byte(stray)); err == nil {
+		t.Fatal("branch on a normal link must be rejected")
+	}
+	anyOp := strings.Replace(ifElseRule, `"op":"lt","value":"10"`, `"op":"any"`, 1)
+	if _, err := ParseGraph([]byte(anyOp)); err == nil {
+		t.Fatal("if/else needs an operator")
+	}
+}
