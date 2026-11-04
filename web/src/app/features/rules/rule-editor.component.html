@@ -1,0 +1,180 @@
+<section class="page editor">
+  <header class="page-header">
+    <a mat-icon-button routerLink="/rules" [attr.aria-label]="'common.back' | translate"><mat-icon>arrow_back</mat-icon></a>
+    <h1 class="iaut-headline">{{ (id() === 'new' ? 'rules.newTitle' : 'rules.editTitle') | translate }}</h1>
+    @if (dirty()) {
+      <span class="unsaved" data-testid="unsaved">{{ 'rules.unsaved' | translate }}</span>
+    }
+  </header>
+
+  @if (loading()) {
+    <div class="skeletons" data-testid="editor-loading" role="status" [attr.aria-label]="'common.loading' | translate">
+      <app-skeleton width="100%" height="3rem" />
+      <app-skeleton width="100%" height="18rem" />
+    </div>
+  } @else if (failed()) {
+    <div class="empty" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <p>{{ 'rules.loadFailed' | translate }}</p>
+      <button mat-flat-button type="button" (click)="init()">{{ 'common.retry' | translate }}</button>
+    </div>
+  } @else {
+    <div class="toolbar">
+      <input class="name" [value]="name()" (input)="rename($any($event.target).value)" [placeholder]="'rules.name' | translate" [attr.aria-label]="'rules.name' | translate" data-testid="rule-name" maxlength="80" />
+      <mat-slide-toggle [checked]="enabled()" (change)="setEnabled($event.checked)">{{ 'rules.enabled' | translate }}</mat-slide-toggle>
+      <span class="spacer"></span>
+      <button mat-stroked-button type="button" [disabled]="testing() || nodes().length === 0" (click)="test()" data-testid="rule-test">
+        <mat-icon>science</mat-icon>{{ 'rules.test' | translate }}
+      </button>
+      <button mat-flat-button type="button" [disabled]="saving()" (click)="save()" data-testid="rule-save">
+        <mat-icon>save</mat-icon>{{ 'common.save' | translate }}
+      </button>
+    </div>
+
+    <div class="palette" role="toolbar" [attr.aria-label]="'rules.palette' | translate">
+      @for (b of blocks; track b.type) {
+        <button mat-stroked-button type="button" (click)="addBlock(b.type)" [attr.data-testid]="'add-' + b.type">
+          <mat-icon>{{ b.icon }}</mat-icon>{{ label(b.type) | translate }}
+        </button>
+      }
+    </div>
+
+    @if (connecting()) {
+      <p class="hint" data-testid="connect-hint">{{ 'rules.connectHint' | translate }}</p>
+    }
+
+    <div class="workspace">
+      <div class="canvas-scroll">
+        <div class="canvas" data-testid="canvas" [style.width.px]="canvasSize().w" [style.height.px]="canvasSize().h" (click)="select(null); connecting.set(null)" (keydown.escape)="connecting.set(null)">
+          <svg class="edges" [attr.width]="canvasSize().w" [attr.height]="canvasSize().h" aria-hidden="true">
+            @for (e of edges(); track $index) {
+              <path class="edge-hit" [attr.d]="edgePath($index)" (click)="selectedEdge.set($index); selected.set(null); $event.stopPropagation()" />
+              <path class="edge" [class.sel]="selectedEdge() === $index" [attr.d]="edgePath($index)" data-testid="edge" />
+            }
+          </svg>
+
+          @if (nodes().length === 0) {
+            <p class="canvas-empty">{{ 'rules.emptyCanvas' | translate }}</p>
+          }
+
+          @for (n of nodes(); track n.id) {
+            <div
+              class="node"
+              [class.sel]="selected() === n.id"
+              [class.trigger]="isTrigger(n)"
+              [class.ok]="stepStatus().get(n.id) === 'ok'"
+              [class.skipped]="stepStatus().get(n.id) === 'skipped'"
+              [class.error]="stepStatus().get(n.id) === 'error'"
+              [style.left.px]="n.x"
+              [style.top.px]="n.y"
+              [style.width.px]="NODE_W"
+              [style.height.px]="NODE_H"
+              [attr.data-testid]="'node-' + n.id"
+              (click)="select(n.id); $event.stopPropagation()"
+            >
+              <div class="node-head" (pointerdown)="dragStart($event, n)" (pointermove)="dragMove($event)" (pointerup)="dragEnd()" (pointercancel)="dragEnd()">
+                <mat-icon>{{ icon(n.type) }}</mat-icon>
+                <span>{{ label(n.type) | translate }}</span>
+              </div>
+              <div class="node-body">{{ summary(n) }}</div>
+              @if (!isTrigger(n)) {
+                <button type="button" class="port in" [class.armed]="connecting()" (click)="inPort(n); $event.stopPropagation()" [attr.aria-label]="'rules.inPort' | translate" [attr.data-testid]="'in-' + n.id"></button>
+              }
+              <button type="button" class="port out" [class.on]="connecting() === n.id" (click)="outPort(n); $event.stopPropagation()" [attr.aria-label]="'rules.outPort' | translate" [attr.data-testid]="'out-' + n.id"></button>
+            </div>
+          }
+        </div>
+      </div>
+
+      <aside class="inspector" data-testid="inspector">
+        @if (node(); as n) {
+          <h2>{{ label(n.type) | translate }}</h2>
+          @switch (n.type) {
+            @case ('trigger.time') {
+              <label>{{ 'rules.time' | translate }}
+                <input type="time" [value]="n.data['time']" (input)="setData('time', $any($event.target).value)" data-testid="f-time" />
+              </label>
+              <div class="days" role="group" [attr.aria-label]="'rules.days' | translate">
+                @for (d of days; track d) {
+                  <button type="button" class="day" [class.on]="hasDay(n, d)" [attr.aria-pressed]="hasDay(n, d)" (click)="toggleDay(d)">{{ 'rules.day_' + d | translate }}</button>
+                }
+              </div>
+              <p class="hint">{{ 'rules.daysHint' | translate }}</p>
+            }
+            @case ('action.delay') {
+              <label>{{ 'rules.seconds' | translate }}
+                <input type="number" min="1" max="3600" [value]="n.data['seconds']" (input)="setData('seconds', $any($event.target).value)" data-testid="f-seconds" />
+              </label>
+            }
+            @default {
+              <label>{{ 'rules.device' | translate }}
+                <select [value]="n.data['device']" (change)="setData('device', $any($event.target).value)" data-testid="f-device">
+                  <option value="">—</option>
+                  @for (d of devices(); track d.key) {
+                    <option [value]="d.key" [selected]="d.key === n.data['device']">{{ d.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>{{ 'rules.io' | translate }}
+                <select [value]="n.data['io']" (change)="setData('io', $any($event.target).value)" data-testid="f-io">
+                  <option value="">—</option>
+                  @for (i of (n.type === 'action.command' ? writableIos(n.data['device']) : ios(n.data['device'])); track i.id) {
+                    <option [value]="i.id" [selected]="i.id === n.data['io']">{{ i.name || i.id }}</option>
+                  }
+                </select>
+              </label>
+              @if (n.type !== 'action.command') {
+                <label>{{ 'rules.op' | translate }}
+                  <select [value]="n.data['op']" (change)="setData('op', $any($event.target).value)" data-testid="f-op">
+                    @if (n.type === 'trigger.state') {
+                      <option value="any" [selected]="n.data['op'] === 'any'">{{ 'rules.op_any' | translate }}</option>
+                    }
+                    @for (o of ['eq', 'ne', 'gt', 'lt']; track o) {
+                      <option [value]="o" [selected]="n.data['op'] === o">{{ 'rules.op_' + o | translate }}</option>
+                    }
+                  </select>
+                </label>
+              }
+              @if (n.type === 'action.command' || n.data['op'] !== 'any') {
+                <label>{{ 'rules.value' | translate }}
+                  @if (ioType(n) === 'toggle') {
+                    <select [value]="n.data['value']" (change)="setData('value', $any($event.target).value)" data-testid="f-value">
+                      <option value="">—</option>
+                      <option value="on" [selected]="n.data['value'] === 'on'">on</option>
+                      <option value="off" [selected]="n.data['value'] === 'off'">off</option>
+                    </select>
+                  } @else {
+                    <input [value]="n.data['value']" (input)="setData('value', $any($event.target).value)" data-testid="f-value" />
+                  }
+                </label>
+              }
+            }
+          }
+          <button mat-stroked-button type="button" (click)="removeNode(n.id)" data-testid="node-delete">
+            <mat-icon>delete</mat-icon>{{ 'rules.removeBlock' | translate }}
+          </button>
+        } @else if (selectedEdge() !== null) {
+          <h2>{{ 'rules.link' | translate }}</h2>
+          <button mat-stroked-button type="button" (click)="removeEdge()" data-testid="edge-delete">
+            <mat-icon>link_off</mat-icon>{{ 'rules.removeLink' | translate }}
+          </button>
+        } @else {
+          <p class="hint">{{ 'rules.inspectorHint' | translate }}</p>
+        }
+
+        @if (steps(); as s) {
+          <h2>{{ 'rules.testResult' | translate }}</h2>
+          <ol class="steps" data-testid="steps">
+            @for (st of s; track $index) {
+              <li [class]="st.status">
+                <mat-icon>{{ st.status === 'ok' ? 'check_circle' : st.status === 'error' ? 'error' : 'skip_next' }}</mat-icon>
+                <span>{{ label(st.type) | translate }}@if (st.detail) { — {{ st.detail }} }</span>
+              </li>
+            }
+          </ol>
+          <p class="hint">{{ 'rules.testNote' | translate }}</p>
+        }
+      </aside>
+    </div>
+  }
+</section>

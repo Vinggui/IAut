@@ -23,6 +23,16 @@ const routes: Routes = [
     loadComponent: () => import('./features/zones/zones.component').then(m => m.ZonesComponent)
   },
   {
+    path: 'rules',
+    canActivate: [adminGuard],
+    loadComponent: () => import('./features/rules/rules.component').then(m => m.RulesComponent)
+  },
+  {
+    path: 'rules/:id',
+    canActivate: [adminGuard],
+    loadComponent: () => import('./features/rules/rule-editor.component').then(m => m.RuleEditorComponent)
+  },
+  {
     path: 'users',
     canActivate: [adminGuard],
     loadComponent: () => import('./features/users/users.component').then(m => m.UsersComponent)
@@ -30,7 +40,7 @@ const routes: Routes = [
 ];
 
 @NgModule({
-  imports: [RouterModule.forRoot(routes, {})],
+  imports: [RouterModule.forRoot(routes, { bindToComponentInputs: true })],
   exports: [RouterModule]
 })
 export class AppRoutingModule { }

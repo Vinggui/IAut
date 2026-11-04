@@ -67,6 +67,16 @@ update live over `GET /api/v1/events` (Server-Sent Events). Admins can place a d
 users only see and control devices their grants allow. With the dummy driver enabled you get a
 `dummy-1` lamp to try it.
 
+### Automations
+
+Admins get an **Automations** page with a visual editor. Add blocks (*When a value changes*,
+*At a time*, *Only if*, *Do*, *Wait*), drag them, then tap a block's right dot and the next
+block's left dot to link them. **Test** simulates the rule against the current device state
+without sending anything; **Save** stores it (the kernel validates the graph: needs a trigger and
+an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trigger itself within
+one second. Rules act with the kernel's authority, so only admins can manage them
+(`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
+
 ### Several systems (standalone app only)
 
 A standalone app can be paired with more than one IAUT system (home, holiday house, ...). Give each

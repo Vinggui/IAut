@@ -1,0 +1,373 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+
+import { errorKey } from '../../core/api.interceptor';
+import { BlockType, Device, Rule, RuleGraph, RuleNode, RuleStep } from '../../core/models';
+import { SkeletonComponent } from '../../ui/skeleton.component';
+
+export const NODE_W = 200;
+export const NODE_H = 76;
+
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+const BLOCKS: { type: BlockType; icon: string }[] = [
+  { type: 'trigger.state', icon: 'sensors' },
+  { type: 'trigger.time', icon: 'schedule' },
+  { type: 'condition.state', icon: 'help' },
+  { type: 'action.command', icon: 'bolt' },
+  { type: 'action.delay', icon: 'hourglass_top' },
+];
+
+const DEFAULTS: Record<BlockType, Record<string, string>> = {
+  'trigger.state': { device: '', io: '', op: 'any', value: '' },
+  'trigger.time': { time: '07:00', days: '' },
+  'condition.state': { device: '', io: '', op: 'eq', value: '' },
+  'action.command': { device: '', io: '', value: '' },
+  'action.delay': { seconds: '5' },
+};
+
+@Component({
+  selector: 'app-rule-editor',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, MatButtonModule, MatIconModule, MatSlideToggleModule, TranslateModule, SkeletonComponent],
+  templateUrl: './rule-editor.component.html',
+  styleUrl: './rule-editor.component.scss',
+})
+export class RuleEditorComponent implements OnInit {
+  /** Route parameter: a rule id or "new". */
+  readonly id = input.required<string>();
+
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly snack = inject(MatSnackBar);
+  private readonly t = inject(TranslateService);
+
+  protected readonly NODE_W = NODE_W;
+  protected readonly NODE_H = NODE_H;
+  protected readonly blocks = BLOCKS;
+  protected readonly days = DAYS;
+
+  protected readonly loading = signal(true);
+  protected readonly failed = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly testing = signal(false);
+  protected readonly dirty = signal(false);
+
+  protected readonly name = signal('');
+  protected readonly enabled = signal(false);
+  protected readonly nodes = signal<RuleNode[]>([]);
+  protected readonly edges = signal<RuleGraph['edges']>([]);
+  protected readonly devices = signal<Device[]>([]);
+
+  protected readonly selected = signal<string | null>(null);
+  protected readonly selectedEdge = signal<number | null>(null);
+  protected readonly connecting = signal<string | null>(null);
+  protected readonly steps = signal<RuleStep[] | null>(null);
+  protected readonly stepStatus = computed(() => {
+    const m = new Map<string, string>();
+    for (const s of this.steps() ?? []) {
+      if (!m.has(s.node) || s.status === 'error') {
+        m.set(s.node, s.status);
+      }
+    }
+    return m;
+  });
+
+  protected readonly node = computed(() => this.nodes().find((n) => n.id === this.selected()) ?? null);
+  protected readonly canvasSize = computed(() => ({
+    w: Math.max(640, ...this.nodes().map((n) => n.x + NODE_W + 80)),
+    h: Math.max(420, ...this.nodes().map((n) => n.y + NODE_H + 80)),
+  }));
+
+  private drag: { id: string; px: number; py: number; nx: number; ny: number } | null = null;
+
+  ngOnInit(): void {
+    void this.init();
+  }
+
+  protected async init(): Promise<void> {
+    this.loading.set(true);
+    this.failed.set(false);
+    try {
+      const devs = firstValueFrom(this.http.get<Device[]>('/api/v1/devices'));
+      if (this.id() !== 'new') {
+        const rules = await firstValueFrom(this.http.get<Rule[]>('/api/v1/rules'));
+        const r = rules.find((x) => x.id === this.id());
+        if (!r) {
+          throw new HttpErrorResponse({ status: 404 });
+        }
+        this.name.set(r.name);
+        this.enabled.set(r.enabled);
+        this.nodes.set(r.graph.nodes);
+        this.edges.set(r.graph.edges ?? []);
+      }
+      this.devices.set(await devs);
+    } catch {
+      this.failed.set(true);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected label(type: string): string {
+    return 'rules.block_' + type.replace('.', '_');
+  }
+
+  protected icon(type: string): string {
+    return BLOCKS.find((b) => b.type === type)?.icon ?? 'extension';
+  }
+
+  protected isTrigger(n: RuleNode): boolean {
+    return n.type.startsWith('trigger.');
+  }
+
+  protected deviceName(key: string): string {
+    return this.devices().find((d) => d.key === key)?.name ?? key;
+  }
+
+  protected summary(n: RuleNode): string {
+    const d = n.data;
+    switch (n.type) {
+      case 'trigger.state':
+      case 'condition.state': {
+        const sym: Record<string, string> = { any: '', eq: '=', ne: '≠', gt: '>', lt: '<' };
+        if (!d['device']) {
+          return '…';
+        }
+        return `${this.deviceName(d['device'])} · ${d['io']} ${sym[d['op']] ?? ''} ${d['value'] ?? ''}`.trim();
+      }
+      case 'trigger.time':
+        return `${d['time']} ${d['days'] || this.t.instant('rules.daily')}`;
+      case 'action.command':
+        return d['device'] ? `${this.deviceName(d['device'])} · ${d['io']} → ${d['value']}` : '…';
+      case 'action.delay':
+        return `${d['seconds']} s`;
+    }
+  }
+
+  protected ios(deviceKey: string) {
+    return this.devices().find((d) => d.key === deviceKey)?.ios ?? [];
+  }
+
+  protected ioType(n: RuleNode): string {
+    return this.ios(n.data['device']).find((i) => i.id === n.data['io'])?.type ?? '';
+  }
+
+  protected writableIos(deviceKey: string) {
+    return this.ios(deviceKey).filter((i) => i.writable);
+  }
+
+  protected addBlock(type: BlockType): void {
+    const list = this.nodes();
+    let n = 1;
+    while (list.some((x) => x.id === 'n' + n)) {
+      n++;
+    }
+    const node: RuleNode = {
+      id: 'n' + n,
+      type,
+      x: 30 + (list.length % 3) * (NODE_W + 40),
+      y: 30 + Math.floor(list.length / 3) * (NODE_H + 40),
+      data: { ...DEFAULTS[type] },
+    };
+    this.nodes.set([...list, node]);
+    this.select(node.id);
+    this.touch();
+  }
+
+  protected select(id: string | null): void {
+    this.selected.set(id);
+    this.selectedEdge.set(null);
+  }
+
+  protected removeNode(id: string): void {
+    this.nodes.update((l) => l.filter((n) => n.id !== id));
+    this.edges.update((l) => l.filter((e) => e.from !== id && e.to !== id));
+    this.selected.set(null);
+    this.touch();
+  }
+
+  protected setData(key: string, value: string): void {
+    const id = this.selected();
+    this.nodes.update((l) =>
+      l.map((n) => {
+        if (n.id !== id) {
+          return n;
+        }
+        const data = { ...n.data, [key]: value };
+        // Changing the device invalidates the chosen io.
+        if (key === 'device') {
+          data['io'] = '';
+        }
+        return { ...n, data };
+      }),
+    );
+    this.touch();
+  }
+
+  protected toggleDay(day: string): void {
+    const n = this.node();
+    if (!n) {
+      return;
+    }
+    const cur = new Set((n.data['days'] ?? '').split(',').filter(Boolean));
+    cur.has(day) ? cur.delete(day) : cur.add(day);
+    this.setData('days', DAYS.filter((d) => cur.has(d)).join(','));
+  }
+
+  protected hasDay(n: RuleNode, day: string): boolean {
+    return (n.data['days'] ?? '').split(',').includes(day);
+  }
+
+  // Dragging uses pointer events so mouse, touch and pen behave the same.
+  protected dragStart(ev: PointerEvent, n: RuleNode): void {
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    this.drag = { id: n.id, px: ev.clientX, py: ev.clientY, nx: n.x, ny: n.y };
+    this.select(n.id);
+  }
+
+  protected dragMove(ev: PointerEvent): void {
+    const d = this.drag;
+    if (!d) {
+      return;
+    }
+    const x = Math.max(0, Math.round(d.nx + ev.clientX - d.px));
+    const y = Math.max(0, Math.round(d.ny + ev.clientY - d.py));
+    this.nodes.update((l) => l.map((n) => (n.id === d.id ? { ...n, x, y } : n)));
+    this.dirty.set(true);
+  }
+
+  protected dragEnd(): void {
+    this.drag = null;
+  }
+
+  // Connecting: tap an output port, then the input port of another block.
+  protected outPort(n: RuleNode): void {
+    this.connecting.set(this.connecting() === n.id ? null : n.id);
+  }
+
+  protected inPort(n: RuleNode): void {
+    const from = this.connecting();
+    this.connecting.set(null);
+    if (!from || from === n.id || this.edges().some((e) => e.from === from && e.to === n.id)) {
+      return;
+    }
+    // Refuse links that would close a loop; the kernel rejects them too.
+    if (this.reaches(n.id, from)) {
+      this.snack.open(this.t.instant('rules.loop'), this.t.instant('common.close'), { duration: 3000 });
+      return;
+    }
+    this.edges.update((l) => [...l, { from, to: n.id }]);
+    this.touch();
+  }
+
+  private reaches(start: string, target: string): boolean {
+    const seen = new Set<string>();
+    const stack = [start];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (cur === target) {
+        return true;
+      }
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        this.edges().filter((e) => e.from === cur).forEach((e) => stack.push(e.to));
+      }
+    }
+    return false;
+  }
+
+  protected edgePath(i: number): string {
+    const e = this.edges()[i];
+    const a = this.nodes().find((n) => n.id === e.from);
+    const b = this.nodes().find((n) => n.id === e.to);
+    if (!a || !b) {
+      return '';
+    }
+    const ax = a.x + NODE_W, ay = a.y + NODE_H / 2, bx = b.x, by = b.y + NODE_H / 2;
+    const k = Math.max(50, Math.abs(bx - ax) / 2);
+    return `M ${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`;
+  }
+
+  protected removeEdge(): void {
+    const i = this.selectedEdge();
+    if (i !== null) {
+      this.edges.update((l) => l.filter((_, idx) => idx !== i));
+      this.selectedEdge.set(null);
+      this.touch();
+    }
+  }
+
+  protected rename(v: string): void {
+    this.name.set(v);
+    this.touch();
+  }
+
+  protected setEnabled(v: boolean): void {
+    this.enabled.set(v);
+    this.touch();
+  }
+
+  private touch(): void {
+    this.dirty.set(true);
+    this.steps.set(null);
+  }
+
+  private graph(): RuleGraph {
+    return { nodes: this.nodes(), edges: this.edges() };
+  }
+
+  protected async test(): Promise<void> {
+    this.testing.set(true);
+    try {
+      this.steps.set(await firstValueFrom(this.http.post<RuleStep[]>('/api/v1/rules/dry-run', { graph: this.graph() })));
+    } catch (e) {
+      this.steps.set(null);
+      this.notify(this.apiMessage(e));
+    } finally {
+      this.testing.set(false);
+    }
+  }
+
+  protected async save(): Promise<void> {
+    if (!this.name().trim()) {
+      this.notify(this.t.instant('rules.nameRequired'));
+      return;
+    }
+    this.saving.set(true);
+    const body = { name: this.name().trim(), enabled: this.enabled(), graph: this.graph() };
+    try {
+      if (this.id() === 'new') {
+        const r = await firstValueFrom(this.http.post<Rule>('/api/v1/rules', body));
+        this.dirty.set(false);
+        await this.router.navigate(['/rules', r.id], { replaceUrl: true });
+      } else {
+        await firstValueFrom(this.http.put<Rule>(`/api/v1/rules/${this.id()}`, body));
+        this.dirty.set(false);
+      }
+      this.snack.open(this.t.instant('rules.saved'), undefined, { duration: 2000 });
+    } catch (e) {
+      // The kernel explains what is wrong with the graph (missing trigger, loop, ...).
+      this.notify(this.apiMessage(e));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private apiMessage(e: unknown): string {
+    const msg = e instanceof HttpErrorResponse && e.status === 400 ? (e.error as { error?: string })?.error : undefined;
+    return msg ?? this.t.instant(errorKey(e));
+  }
+
+  private notify(msg: string): void {
+    this.snack.open(msg, this.t.instant('common.close'), { duration: 5000 });
+  }
+}

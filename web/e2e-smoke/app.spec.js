@@ -22,7 +22,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         { id: 'lux', name: 'Light', type: 'int', value: '42', writable: false }] },
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
-    commands: [], commandStatus: 200, commandDelay: 0, events: '' };
+    rules: [], saved: [], dry: null, commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -81,6 +81,27 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/users/u2/grants' && m === 'PUT') {
       state.putGrants = body;
       return send(route, 200, body);
+    }
+    if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
+    if (path === '/rules' && m === 'POST') {
+      const r = { id: 'r' + (state.rules.length + 1), updatedAt: 1, ...body };
+      state.saved.push(body);
+      state.rules.push(r);
+      return send(route, 201, r);
+    }
+    if (path === '/rules/dry-run') {
+      state.dry = body;
+      return send(route, 200, [{ node: 'n1', type: 'trigger.state', status: 'ok' }, { node: 'n2', type: 'action.command', status: 'skipped', detail: 'would set dummy/lamp.switch=on' }]);
+    }
+    if (path.startsWith('/rules/') && m === 'PUT') {
+      const i = state.rules.findIndex((r) => r.id === path.split('/')[2]);
+      state.rules[i] = { ...state.rules[i], ...body };
+      state.saved.push(body);
+      return send(route, 200, state.rules[i]);
+    }
+    if (path.startsWith('/rules/') && m === 'DELETE') {
+      state.rules = state.rules.filter((r) => r.id !== path.split('/')[2]);
+      return send(route, 204, null);
     }
     return send(route, 404, { error: 'not found' });
   });
@@ -392,4 +413,119 @@ test('admin can place a device in a zone', async ({ page }) => {
   await page.goto('/devices');
   await page.getByTestId('device-dummy/fan').getByTestId('zone-select').selectOption('z1');
   await expect.poll(() => state.zonePut).toMatchObject({ path: '/devices/dummy/fan/zone', zoneId: 'z1' });
+});
+
+const demoRule = {
+  id: 'r1', name: 'Evening light', enabled: false, updatedAt: 1,
+  graph: { nodes: [
+    { id: 'n1', type: 'trigger.time', x: 20, y: 20, data: { time: '19:00', days: '' } },
+    { id: 'n2', type: 'action.command', x: 300, y: 20, data: { device: 'dummy/lamp', io: 'switch', value: 'on' } },
+  ], edges: [{ from: 'n1', to: 'n2' }] },
+};
+
+test('rules list shows rules, toggles enabled and deletes with confirmation', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.rules = [structuredClone(demoRule)];
+  await seedSession(page);
+  await page.goto('/rules');
+  await expect(page.getByTestId('rule-r1')).toContainText('Evening light');
+  await page.getByTestId('rule-r1').getByRole('switch').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0]).toMatchObject({ name: 'Evening light', enabled: true });
+  await page.getByTestId('rule-delete').click();
+  await page.getByRole('button', { name: /^Delete$/ }).last().click();
+  await expect(page.getByTestId('rules-empty')).toBeVisible();
+});
+
+test('rule editor: build blocks, connect, edit, test (dry run) and save', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  await page.getByTestId('rule-name').fill('Lamp on motion');
+
+  await page.getByTestId('add-trigger.state').click();
+  await page.getByTestId('f-device').selectOption('dummy/lamp');
+  await page.getByTestId('f-io').selectOption('lux');
+  await page.getByTestId('f-op').selectOption('gt');
+  await page.getByTestId('f-value').fill('5');
+  await page.getByTestId('add-action.command').click();
+  await page.getByTestId('f-device').selectOption('dummy/lamp');
+  await page.getByTestId('f-io').selectOption('switch');
+  await page.getByTestId('f-value').selectOption('on');
+
+  // A link needs both ends: tap the trigger's output, then the action's input.
+  await page.getByTestId('out-n1').click();
+  await expect(page.getByTestId('connect-hint')).toBeVisible();
+  await page.getByTestId('in-n2').click();
+  await expect(page.getByTestId('edge')).toHaveCount(1);
+
+  // A loop is refused: n2 -> n1 is impossible (triggers have no input), but n2 -> n2 style self links are ignored too.
+  await page.getByTestId('out-n2').click();
+  await page.getByTestId('in-n2').click();
+  await expect(page.getByTestId('edge')).toHaveCount(1);
+
+  await page.getByTestId('rule-test').click();
+  await expect(page.getByTestId('steps')).toContainText('would set dummy/lamp.switch=on');
+  expect(state.dry.graph.edges).toEqual([{ from: 'n1', to: 'n2' }]);
+
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0].name).toBe('Lamp on motion');
+  expect(state.saved[0].graph.nodes[0].data).toMatchObject({ device: 'dummy/lamp', io: 'lux', op: 'gt', value: '5' });
+  expect(state.saved[0].graph.nodes[1].data).toMatchObject({ io: 'switch', value: 'on' });
+  await expect(page).toHaveURL(/\/rules\/r1$/);
+});
+
+test('rule editor: loads an existing rule, drags a block and removes a link', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.rules = [structuredClone(demoRule)];
+  await seedSession(page);
+  await page.goto('/rules/r1');
+  await expect(page.getByTestId('rule-name')).toHaveValue('Evening light');
+  await expect(page.getByTestId('edge')).toHaveCount(1);
+
+  const node = page.getByTestId('node-n2');
+  const head = node.locator('.node-head');
+  const before = await node.boundingBox();
+  const hb = await head.boundingBox();
+  await page.mouse.move(hb.x + 20, hb.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 20, hb.y + 70, { steps: 4 });
+  await page.mouse.up();
+  const after = await node.boundingBox();
+  expect(Math.round(after.y - before.y)).toBeGreaterThan(40);
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+
+  await page.locator('.edge-hit').dispatchEvent('click');
+  await page.getByTestId('edge-delete').click();
+  await expect(page.getByTestId('edge')).toHaveCount(0);
+
+  await page.getByTestId('node-n1').locator('.node-head').click();
+  await page.getByTestId('node-delete').click();
+  await expect(page.getByTestId('node-n1')).toHaveCount(0);
+});
+
+test('saving a rule the kernel rejects shows its explanation', async ({ page }) => {
+  await mockKernel(page);
+  await page.route('**/api/v1/rules', async (route) => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({ status: 400, headers: cors, json: { error: 'a rule needs at least one trigger' } });
+    }
+    return route.fallback();
+  });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-name').fill('Bad');
+  await page.getByTestId('add-action.delay').click();
+  await page.getByTestId('rule-save').click();
+  await expect(page.locator('.mat-mdc-snack-bar-label').first()).toContainText('at least one trigger');
+});
+
+test('regular users get no Automations entry and cannot open it', async ({ page }) => {
+  await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await expect(page.locator('a[href="/rules"]')).toHaveCount(0);
+  await page.goto('/rules');
+  await expect(page).toHaveURL(/\/devices$/);
 });

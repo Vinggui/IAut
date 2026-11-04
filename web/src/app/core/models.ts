@@ -57,3 +57,41 @@ export interface Device {
   canControl: boolean;
   ios: DeviceIO[];
 }
+
+export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'action.command' | 'action.delay';
+
+export interface RuleNode {
+  id: string;
+  type: BlockType;
+  x: number;
+  y: number;
+  data: Record<string, string>;
+}
+
+export interface RuleGraph {
+  nodes: RuleNode[];
+  edges: { from: string; to: string }[];
+}
+
+export interface Rule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  graph: RuleGraph;
+  updatedAt: number;
+}
+
+export interface RuleStep {
+  node: string;
+  type: string;
+  status: 'ok' | 'skipped' | 'error';
+  detail?: string;
+}
+
+export interface RuleRun {
+  ruleId: string;
+  rule: string;
+  at: number;
+  trigger: string;
+  steps: RuleStep[];
+}
