@@ -19,7 +19,7 @@ const (
 	ActDelay     = "action.delay"
 
 	maxNodes = 100
-	maxDelay = 3600
+	maxDelay = 30 * 24 * 3600 // 30 days
 )
 
 // Node is one block in the visual editor. X/Y are editor layout only. Data holds the block's settings.

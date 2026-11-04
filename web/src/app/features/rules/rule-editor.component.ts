@@ -33,7 +33,7 @@ const DEFAULTS: Record<BlockType, Record<string, string>> = {
   'condition.state': { device: '', io: '', op: 'eq', value: '' },
   'condition.ifelse': { device: '', io: '', op: 'eq', value: '' },
   'action.command': { device: '', io: '', value: '' },
-  'action.delay': { seconds: '5' },
+  'action.delay': { seconds: '5', amount: '5', unit: 'seconds' },
 };
 
 @Component({
@@ -157,7 +157,7 @@ export class RuleEditorComponent implements OnInit {
       case 'action.command':
         return d['device'] ? `${this.deviceName(d['device'])} · ${d['io']} → ${d['value']}` : '…';
       case 'action.delay':
-        return `${d['seconds']} s`;
+        return `${d['amount'] ?? d['seconds']} ${this.t.instant('rules.unit.' + (d['unit'] ?? 'seconds'))}`;
     }
   }
 
@@ -201,6 +201,26 @@ export class RuleEditorComponent implements OnInit {
     this.edges.update((l) => l.filter((e) => e.from !== id && e.to !== id));
     this.selected.set(null);
     this.touch();
+  }
+
+  protected readonly units = ['seconds', 'minutes', 'hours', 'days'];
+  private readonly unitSecs: Record<string, number> = { seconds: 1, minutes: 60, hours: 3600, days: 86400 };
+
+  // The kernel only knows seconds; amount and unit are kept so the editor shows what the user chose.
+  protected setDelay(key: 'amount' | 'unit', value: string): void {
+    const id = this.selected();
+    this.nodes.update((l) =>
+      l.map((n) => {
+        if (n.id !== id) {
+          return n;
+        }
+        const data = { ...n.data, [key]: value };
+        const secs = Math.round(Number(data['amount'] || 0) * (this.unitSecs[data['unit'] || 'seconds'] ?? 1));
+        data['seconds'] = String(secs);
+        return { ...n, data };
+      }),
+    );
+    this.dirty.set(true);
   }
 
   protected setData(key: string, value: string): void {

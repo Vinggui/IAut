@@ -561,6 +561,24 @@ test('rule editor: if/else block has yes and no outputs that save as branches', 
   ]);
 });
 
+test('rule editor: wait block accepts seconds, minutes, hours and days', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-name').fill('Waiter');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('add-action.delay').click();
+  await page.getByTestId('f-seconds').fill('2');
+  await page.getByTestId('f-unit').selectOption('days');
+  await expect(page.getByTestId('f-seconds')).toHaveValue('2');
+  await page.getByTestId('f-unit').selectOption('hours');
+  await page.getByTestId('out-n1').click();
+  await page.getByTestId('in-n2').click();
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0].graph.nodes[1].data).toMatchObject({ seconds: '7200', amount: '2', unit: 'hours' });
+});
+
 test('rule editor: dragging from an output dot to an input dot creates a link', async ({ page }) => {
   const state = await mockKernel(page);
   state.rules = [structuredClone({ ...demoRule, graph: { ...demoRule.graph, edges: [] } })];

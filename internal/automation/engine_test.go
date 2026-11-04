@@ -58,7 +58,7 @@ func TestValidate(t *testing.T) {
 		"missing edge": `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"a","type":"action.delay","data":{"seconds":"2"}}],"edges":[{"from":"t","to":"zz"}]}`,
 		"into trigger": `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"a","type":"action.delay","data":{"seconds":"2"}}],"edges":[{"from":"a","to":"t"}]}`,
 		"loop":         `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"a","type":"action.delay","data":{"seconds":"2"}},{"id":"b","type":"action.delay","data":{"seconds":"2"}}],"edges":[{"from":"t","to":"a"},{"from":"a","to":"b"},{"from":"b","to":"a"}]}`,
-		"huge delay":   `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"a","type":"action.delay","data":{"seconds":"99999"}}],"edges":[]}`,
+		"huge delay":   `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"a","type":"action.delay","data":{"seconds":"99999999"}}],"edges":[]}`,
 		"dup id":       `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"t","type":"action.delay","data":{"seconds":"2"}}],"edges":[]}`,
 		"cond any":     `{"nodes":[{"id":"t","type":"trigger.time","data":{"time":"07:30"}},{"id":"c","type":"condition.state","data":{"device":"a","io":"b"}},{"id":"a","type":"action.delay","data":{"seconds":"2"}}],"edges":[]}`,
 		"garbage":      `[1,2`,

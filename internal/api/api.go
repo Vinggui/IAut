@@ -103,10 +103,15 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		st, serr := f.Stat()
 		f.Close()
 		if serr == nil && !st.IsDir() {
+			if name == "/index.html" || strings.HasSuffix(name, ".html") {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			http.FileServer(root).ServeHTTP(w, r)
 			return
 		}
 	}
+	// The shell must never be served stale, or a rebuilt UI would not show up until a hard refresh.
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
 }
 
