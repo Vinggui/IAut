@@ -8,7 +8,7 @@ Runs on Raspberry Pi (arm64), Ubuntu and WSL.
 ## Requirements
 
 - Go 1.27+ (see `go.mod`)
-- Node.js 22 and npm (web UI only)
+- Node.js 22.22+ (or 24.15+ / 26+) and npm (web UI only)
 - Optional: `buf` (only to regenerate proto code)
 
 If `make build` says `go: No such file or directory`, Go is not on your `PATH`. Install it from
@@ -18,6 +18,10 @@ https://go.dev/dl/ (e.g. extract to `~/.local/go`) and add it to your shell prof
 echo 'export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH' >> ~/.bashrc && source ~/.bashrc
 go version
 ```
+
+If `npm run build` fails, run it from the `web/` folder after `npm install`, and check `node -v`
+(Angular 22 refuses Node 18/20; with nvm: `nvm install 22 && nvm use 22`). If it still fails,
+delete `web/node_modules` and run `npm install` again.
 
 ## Install and build
 
