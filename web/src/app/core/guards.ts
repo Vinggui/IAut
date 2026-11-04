@@ -25,5 +25,5 @@ export const adminGuard: CanActivateFn = async () => {
   if (!auth.user()) {
     return router.createUrlTree(['/login']);
   }
-  return auth.isAdmin() ? true : router.createUrlTree(['/drivers']);
+  return auth.isAdmin() ? true : router.createUrlTree(['/devices']);
 };

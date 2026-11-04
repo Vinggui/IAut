@@ -1,0 +1,52 @@
+<section class="page">
+  <header class="page-header">
+    <h1 class="iaut-headline">{{ 'devices.title' | translate }}</h1>
+    <span class="live" [class.on]="store.live()" data-testid="live-indicator" [attr.title]="(store.live() ? 'devices.live' : 'devices.connecting') | translate">
+      <mat-icon>{{ store.live() ? 'sensors' : 'sync' }}</mat-icon>
+    </span>
+  </header>
+
+  @if (store.loading()) {
+    <div class="card-grid" data-testid="devices-loading" role="status" [attr.aria-label]="'common.loading' | translate">
+      @for (i of [1, 2, 3]; track i) {
+        <mat-card appearance="outlined">
+          <mat-card-content class="skeleton-card">
+            <app-skeleton width="50%" height="1.5rem" />
+            <app-skeleton width="90%" height="2.5rem" />
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  } @else if (store.failed()) {
+    <div class="empty" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <p>{{ 'devices.loadFailed' | translate }}</p>
+      <button mat-flat-button type="button" (click)="store.load()">{{ 'common.retry' | translate }}</button>
+    </div>
+  } @else if (store.devices().length === 0) {
+    <div class="empty" data-testid="devices-empty">
+      <mat-icon>devices_other</mat-icon>
+      <p>{{ 'devices.empty' | translate }}</p>
+    </div>
+  } @else {
+    @for (g of groups(); track g.id) {
+      @if (g.name) {
+        <h2 class="group-title" data-testid="zone-group">{{ g.name }}</h2>
+      } @else if (g.name === null) {
+        <h2 class="group-title" data-testid="zone-group">{{ 'devices.noZone' | translate }}</h2>
+      }
+      <div class="card-grid" data-testid="devices-list">
+        @for (d of g.devices; track d.key) {
+          <app-device-card
+            [device]="d"
+            [pending]="store.pending()"
+            [zones]="zones()"
+            [admin]="auth.isAdmin()"
+            (send)="send(d, $event)"
+            (zone)="place(d, $event)"
+          />
+        }
+      </div>
+    }
+  }
+</section>

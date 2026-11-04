@@ -4,9 +4,14 @@ import { Routes, RouterModule } from '@angular/router';
 import { adminGuard, authGuard } from './core/guards';
 
 const routes: Routes = [
-  { path: '', redirectTo: '/drivers', pathMatch: 'full' },
+  { path: '', redirectTo: '/devices', pathMatch: 'full' },
   { path: 'login', loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent) },
   { path: 'systems', loadComponent: () => import('./features/systems/systems.component').then(m => m.SystemsComponent) },
+  {
+    path: 'devices',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/devices/devices.component').then(m => m.DevicesComponent)
+  },
   {
     path: 'drivers',
     canActivate: [authGuard],

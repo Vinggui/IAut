@@ -130,5 +130,16 @@
 		"scan": "Scan QR",
 		"pairFailed": "Could not reach an IAUT system at that address.",
 		"cameraDenied": "Camera access was denied."
+	},
+	"devices": {
+		"title": "Devices",
+		"offline": "Offline",
+		"noControls": "Nothing to control",
+		"zone": "Zone",
+		"noZone": "No zone",
+		"live": "Live updates on",
+		"connecting": "Connecting…",
+		"loadFailed": "Could not load the devices.",
+		"empty": "No devices yet. Enable a driver to discover some."
 	}
 }

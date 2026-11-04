@@ -59,6 +59,14 @@ This app is not served by a kernel, so it starts at the system picker: add your 
 no proxy is needed. To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
 (under WSL you may need to forward the port from Windows).
 
+### Devices
+
+The **Devices** page (the landing page) shows one generic card per device discovered from the
+running drivers: toggles, sliders, buttons and read-outs are picked from each IO's type. Values
+update live over `GET /api/v1/events` (Server-Sent Events). Admins can place a device in a zone;
+users only see and control devices their grants allow. With the dummy driver enabled you get a
+`dummy-1` lamp to try it.
+
 ### Several systems (standalone app only)
 
 A standalone app can be paired with more than one IAUT system (home, holiday house, ...). Give each

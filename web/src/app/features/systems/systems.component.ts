@@ -75,7 +75,7 @@ export class SystemsComponent implements OnDestroy {
     this.error.set(null);
     try {
       await this.auth.select(s.id);
-      await this.router.navigate([this.auth.user() ? '/drivers' : '/login']);
+      await this.router.navigate([this.auth.user() ? '/devices' : '/login']);
     } finally {
       this.busy.set(false);
     }
@@ -94,7 +94,7 @@ export class SystemsComponent implements OnDestroy {
     try {
       await this.auth.pair(code);
       this.form.reset();
-      await this.router.navigate([this.auth.user() ? '/drivers' : '/login']);
+      await this.router.navigate([this.auth.user() ? '/devices' : '/login']);
     } catch {
       this.error.set('systems.pairFailed');
     } finally {

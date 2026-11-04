@@ -1,0 +1,22 @@
+.skeleton-card {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1rem;
+}
+
+.group-title {
+  margin: var(--iaut-space-3) 0 var(--iaut-space-2);
+  font: var(--mat-sys-title-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.live {
+  display: inline-flex;
+  color: var(--mat-sys-outline);
+  mat-icon { transition: color 0.3s; }
+  &.on { color: var(--mat-sys-primary); }
+  &:not(.on) mat-icon { animation: spin 1.2s linear infinite; }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .live:not(.on) mat-icon { animation: none; } }

@@ -43,7 +43,7 @@
 	},
 	"mainSidenav": {
 		"configuration": "Configurações",
-		"devices": "Dispositívos",
+		"devices": "Dispositivos",
 		"drivers": "Drivers",
 		"help": "Ajuda",
 		"hide": "Ocultar",
@@ -130,5 +130,16 @@
 		"scan": "Ler QR",
 		"pairFailed": "Não foi possível encontrar um sistema IAUT nesse endereço.",
 		"cameraDenied": "Acesso à câmera negado."
+	},
+	"devices": {
+		"title": "Dispositivos",
+		"offline": "Offline",
+		"noControls": "Nada para controlar",
+		"zone": "Zona",
+		"noZone": "Sem zona",
+		"live": "Atualização ao vivo ativa",
+		"connecting": "Conectando…",
+		"loadFailed": "Não foi possível carregar os dispositivos.",
+		"empty": "Nenhum dispositivo ainda. Ative um driver para descobrir alguns."
 	}
 }

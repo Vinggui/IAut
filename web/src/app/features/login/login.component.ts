@@ -55,7 +55,7 @@ export class LoginComponent {
       if (!this.auth.activeSystem() && !this.auth.embedded()) {
         void this.router.navigate(['/systems']);
       } else if (this.auth.user()) {
-        void this.router.navigate(['/drivers']);
+        void this.router.navigate(['/devices']);
       }
     });
   }
@@ -85,7 +85,7 @@ export class LoginComponent {
     this.error.set(null);
     await this.auth.retry();
     if (this.auth.user()) {
-      await this.router.navigate(['/drivers']);
+      await this.router.navigate(['/devices']);
     }
   }
 
@@ -94,7 +94,7 @@ export class LoginComponent {
     this.error.set(null);
     try {
       await action();
-      await this.router.navigate(['/drivers']);
+      await this.router.navigate(['/devices']);
     } catch (e) {
       this.error.set(errorKey(e) === 'error.unauthorized' ? 'login.invalid' : errorKey(e));
     } finally {

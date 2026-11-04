@@ -1,0 +1,154 @@
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSliderModule } from '@angular/material/slider';
+import { TranslateModule } from '@ngx-translate/core';
+
+import { Device, DeviceIO } from '../../core/models';
+
+export interface CardCommand {
+  io: string;
+  value: string;
+}
+
+const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase());
+
+/** Generic card: renders one control per IO according to its type. */
+@Component({
+  selector: 'app-device-card',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    MatButtonModule,
+    MatCardModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSlideToggleModule,
+    MatSliderModule,
+    TranslateModule,
+  ],
+  template: `
+    <mat-card appearance="outlined" [class.offline]="!device().online" [attr.data-testid]="'device-' + device().key">
+      <mat-card-header>
+        <mat-icon mat-card-avatar>{{ device().icon || 'devices_other' }}</mat-icon>
+        <mat-card-title>{{ device().name }}</mat-card-title>
+        <mat-card-subtitle>
+          @if (device().online) {
+            {{ device().driverId }}
+          } @else {
+            {{ 'devices.offline' | translate }}
+          }
+        </mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @for (io of device().ios; track io.id) {
+          <div class="io" [attr.data-testid]="'io-' + io.id">
+            <span class="io-name">{{ io.name || io.id }}</span>
+            @if (!enabled(io)) {
+              <span class="value">{{ io.value || '—' }}</span>
+            } @else {
+              @switch (io.type) {
+                @case ('toggle') {
+                  <mat-slide-toggle
+                    [checked]="on(io.value)"
+                    [disabled]="busy(io)"
+                    (change)="send.emit({ io: io.id, value: $event.checked ? 'on' : 'off' })"
+                    [attr.aria-label]="io.name || io.id"
+                  />
+                }
+                @case ('button') {
+                  <button mat-stroked-button type="button" [disabled]="busy(io)" (click)="send.emit({ io: io.id, value: 'press' })">
+                    {{ io.name || io.id }}
+                  </button>
+                }
+                @case ('slider') {
+                  <mat-slider class="slider" [min]="range(io)[0]" [max]="range(io)[1]" [step]="range(io)[2]" [disabled]="busy(io)">
+                    <input matSliderThumb [value]="+(io.value || 0)" (valueChange)="slide(io, $event)" [attr.aria-label]="io.name || io.id" />
+                  </mat-slider>
+                }
+                @default {
+                  <mat-form-field subscriptSizing="dynamic" class="text-field">
+                    <input
+                      matInput
+                      [value]="io.value ?? ''"
+                      [disabled]="busy(io)"
+                      (keydown.enter)="send.emit({ io: io.id, value: $any($event.target).value })"
+                      [attr.aria-label]="io.name || io.id"
+                    />
+                  </mat-form-field>
+                }
+              }
+            }
+            @if (busy(io)) {
+              <mat-progress-bar mode="indeterminate" class="io-busy" />
+            }
+          </div>
+        }
+        @if (device().ios.length === 0) {
+          <p class="empty-ios">{{ 'devices.noControls' | translate }}</p>
+        }
+      </mat-card-content>
+      @if (admin() && zones().length) {
+        <mat-card-actions>
+          <label class="zone-label">
+            {{ 'devices.zone' | translate }}
+            <select class="zone-select" [value]="device().zoneId ?? ''" (change)="zone.emit($any($event.target).value)" data-testid="zone-select">
+              <option value="">{{ 'devices.noZone' | translate }}</option>
+              @for (z of zones(); track z.id) {
+                <option [value]="z.id">{{ z.name }}</option>
+              }
+            </select>
+          </label>
+        </mat-card-actions>
+      }
+    </mat-card>
+  `,
+  styles: `
+    .offline { opacity: 0.6; }
+    .io { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--iaut-space-2); padding: 0.5rem 0; }
+    .io-name { color: var(--mat-sys-on-surface-variant); }
+    .value { font-variant-numeric: tabular-nums; }
+    .slider { flex: 1 1 8rem; max-width: 14rem; }
+    .text-field { max-width: 9rem; }
+    .io-busy { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; }
+    .empty-ios { color: var(--mat-sys-on-surface-variant); }
+    .zone-label { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; padding: 0 0.5rem; }
+    .zone-select { background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 0.25rem; }
+  `,
+})
+export class DeviceCardComponent {
+  readonly device = input.required<Device>();
+  readonly pending = input<ReadonlySet<string>>(new Set());
+  readonly zones = input<{ id: string; name: string }[]>([]);
+  readonly admin = input(false);
+  readonly send = output<CardCommand>();
+  readonly zone = output<string>();
+
+  protected readonly on = isOn;
+  protected readonly canAct = computed(() => this.device().canControl && this.device().online);
+
+  protected enabled(io: DeviceIO): boolean {
+    return io.writable && this.canAct() && io.type !== 'image' && io.type !== 'stream';
+  }
+
+  protected busy(io: DeviceIO): boolean {
+    return this.pending().has(this.device().key + '|' + io.id);
+  }
+
+  protected range(io: DeviceIO): [number, number, number] {
+    const [a, b, c] = (io.ranges ?? []).map(Number);
+    return [Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 100, Number.isFinite(c) && c > 0 ? c : 1];
+  }
+
+  protected slide(io: DeviceIO, v: number): void {
+    if (String(v) !== (io.value ?? '')) {
+      this.send.emit({ io: io.id, value: String(v) });
+    }
+  }
+}

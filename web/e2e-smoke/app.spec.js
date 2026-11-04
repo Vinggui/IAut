@@ -14,7 +14,15 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
  * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
  */
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false } = {}) {
-  const state = { setup, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null };
+  const state = { setup, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
+    devices: [
+      { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
+        { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
+        { id: 'level', name: 'Brightness', type: 'slider', value: '10', ranges: ['0', '100'], writable: true },
+        { id: 'lux', name: 'Light', type: 'int', value: '42', writable: false }] },
+      { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
+    ],
+    commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -45,6 +53,17 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/me') return send(route, 200, { user, grants: [] });
     if (path === '/auth/logout') return send(route, 204, null);
     if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
+    if (path === '/devices' && m === 'GET') return send(route, 200, state.devices);
+    if (path === '/events') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' + state.events });
+    if (path.startsWith('/devices/') && path.endsWith('/commands') && m === 'POST') {
+      if (state.commandDelay) await new Promise((r) => setTimeout(r, state.commandDelay));
+      state.commands.push({ path, ...body });
+      return send(route, state.commandStatus, state.commandStatus === 200 ? { status: 'ok' } : { error: 'driver said no' });
+    }
+    if (path.startsWith('/devices/') && path.endsWith('/zone') && m === 'PUT') {
+      state.zonePut = { path, ...body };
+      return send(route, 204, null);
+    }
     if (path === '/zones' && m === 'GET') return send(route, 200, state.zones);
     if (path === '/zones' && m === 'POST') {
       const z = { id: 'z' + (state.zones.length + 1), name: body.name };
@@ -98,6 +117,11 @@ async function openSidebar(page) {
   if ((await menu.isVisible()) && !(await page.getByTestId('switch-environment').isVisible())) await menu.click();
 }
 
+async function toDrivers(page) {
+  await openSidebar(page);
+  await page.locator('a[href="/drivers"]').first().click();
+}
+
 async function login(page, name = 'root', password = 'password1') {
   await page.goto('/login');
   await page.getByTestId('login-name').fill(name);
@@ -117,7 +141,7 @@ test('first run shows setup, validates passwords, creates the admin and signs in
   await expect(page.getByTestId('setup-submit')).toBeDisabled();
   await page.getByTestId('setup-confirm').fill('password1');
   await page.getByTestId('setup-submit').click();
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
 });
 
 test('wrong password shows an error, right password lands on drivers', async ({ page }) => {
@@ -127,7 +151,8 @@ test('wrong password shows an error, right password lands on drivers', async ({ 
   await expect(page).toHaveURL(/\/login$/);
   await page.getByTestId('login-password').fill('password1');
   await page.getByTestId('login-submit').click();
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
+  await toDrivers(page);
   await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
   await expect(page.getByTestId('drivers-list')).toContainText('boom');
 });
@@ -135,9 +160,9 @@ test('wrong password shows an error, right password lands on drivers', async ({ 
 test('session persists across reload and sign out clears it', async ({ page }) => {
   await mockKernel(page);
   await login(page);
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
   await page.reload();
-  await expect(page.getByTestId('drivers-list')).toBeVisible();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].token)).toBe('iaut_token');
   await page.evaluate(() => {
     const l = JSON.parse(localStorage.getItem('iaut.systems'));
@@ -194,10 +219,10 @@ test('admin manages users: create and edit permissions', async ({ page }) => {
 test('regular users do not see admin navigation and cannot open /users', async ({ page }) => {
   await mockKernel(page, { user: kid });
   await login(page, 'kid');
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
   await expect(page.locator('a[href="/users"]')).toHaveCount(0);
   await page.goto('/users');
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
 });
 
 test('layout does not overflow on any page', async ({ page }) => {
@@ -223,7 +248,7 @@ async function seedStandalone(page, { token = true } = {}) {
 test('opened through the kernel: shows the system name, no switch button, no picker, tinted sidebar', async ({ page }) => {
   await mockKernel(page);
   await login(page);
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
   await openSidebar(page);
   await expect(page.getByTestId('system-name')).toHaveText('Beach House');
   await expect(page.getByTestId('switch-environment')).toHaveCount(0);
@@ -233,7 +258,7 @@ test('opened through the kernel: shows the system name, no switch button, no pic
   }));
   expect(bg.side).not.toBe(bg.main);
   await page.goto('/systems');
-  await expect(page).toHaveURL(/\/drivers$/);
+  await expect(page).toHaveURL(/\/devices$/);
 });
 
 test('opened through the kernel with nothing stored: goes straight to its login', async ({ page }) => {
@@ -258,6 +283,7 @@ test('standalone with one paired system opens it directly (no picker)', async ({
   await page.getByTestId('login-name').fill('root');
   await page.getByTestId('login-password').fill('password1');
   await page.getByTestId('login-submit').click();
+  await toDrivers(page);
   await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
   await openSidebar(page);
   await expect(page.getByTestId('system-name')).toHaveText('Beach House');
@@ -282,6 +308,7 @@ test('standalone: pair a second system, pick between systems and switch environm
   await page.getByTestId('login-name').fill('root');
   await page.getByTestId('login-password').fill('password1');
   await page.getByTestId('login-submit').click();
+  await toDrivers(page);
   await expect(page.getByTestId('drivers-list')).toContainText('Sprinkler');
   await openSidebar(page);
   await expect(page.getByTestId('system-name')).toHaveText('Garden Shed');
@@ -290,7 +317,7 @@ test('standalone: pair a second system, pick between systems and switch environm
   await page.getByTestId('switch-environment').click();
   await expect(page.getByTestId('systems-list').locator('mat-card')).toHaveCount(2);
   await page.getByTestId('system-sys-home').getByTestId('system-open').click();
-  await expect(page.getByTestId('drivers-list')).toContainText('Dummy');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
   await openSidebar(page);
   await expect(page.getByTestId('system-name')).toHaveText('Beach House');
 });
@@ -314,4 +341,55 @@ test('pairing an unreachable address shows an error', async ({ page }) => {
   await page.getByTestId('pair-code').fill('nowhere.test:1');
   await page.getByTestId('pair-submit').click();
   await expect(page.getByTestId('pair-error')).toBeVisible();
+});
+
+test('devices page renders generic cards grouped by zone with read-only and offline states', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('zone-group').first()).toHaveText('Kitchen');
+  const lamp = page.getByTestId('device-dummy/lamp');
+  await expect(lamp).toContainText('Desk lamp');
+  await expect(lamp.getByTestId('io-lux')).toContainText('42');
+  await expect(lamp.getByRole('switch')).toBeVisible();
+  const fan = page.getByTestId('device-dummy/fan');
+  await expect(fan).toContainText('Offline');
+  await expect(fan.getByRole('switch')).toHaveCount(0);
+});
+
+test('toggling a device sends the command, shows pending and reports failures', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.commandDelay = 500;
+  await seedSession(page);
+  await page.goto('/devices');
+  const sw = page.getByTestId('device-dummy/lamp').getByRole('switch');
+  await sw.click();
+  await expect(page.getByTestId('device-dummy/lamp').locator('mat-progress-bar')).toBeVisible();
+  await expect.poll(() => state.commands.length).toBe(1);
+  expect(state.commands[0]).toMatchObject({ path: '/devices/dummy/lamp/commands', io: 'switch', value: 'on' });
+  await expect(page.getByTestId('device-dummy/lamp').locator('mat-progress-bar')).toHaveCount(0);
+
+  state.commandStatus = 502;
+  await sw.click();
+  await expect(page.locator('simple-snack-bar, .mat-mdc-snack-bar-label').first()).toBeVisible();
+});
+
+test('live events update values and read-only users get no controls', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.events = 'event: state\ndata: {"kind":"state","device":"dummy/lamp","io":"lux","value":"99"}\n\n';
+  state.devices[0].canControl = false;
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('device-dummy/lamp').getByTestId('io-lux')).toContainText('99');
+  await expect(page.getByTestId('device-dummy/lamp').getByRole('switch')).toHaveCount(0);
+  await expect(page.getByTestId('live-indicator')).toBeVisible();
+});
+
+test('admin can place a device in a zone', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('device-dummy/fan').getByTestId('zone-select').selectOption('z1');
+  await expect.poll(() => state.zonePut).toMatchObject({ path: '/devices/dummy/fan/zone', zoneId: 'z1' });
 });
