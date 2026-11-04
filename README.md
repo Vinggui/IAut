@@ -74,8 +74,8 @@ users only see and control devices their grants allow. With the dummy driver ena
 ### Automations
 
 Admins get an **Automations** page with a visual editor. Add blocks (*When a value changes*,
-*At a time*, *Only if*, *Do*, *Wait*), drag them, then tap a block's right dot and the next
-block's left dot to link them. **Test** simulates the rule against the current device state
+*At a time*, *Only if*, *Do*, *Wait*), drag them, then tap a block's bottom dot and the next
+block's top dot to link them. **Test** simulates the rule against the current device state
 without sending anything; **Save** stores it (the kernel validates the graph: needs a trigger and
 an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trigger itself within
 one second. Rules act with the kernel's authority, so only admins can manage them
