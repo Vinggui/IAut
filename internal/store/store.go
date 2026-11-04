@@ -112,6 +112,14 @@ var migrations = []string{
 		device_key TEXT PRIMARY KEY,
 		zone_id TEXT NOT NULL REFERENCES zones(id) ON DELETE CASCADE
 	);`,
+	`CREATE TABLE rules (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		enabled INTEGER NOT NULL DEFAULT 0,
+		graph TEXT NOT NULL,
+		created_by TEXT NOT NULL DEFAULT '',
+		updated_at INTEGER NOT NULL
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

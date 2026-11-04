@@ -37,6 +37,7 @@ type Info struct {
 type Server struct {
 	webDir  string
 	hub     DeviceHub
+	engine  RuleEngine
 	done    chan struct{}
 	once    sync.Once
 	info    Info

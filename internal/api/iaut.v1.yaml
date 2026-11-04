@@ -90,6 +90,16 @@ paths:
     post: { summary: "Send a value to a controllable IO, body {io,value} (needs control permission)", responses: { "200": { description: "{status}" }, "403": { description: no control permission }, "503": { description: driver not ready } } }
   /events:
     get: { summary: "Server-Sent Events: 'state' {device,io,value} and 'catalog' (refetch /devices)", responses: { "200": { description: event stream } } }
+  /rules:
+    get: { summary: "List automation rules (admin)", responses: { "200": { description: ok } } }
+    post: { summary: "Create rule {name,enabled,graph} (admin; graph is validated)", responses: { "201": { description: created }, "400": { description: invalid graph } } }
+  /rules/{id}:
+    put: { summary: "Replace a rule (admin)", responses: { "200": { description: ok } } }
+    delete: { summary: "Delete a rule (admin)", responses: { "204": { description: ok } } }
+  /rules/dry-run:
+    post: { summary: "Simulate a graph {graph,trigger?}: conditions use real state, actions are only described", responses: { "200": { description: steps } } }
+  /rules/runs:
+    get: { summary: "Recent executions (admin)", responses: { "200": { description: ok } } }
   /drivers:
     get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
   /audit:

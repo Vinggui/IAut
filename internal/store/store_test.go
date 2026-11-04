@@ -224,3 +224,39 @@ func TestDeviceZones(t *testing.T) {
 	}
 	_ = st.SetDeviceZone(ctx, "dummy/lamp", "")
 }
+
+func TestRulesCRUD(t *testing.T) {
+	s, err := OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	r, err := s.CreateRule(ctx, Rule{Name: "Night", Graph: []byte(`{"nodes":[],"edges":[]}`), CreatedBy: "u1"})
+	if err != nil || r.ID == "" {
+		t.Fatal(err)
+	}
+	r.Enabled, r.Name = true, "Night light"
+	if err := s.UpdateRule(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetRule(ctx, r.ID)
+	if err != nil || !got.Enabled || got.Name != "Night light" || string(got.Graph) != `{"nodes":[],"edges":[]}` {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if l, _ := s.ListRules(ctx); len(l) != 1 {
+		t.Fatal("list")
+	}
+	if err := s.DeleteRule(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRule(ctx, r.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.GetRule(ctx, "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := s.UpdateRule(ctx, Rule{ID: "x", Name: "n", Graph: []byte("{}")}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}

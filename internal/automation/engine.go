@@ -1,0 +1,305 @@
+package automation
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Vinggui/iaut/internal/devices"
+	"github.com/Vinggui/iaut/internal/store"
+)
+
+// Hub is what the engine needs from the device hub.
+type Hub interface {
+	Get(key string) (devices.Device, bool)
+	Command(ctx context.Context, key, ioID, value, user string) (string, error)
+	Subscribe() (<-chan devices.Event, func())
+}
+
+// Rules is what the engine needs from the store.
+type Rules interface {
+	ListRules(ctx context.Context) ([]store.Rule, error)
+}
+
+// Step is one evaluated block of a run (live or simulated).
+type Step struct {
+	Node   string `json:"node"`
+	Type   string `json:"type"`
+	Status string `json:"status"` // ok, skipped (condition false / dry-run), error
+	Detail string `json:"detail,omitempty"`
+}
+
+// Run is a recorded execution, kept in memory for the UI.
+type Run struct {
+	RuleID  string `json:"ruleId"`
+	Rule    string `json:"rule"`
+	At      int64  `json:"at"`
+	Trigger string `json:"trigger"`
+	Steps   []Step `json:"steps"`
+}
+
+const (
+	historySize = 50
+	cooldown    = time.Second
+)
+
+type compiled struct {
+	rule  store.Rule
+	graph Graph
+}
+
+type Engine struct {
+	hub   Hub
+	rules Rules
+	log   *slog.Logger
+	now   func() time.Time
+
+	mu      sync.Mutex
+	loaded  []compiled
+	running map[string]bool
+	last    map[string]time.Time // rule id -> last start, for the loop-protection cooldown
+	fired   map[string]string    // rule|node -> minute already fired
+	history []Run
+	wg      sync.WaitGroup
+}
+
+func NewEngine(hub Hub, rules Rules, log *slog.Logger) *Engine {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Engine{hub: hub, rules: rules, log: log, now: time.Now,
+		running: map[string]bool{}, last: map[string]time.Time{}, fired: map[string]string{}}
+}
+
+// Reload re-reads the enabled rules; call it after any rule change.
+func (e *Engine) Reload(ctx context.Context) error {
+	list, err := e.rules.ListRules(ctx)
+	if err != nil {
+		return err
+	}
+	var out []compiled
+	for _, r := range list {
+		if !r.Enabled {
+			continue
+		}
+		g, err := ParseGraph(r.Graph)
+		if err != nil {
+			e.log.Warn("rule skipped: invalid graph", "rule", r.Name, "err", err)
+			continue
+		}
+		out = append(out, compiled{r, g})
+	}
+	e.mu.Lock()
+	e.loaded = out
+	e.mu.Unlock()
+	return nil
+}
+
+// History returns the most recent runs, newest first.
+func (e *Engine) History() []Run {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]Run, len(e.history))
+	for i, r := range e.history {
+		out[len(out)-1-i] = r
+	}
+	return out
+}
+
+// Run processes device events and the clock until ctx ends, then waits for running rules.
+func (e *Engine) Run(ctx context.Context) {
+	if err := e.Reload(ctx); err != nil {
+		e.log.Error("loading rules failed", "err", err)
+	}
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			e.wg.Wait()
+			return
+		case ev := <-ch:
+			switch ev.Kind {
+			case "state":
+				e.onState(ctx, ev)
+			}
+		case <-tick.C:
+			e.onTick(ctx, e.now())
+		}
+	}
+}
+
+func (e *Engine) snapshot() []compiled {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]compiled(nil), e.loaded...)
+}
+
+func (e *Engine) onState(ctx context.Context, ev devices.Event) {
+	for _, c := range e.snapshot() {
+		for _, n := range c.graph.Nodes {
+			if n.Type == TriggerState && n.Data["device"] == ev.Device && n.Data["io"] == ev.IO && compare(n.Data["op"], ev.Value, n.Data["value"]) {
+				e.start(ctx, c, n, fmt.Sprintf("%s.%s=%s", ev.Device, ev.IO, ev.Value))
+			}
+		}
+	}
+}
+
+func (e *Engine) onTick(ctx context.Context, now time.Time) {
+	minute := now.Format("2006-01-02T15:04")
+	for _, c := range e.snapshot() {
+		for _, n := range c.graph.Nodes {
+			if n.Type != TriggerTime || n.Data["time"] != now.Format("15:04") || !dayMatches(n.Data["days"], now) {
+				continue
+			}
+			key := c.rule.ID + "|" + n.ID
+			e.mu.Lock()
+			already := e.fired[key] == minute
+			e.fired[key] = minute
+			e.mu.Unlock()
+			if !already {
+				e.start(ctx, c, n, "time "+n.Data["time"])
+			}
+		}
+	}
+}
+
+func dayMatches(days string, now time.Time) bool {
+	l := splitList(days)
+	if len(l) == 0 {
+		return true
+	}
+	for _, d := range l {
+		if weekdays[d] == now.Weekday() {
+			return true
+		}
+	}
+	return false
+}
+
+// start launches one execution unless the rule is already running or fired within the cooldown
+// (this is what stops a rule that reacts to its own action from looping).
+func (e *Engine) start(ctx context.Context, c compiled, trig Node, why string) {
+	e.mu.Lock()
+	if e.running[c.rule.ID] || e.now().Sub(e.last[c.rule.ID]) < cooldown {
+		e.mu.Unlock()
+		return
+	}
+	e.running[c.rule.ID] = true
+	e.last[c.rule.ID] = e.now()
+	e.wg.Add(1)
+	e.mu.Unlock()
+	go func() {
+		defer e.wg.Done()
+		steps := e.walk(ctx, c.graph, trig, false)
+		e.mu.Lock()
+		delete(e.running, c.rule.ID)
+		e.history = append(e.history, Run{RuleID: c.rule.ID, Rule: c.rule.Name, At: e.now().Unix(), Trigger: why, Steps: steps})
+		if len(e.history) > historySize {
+			e.history = e.history[len(e.history)-historySize:]
+		}
+		e.mu.Unlock()
+	}()
+}
+
+// DryRun simulates a trigger firing: conditions use real current state, actions are only described.
+func (e *Engine) DryRun(g Graph, trigger string) ([]Step, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+	var out []Step
+	for _, n := range g.Nodes {
+		isTrigger := strings.HasPrefix(n.Type, "trigger.")
+		if trigger != "" && n.ID == trigger && !isTrigger {
+			return nil, fmt.Errorf("%q is not a trigger", trigger)
+		}
+		if (trigger == "" && isTrigger) || (trigger != "" && n.ID == trigger) {
+			out = append(out, e.walk(context.Background(), g, n, true)...)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("trigger %q not found", trigger)
+	}
+	return out, nil
+}
+
+// walk executes (or simulates) everything downstream of the trigger node, depth first.
+func (e *Engine) walk(ctx context.Context, g Graph, trig Node, dry bool) []Step {
+	byID := map[string]Node{}
+	for _, n := range g.Nodes {
+		byID[n.ID] = n
+	}
+	next := map[string][]string{}
+	for _, ed := range g.Edges {
+		next[ed.From] = append(next[ed.From], ed.To)
+	}
+	steps := []Step{{Node: trig.ID, Type: trig.Type, Status: "ok"}}
+	var follow func(id string)
+	follow = func(id string) {
+		for _, to := range next[id] {
+			if ctx.Err() != nil {
+				return
+			}
+			n := byID[to]
+			st := e.exec(ctx, n, dry)
+			steps = append(steps, st)
+			if st.Status != "error" && !(n.Type == CondState && st.Status == "skipped") {
+				follow(to)
+			}
+		}
+	}
+	follow(trig.ID)
+	return steps
+}
+
+func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
+	st := Step{Node: n.ID, Type: n.Type, Status: "ok"}
+	d := n.Data
+	switch n.Type {
+	case CondState:
+		dev, ok := e.hub.Get(d["device"])
+		have, found := "", false
+		if ok {
+			for _, io := range dev.IOs {
+				if io.ID == d["io"] {
+					have, found = io.Value, true
+				}
+			}
+		}
+		switch {
+		case !found:
+			st.Status, st.Detail = "error", "device or io not found"
+		case compare(d["op"], have, d["value"]):
+			st.Detail = "now " + have
+		default:
+			st.Status, st.Detail = "skipped", "condition false (now "+have+")"
+		}
+	case ActCommand:
+		if dry {
+			st.Status, st.Detail = "skipped", fmt.Sprintf("would set %s.%s=%s", d["device"], d["io"], d["value"])
+			break
+		}
+		if _, err := e.hub.Command(ctx, d["device"], d["io"], d["value"], "rule"); err != nil {
+			st.Status, st.Detail = "error", err.Error()
+			e.log.Warn("rule action failed", "device", d["device"], "err", err)
+		}
+	case ActDelay:
+		var secs int
+		fmt.Sscan(d["seconds"], &secs)
+		if dry {
+			st.Status, st.Detail = "skipped", fmt.Sprintf("would wait %ds", secs)
+			break
+		}
+		select {
+		case <-time.After(time.Duration(secs) * time.Second):
+		case <-ctx.Done():
+			st.Status, st.Detail = "error", "cancelled"
+		}
+	}
+	return st
+}
