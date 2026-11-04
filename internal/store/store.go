@@ -108,6 +108,10 @@ var migrations = []string{
 		target TEXT NOT NULL DEFAULT '',
 		detail TEXT NOT NULL DEFAULT ''
 	);`,
+	`CREATE TABLE device_zones (
+		device_key TEXT PRIMARY KEY,
+		zone_id TEXT NOT NULL REFERENCES zones(id) ON DELETE CASCADE
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

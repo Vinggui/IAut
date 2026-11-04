@@ -200,3 +200,27 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestDeviceZones(t *testing.T) {
+	ctx := context.Background()
+	st, _ := OpenMemory()
+	defer st.Close()
+	z, _ := st.CreateZone(ctx, "Kitchen")
+	if err := st.SetDeviceZone(ctx, "dummy/lamp", "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown zone: %v", err)
+	}
+	if err := st.SetDeviceZone(ctx, "dummy/lamp", z.ID); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := st.DeviceZones(ctx)
+	if m["dummy/lamp"] != z.ID {
+		t.Fatalf("%v", m)
+	}
+	if err := st.DeleteZone(ctx, z.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ = st.DeviceZones(ctx); len(m) != 0 {
+		t.Fatalf("assignments must go with the zone: %v", m)
+	}
+	_ = st.SetDeviceZone(ctx, "dummy/lamp", "")
+}

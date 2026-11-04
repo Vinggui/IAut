@@ -18,6 +18,7 @@ import (
 
 	"github.com/Vinggui/iaut/internal/api"
 	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/devices"
 	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
@@ -76,6 +77,8 @@ type Kernel struct {
 	cfg Config
 	log *slog.Logger
 	Sup *supervisor.Supervisor
+	Hub *devices.Hub
+	api *api.Server
 	St  *store.Store
 	Au  *auth.Service
 	srv *http.Server
@@ -97,6 +100,7 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 	}
 	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
 	k.Au = auth.New(st, auth.Config{})
+	k.Hub = devices.New(k.Sup, log)
 	for _, d := range cfg.Drivers {
 		if !d.Enabled {
 			continue
@@ -139,6 +143,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 	if err := k.Sup.Start(ctx); err != nil {
 		return err
 	}
+	go k.Hub.Run(ctx)
 	if k.cfg.Listen != "" {
 		ln, err := net.Listen("tcp", k.cfg.Listen)
 		if err != nil {
@@ -150,7 +155,8 @@ func (k *Kernel) Run(ctx context.Context) error {
 		} else if _, err := os.Stat(filepath.Join(k.cfg.WebDir, "index.html")); err != nil {
 			k.log.Warn("web_dir has no index.html: build the web app first", "web_dir", k.cfg.WebDir)
 		}
-		k.srv = &http.Server{Handler: api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).Handler(), ReadHeaderTimeout: 10 * time.Second}
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub)
+		k.srv = &http.Server{Handler: k.api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				k.log.Error("http", "err", err)
@@ -169,6 +175,9 @@ func (k *Kernel) Shutdown(reason string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	k.log.Info("kernel closing", "reason", reason)
+	if k.api != nil {
+		k.api.Stop()
+	}
 	if k.srv != nil {
 		k.srv.Shutdown(ctx)
 	}

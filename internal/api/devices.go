@@ -1,0 +1,179 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/devices"
+	"github.com/Vinggui/iaut/internal/store"
+)
+
+// DeviceHub is the device catalogue, state cache and command path the API exposes.
+type DeviceHub interface {
+	List() []devices.Device
+	Get(key string) (devices.Device, bool)
+	Command(ctx context.Context, key, ioID, value, user string) (string, error)
+	Subscribe() (<-chan devices.Event, func())
+}
+
+// SetDevices enables the /devices and /events endpoints.
+func (s *Server) SetDevices(h DeviceHub) *Server {
+	s.hub = h
+	m := s.mux
+	m.HandleFunc("GET /api/v1/devices", s.authed(s.listDevices))
+	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
+	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
+	m.HandleFunc("GET /api/v1/events", s.authed(s.events))
+	return s
+}
+
+type deviceView struct {
+	devices.Device
+	ZoneID string `json:"zoneId,omitempty"`
+	// CanControl tells the UI whether to render controls or a read-only card.
+	CanControl bool `json:"canControl"`
+}
+
+func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]deviceView, error) {
+	zones, err := s.st.DeviceZones(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []deviceView{}
+	for _, d := range s.hub.List() {
+		z := zones[d.Key]
+		if !p.Can(d.Key, z, store.LevelRead) {
+			continue
+		}
+		out = append(out, deviceView{Device: d, ZoneID: z, CanControl: p.Can(d.Key, z, store.LevelControl)})
+	}
+	return out, nil
+}
+
+func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	v, err := s.visibleDevices(r.Context(), p)
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
+	write(w, 200, v)
+}
+
+func (s *Server) setDeviceZone(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	key := r.PathValue("driver") + "/" + r.PathValue("device")
+	if _, ok := s.hub.Get(key); !ok {
+		fail(w, 404, "not found")
+		return
+	}
+	var in struct {
+		ZoneID string `json:"zoneId"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := s.st.SetDeviceZone(r.Context(), key, in.ZoneID); err != nil {
+		storeErr(w, err)
+		return
+	}
+	s.st.Audit(r.Context(), p.User.ID, "device.zone", key, in.ZoneID)
+	w.WriteHeader(204)
+}
+
+func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	key := r.PathValue("driver") + "/" + r.PathValue("device")
+	if _, ok := s.hub.Get(key); !ok {
+		fail(w, 404, "not found")
+		return
+	}
+	zones, err := s.st.DeviceZones(r.Context())
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
+	// Devices the user cannot even see look like they do not exist.
+	if !p.Can(key, zones[key], store.LevelRead) {
+		fail(w, 404, "not found")
+		return
+	}
+	if !p.Can(key, zones[key], store.LevelControl) {
+		fail(w, 403, "no control permission for this device")
+		return
+	}
+	var in struct {
+		IO    string `json:"io"`
+		Value string `json:"value"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := s.hub.Command(r.Context(), key, in.IO, in.Value, p.User.Name)
+	switch {
+	case errors.Is(err, devices.ErrNotFound):
+		fail(w, 404, "unknown io")
+	case errors.Is(err, devices.ErrNotWritable):
+		fail(w, 400, err.Error())
+	case errors.Is(err, devices.ErrOffline):
+		fail(w, 503, err.Error())
+	case err != nil:
+		fail(w, 502, err.Error())
+	default:
+		s.st.Audit(r.Context(), p.User.ID, "device.command", key, fmt.Sprintf("%s=%s", in.IO, in.Value))
+		write(w, 200, map[string]string{"status": res})
+	}
+}
+
+// events streams device events as Server-Sent Events. State events are filtered to what the
+// user may read; the stream ends when the token stops being valid.
+func (s *Server) events(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, 500, "streaming unsupported")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(200)
+	fmt.Fprint(w, ": connected\n\n")
+	fl.Flush()
+
+	ch, cancel := s.hub.Subscribe()
+	defer cancel()
+	zones, _ := s.st.DeviceZones(r.Context())
+	tok := bearer(r)
+	keepalive := time.NewTicker(25 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.done:
+			return
+		case <-keepalive.C:
+			np, err := s.au.Authenticate(r.Context(), tok)
+			if err != nil {
+				return
+			}
+			p = np
+			zones, _ = s.st.DeviceZones(r.Context())
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		case e := <-ch:
+			if e.Kind == "state" && !p.Can(e.Device, zones[e.Device], store.LevelRead) {
+				continue
+			}
+			if e.Kind == "catalog" {
+				zones, _ = s.st.DeviceZones(r.Context())
+			}
+			b, _ := json.Marshal(e)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, b)
+			fl.Flush()
+		}
+	}
+}

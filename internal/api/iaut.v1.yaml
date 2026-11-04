@@ -82,6 +82,14 @@ paths:
     post: { summary: "Create zone (admin)", responses: { "201": { description: created } } }
   /zones/{id}:
     delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
+  /devices:
+    get: { summary: "Devices the caller may read, with zoneId and canControl", responses: { "200": { description: ok } } }
+  /devices/{driver}/{device}/zone:
+    put: { summary: "Place a device in a zone, body {zoneId} (admin; empty removes)", responses: { "204": { description: ok } } }
+  /devices/{driver}/{device}/commands:
+    post: { summary: "Send a value to a controllable IO, body {io,value} (needs control permission)", responses: { "200": { description: "{status}" }, "403": { description: no control permission }, "503": { description: driver not ready } } }
+  /events:
+    get: { summary: "Server-Sent Events: 'state' {device,io,value} and 'catalog' (refetch /devices)", responses: { "200": { description: event stream } } }
   /drivers:
     get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
   /audit:

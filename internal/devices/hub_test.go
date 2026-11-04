@@ -1,0 +1,188 @@
+package devices
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
+	"github.com/Vinggui/iaut/internal/supervisor"
+	"google.golang.org/grpc"
+)
+
+type fakeStream struct {
+	grpc.ClientStream
+	ctx context.Context
+	ch  chan *driverv1.Event
+}
+
+func (s *fakeStream) Recv() (*driverv1.Event, error) {
+	select {
+	case e := <-s.ch:
+		return e, nil
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	}
+}
+
+type fakeDriver struct {
+	driverv1.DriverClient
+	events chan *driverv1.Event
+	mu     sync.Mutex
+	cmds   []*driverv1.CommandRequest
+	fail   string
+}
+
+func (f *fakeDriver) Discover(context.Context, *driverv1.DiscoverRequest, ...grpc.CallOption) (*driverv1.DiscoverResponse, error) {
+	return &driverv1.DiscoverResponse{Devices: []*driverv1.Device{{
+		Id: "lamp", Name: "Lamp", Domain: "light",
+		Inputs:  []*driverv1.IO{{Id: "power", Name: "Power", Type: driverv1.IO_TYPE_TOGGLE, Value: "off"}, {Id: "lux", Name: "Lux", Type: driverv1.IO_TYPE_INT, Value: "3"}},
+		Outputs: []*driverv1.IO{{Id: "power", Name: "Power", Type: driverv1.IO_TYPE_TOGGLE, Value: "off"}},
+	}}}, nil
+}
+
+func (f *fakeDriver) Subscribe(ctx context.Context, _ *driverv1.SubscribeRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[driverv1.Event], error) {
+	return &fakeStream{ctx: ctx, ch: f.events}, nil
+}
+
+func (f *fakeDriver) Command(_ context.Context, r *driverv1.CommandRequest, _ ...grpc.CallOption) (*driverv1.CommandResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cmds = append(f.cmds, r)
+	if f.fail != "" {
+		return &driverv1.CommandResponse{Status: driverv1.CommandResponse_STATUS_FAILED, Error: f.fail}, nil
+	}
+	return &driverv1.CommandResponse{Status: driverv1.CommandResponse_STATUS_DONE}, nil
+}
+
+type fakeSource struct {
+	mu     sync.Mutex
+	state  supervisor.State
+	client driverv1.DriverClient
+}
+
+func (s *fakeSource) set(st supervisor.State) {
+	s.mu.Lock()
+	s.state = st
+	s.mu.Unlock()
+}
+
+func (s *fakeSource) Statuses() []supervisor.Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return []supervisor.Status{{ID: "d", State: s.state}}
+}
+
+func (s *fakeSource) Client(id string) (driverv1.DriverClient, bool) { return s.client, id == "d" }
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if f() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func start(t *testing.T) (*Hub, *fakeDriver, *fakeSource) {
+	drv := &fakeDriver{events: make(chan *driverv1.Event, 8)}
+	src := &fakeSource{state: supervisor.StateReady, client: drv}
+	h := New(src, nil)
+	h.interval = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go h.Run(ctx)
+	eventually(t, "device discovery", func() bool { _, ok := h.Get("d/lamp"); return ok })
+	return h, drv, src
+}
+
+func TestDiscoveryMergesInputsAndOutputs(t *testing.T) {
+	h, _, _ := start(t)
+	d, _ := h.Get("d/lamp")
+	if len(d.IOs) != 2 || d.Name != "Lamp" || !d.Online {
+		t.Fatalf("%+v", d)
+	}
+	if !d.IOs[0].Writable || d.IOs[0].Type != "toggle" {
+		t.Fatalf("power should be one writable toggle: %+v", d.IOs[0])
+	}
+	if d.IOs[1].Writable || d.IOs[1].Type != "int" {
+		t.Fatalf("lux should be read-only: %+v", d.IOs[1])
+	}
+}
+
+func TestStateEventsUpdateCacheAndNotifySubscribers(t *testing.T) {
+	h, drv, _ := start(t)
+	ch, cancel := h.Subscribe()
+	defer cancel()
+	drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "lamp", IoId: "power", Value: "on"}
+	select {
+	case e := <-ch:
+		if e.Kind != "state" || e.Device != "d/lamp" || e.IO != "power" || e.Value != "on" {
+			t.Fatalf("%+v", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no event")
+	}
+	if d, _ := h.Get("d/lamp"); d.IOs[0].Value != "on" {
+		t.Fatalf("cache not updated: %+v", d.IOs[0])
+	}
+	drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "ghost", IoId: "x", Value: "1"} // ignored
+}
+
+func TestCommandValidationAndErrors(t *testing.T) {
+	h, drv, _ := start(t)
+	ctx := context.Background()
+	if res, err := h.Command(ctx, "d/lamp", "power", "on", "alice"); err != nil || res != "done" {
+		t.Fatalf("%q %v", res, err)
+	}
+	if len(drv.cmds) != 1 || drv.cmds[0].DeviceId != "lamp" || drv.cmds[0].User != "alice" || drv.cmds[0].Value != "on" {
+		t.Fatalf("%+v", drv.cmds)
+	}
+	if _, err := h.Command(ctx, "d/nope", "power", "on", "u"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := h.Command(ctx, "d/lamp", "nope", "on", "u"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := h.Command(ctx, "d/lamp", "lux", "9", "u"); !errors.Is(err, ErrNotWritable) {
+		t.Fatalf("read-only IO must refuse commands: %v", err)
+	}
+	drv.fail = "bulb broken"
+	if _, err := h.Command(ctx, "d/lamp", "power", "on", "u"); err == nil || err.Error() != "bulb broken" {
+		t.Fatalf("driver failure must surface: %v", err)
+	}
+}
+
+func TestDriverGoingDownMarksDevicesOfflineAndBackOnline(t *testing.T) {
+	h, _, src := start(t)
+	ch, cancel := h.Subscribe()
+	defer cancel()
+	src.set(supervisor.StateFailed)
+	eventually(t, "offline", func() bool { d, _ := h.Get("d/lamp"); return !d.Online })
+	select {
+	case e := <-ch:
+		if e.Kind != "catalog" {
+			t.Fatalf("%+v", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no catalog event")
+	}
+	if _, err := h.Command(context.Background(), "d/lamp", "power", "on", "u"); !errors.Is(err, ErrOffline) {
+		t.Fatalf("%v", err)
+	}
+	src.set(supervisor.StateReady)
+	eventually(t, "online again", func() bool { d, _ := h.Get("d/lamp"); return d.Online })
+}
+
+func TestSlowSubscriberDoesNotBlockHub(t *testing.T) {
+	h, drv, _ := start(t)
+	_, cancel := h.Subscribe() // never read
+	defer cancel()
+	for i := 0; i < 200; i++ {
+		drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "lamp", IoId: "power", Value: "on"}
+	}
+	eventually(t, "drain", func() bool { return len(drv.events) == 0 })
+}

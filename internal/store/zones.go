@@ -157,3 +157,35 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]AuditEntry, error) 
 	}
 	return out, rows.Err()
 }
+
+// SetDeviceZone places a device (key "driver/device") in a zone; zoneID "" removes it from any zone.
+func (s *Store) SetDeviceZone(ctx context.Context, deviceKey, zoneID string) error {
+	if zoneID == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM device_zones WHERE device_key=?`, deviceKey)
+		return err
+	}
+	if _, err := s.GetZone(ctx, zoneID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO device_zones(device_key,zone_id) VALUES (?,?)
+		ON CONFLICT(device_key) DO UPDATE SET zone_id=excluded.zone_id`, deviceKey, zoneID)
+	return err
+}
+
+// DeviceZones maps device keys to zone ids.
+func (s *Store) DeviceZones(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT device_key,zone_id FROM device_zones`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, z string
+		if err := rows.Scan(&k, &z); err != nil {
+			return nil, err
+		}
+		out[k] = z
+	}
+	return out, rows.Err()
+}

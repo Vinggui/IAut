@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Vinggui/iaut/internal/auth"
@@ -35,6 +36,9 @@ type Info struct {
 
 type Server struct {
 	webDir  string
+	hub     DeviceHub
+	done    chan struct{}
+	once    sync.Once
 	info    Info
 	st      *store.Store
 	au      *auth.Service
@@ -43,7 +47,7 @@ type Server struct {
 }
 
 func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
-	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux()}
+	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux(), done: make(chan struct{})}
 	m := s.mux
 	m.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { write(w, 200, s.info) })
@@ -74,6 +78,9 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	return s
 }
+
+// Stop ends long-lived streams so a graceful http shutdown is not held up by them.
+func (s *Server) Stop() { s.once.Do(func() { close(s.done) }) }
 
 // SetInfo sets the identity returned by GET /api/v1/system.
 func (s *Server) SetInfo(i Info) *Server {
@@ -169,6 +176,11 @@ func storeErr(w http.ResponseWriter, err error) {
 }
 
 type principalHandler func(http.ResponseWriter, *http.Request, *auth.Principal)
+
+func bearer(r *http.Request) string {
+	t, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return t
+}
 
 func (s *Server) authed(h principalHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

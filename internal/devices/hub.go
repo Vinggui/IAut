@@ -1,0 +1,367 @@
+// Package devices keeps the live catalogue of devices exposed by the drivers, caches their state,
+// forwards commands and fans state events out to subscribers (the API's event stream).
+package devices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
+	"github.com/Vinggui/iaut/internal/supervisor"
+)
+
+var (
+	ErrNotFound    = errors.New("device not found")
+	ErrNotWritable = errors.New("io is not controllable")
+	ErrOffline     = errors.New("driver is not ready")
+)
+
+// Source is the part of the supervisor the hub needs.
+type Source interface {
+	Statuses() []supervisor.Status
+	Client(id string) (driverv1.DriverClient, bool)
+}
+
+type IO struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"` // text, int, double, button, toggle, slider, color, image, stream
+	Value    string   `json:"value"`
+	Ranges   []string `json:"ranges,omitempty"`
+	Writable bool     `json:"writable"`
+}
+
+type Device struct {
+	Key      string `json:"key"` // "<driver>/<device>", stable and unique across drivers
+	DriverID string `json:"driverId"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Icon     string `json:"icon,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+	IOs      []IO   `json:"ios"`
+	Online   bool   `json:"online"`
+}
+
+// Event is pushed to subscribers. Kind is "state" (Device/IO/Value set) or "catalog"
+// (the device list or a driver's availability changed).
+type Event struct {
+	Kind   string `json:"kind"`
+	Device string `json:"device,omitempty"`
+	IO     string `json:"io,omitempty"`
+	Value  string `json:"value,omitempty"`
+	At     int64  `json:"at"`
+}
+
+type Hub struct {
+	src      Source
+	log      *slog.Logger
+	interval time.Duration
+
+	mu      sync.RWMutex
+	devices map[string]*Device
+	conns   map[string]*conn // by driver id
+
+	subMu sync.Mutex
+	subs  map[chan Event]struct{}
+}
+
+type conn struct {
+	client driverv1.DriverClient
+	cancel context.CancelFunc
+}
+
+func New(src Source, log *slog.Logger) *Hub {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Hub{src: src, log: log, interval: time.Second, devices: map[string]*Device{}, conns: map[string]*conn{}, subs: map[chan Event]struct{}{}}
+}
+
+// Run keeps the catalogue in sync with driver availability until ctx ends.
+func (h *Hub) Run(ctx context.Context) {
+	t := time.NewTicker(h.interval)
+	defer t.Stop()
+	h.sync(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			h.mu.Lock()
+			for _, c := range h.conns {
+				c.cancel()
+			}
+			h.conns = map[string]*conn{}
+			h.mu.Unlock()
+			return
+		case <-t.C:
+			h.sync(ctx)
+		}
+	}
+}
+
+func (h *Hub) sync(ctx context.Context) {
+	ready := map[string]driverv1.DriverClient{}
+	for _, st := range h.src.Statuses() {
+		if st.State != supervisor.StateReady {
+			continue
+		}
+		if c, ok := h.src.Client(st.ID); ok {
+			ready[st.ID] = c
+		}
+	}
+	h.mu.Lock()
+	var drop, add []string
+	for id, c := range h.conns {
+		if cur, ok := ready[id]; !ok || cur != c.client {
+			drop = append(drop, id)
+		}
+	}
+	for _, id := range drop {
+		h.conns[id].cancel()
+		delete(h.conns, id)
+		if _, back := ready[id]; !back {
+			h.setOnlineLocked(id, false)
+		}
+	}
+	for id := range ready {
+		if _, ok := h.conns[id]; !ok {
+			add = append(add, id)
+		}
+	}
+	h.mu.Unlock()
+	if len(drop) > 0 {
+		h.publish(Event{Kind: "catalog"})
+	}
+	for _, id := range add {
+		h.attach(ctx, id, ready[id])
+	}
+}
+
+func (h *Hub) setOnlineLocked(driverID string, online bool) {
+	for _, d := range h.devices {
+		if d.DriverID == driverID {
+			d.Online = online
+		}
+	}
+}
+
+func (h *Hub) attach(ctx context.Context, id string, c driverv1.DriverClient) {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	resp, err := c.Discover(cctx, &driverv1.DiscoverRequest{})
+	cancel()
+	if err != nil {
+		h.log.Warn("discover failed", "driver", id, "err", err)
+		return
+	}
+	sctx, scancel := context.WithCancel(ctx)
+	h.mu.Lock()
+	h.conns[id] = &conn{client: c, cancel: scancel}
+	seen := map[string]bool{}
+	for _, d := range resp.GetDevices() {
+		dev := convert(id, d)
+		seen[dev.Key] = true
+		h.devices[dev.Key] = dev
+	}
+	for k, d := range h.devices {
+		if d.DriverID == id && !seen[k] {
+			delete(h.devices, k)
+		}
+	}
+	h.mu.Unlock()
+	h.publish(Event{Kind: "catalog"})
+	go h.listen(sctx, id, c)
+}
+
+func (h *Hub) listen(ctx context.Context, driverID string, c driverv1.DriverClient) {
+	stream, err := c.Subscribe(ctx, &driverv1.SubscribeRequest{})
+	if err != nil {
+		h.log.Warn("subscribe failed", "driver", driverID, "err", err)
+		return
+	}
+	for {
+		ev, err := stream.Recv()
+		if err != nil {
+			return // sync() notices a dead driver and re-attaches
+		}
+		switch ev.GetKind() {
+		case driverv1.Event_KIND_STATE:
+			key := driverID + "/" + ev.GetDeviceId()
+			if h.setValue(key, ev.GetIoId(), ev.GetValue()) {
+				h.publish(Event{Kind: "state", Device: key, IO: ev.GetIoId(), Value: ev.GetValue()})
+			}
+		case driverv1.Event_KIND_DEVICE_ADDED, driverv1.Event_KIND_DEVICE_REMOVED:
+			h.mu.Lock()
+			if d := ev.GetDevice(); d != nil && ev.GetKind() == driverv1.Event_KIND_DEVICE_ADDED {
+				dev := convert(driverID, d)
+				h.devices[dev.Key] = dev
+			} else if ev.GetKind() == driverv1.Event_KIND_DEVICE_REMOVED {
+				delete(h.devices, driverID+"/"+ev.GetDeviceId())
+			}
+			h.mu.Unlock()
+			h.publish(Event{Kind: "catalog"})
+		}
+	}
+}
+
+func (h *Hub) setValue(key, io, value string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.devices[key]
+	if d == nil {
+		return false
+	}
+	for i := range d.IOs {
+		if d.IOs[i].ID == io {
+			d.IOs[i].Value = value
+			return true
+		}
+	}
+	return false
+}
+
+func clone(d *Device) Device {
+	cp := *d
+	cp.IOs = append([]IO(nil), d.IOs...)
+	return cp
+}
+
+// List returns a snapshot of all devices, sorted by name.
+func (h *Hub) List() []Device {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make([]Device, 0, len(h.devices))
+	for _, d := range h.devices {
+		out = append(out, clone(d))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+func (h *Hub) Get(key string) (Device, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	d, ok := h.devices[key]
+	if !ok {
+		return Device{}, false
+	}
+	return clone(d), true
+}
+
+// Command sends a value to a writable IO and waits for the driver's answer ("done" or "accepted").
+func (h *Hub) Command(ctx context.Context, key, ioID, value, user string) (string, error) {
+	d, ok := h.Get(key)
+	if !ok {
+		return "", ErrNotFound
+	}
+	var io *IO
+	for i := range d.IOs {
+		if d.IOs[i].ID == ioID {
+			io = &d.IOs[i]
+		}
+	}
+	if io == nil {
+		return "", ErrNotFound
+	}
+	if !io.Writable {
+		return "", ErrNotWritable
+	}
+	h.mu.RLock()
+	c := h.conns[d.DriverID]
+	h.mu.RUnlock()
+	if c == nil {
+		return "", ErrOffline
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, err := c.client.Command(ctx, &driverv1.CommandRequest{
+		CommandId: fmt.Sprintf("%d", time.Now().UnixNano()), DeviceId: d.ID, IoId: ioID, Value: value, User: user,
+	})
+	if err != nil {
+		return "", err
+	}
+	switch resp.GetStatus() {
+	case driverv1.CommandResponse_STATUS_FAILED:
+		msg := resp.GetError()
+		if msg == "" {
+			msg = "command failed"
+		}
+		return "", errors.New(msg)
+	case driverv1.CommandResponse_STATUS_ACCEPTED:
+		return "accepted", nil
+	default:
+		return "done", nil
+	}
+}
+
+// Subscribe returns a channel of events and a cancel func. Slow consumers drop events rather than block the hub.
+func (h *Hub) Subscribe() (<-chan Event, func()) {
+	ch := make(chan Event, 64)
+	h.subMu.Lock()
+	h.subs[ch] = struct{}{}
+	h.subMu.Unlock()
+	return ch, func() {
+		h.subMu.Lock()
+		delete(h.subs, ch)
+		h.subMu.Unlock()
+	}
+}
+
+func (h *Hub) publish(e Event) {
+	e.At = time.Now().UnixMilli()
+	h.subMu.Lock()
+	defer h.subMu.Unlock()
+	for ch := range h.subs {
+		select {
+		case ch <- e:
+		default:
+		}
+	}
+}
+
+func convert(driverID string, d *driverv1.Device) *Device {
+	dev := &Device{Key: driverID + "/" + d.GetId(), DriverID: driverID, ID: d.GetId(), Name: d.GetName(), Icon: d.GetIcon(), Domain: d.GetDomain(), Online: true}
+	if dev.Name == "" {
+		dev.Name = d.GetId()
+	}
+	idx := map[string]int{}
+	add := func(io *driverv1.IO, writable bool) {
+		if i, ok := idx[io.GetId()]; ok {
+			dev.IOs[i].Writable = dev.IOs[i].Writable || writable
+			if writable {
+				dev.IOs[i].Value = io.GetValue()
+			}
+			return
+		}
+		idx[io.GetId()] = len(dev.IOs)
+		dev.IOs = append(dev.IOs, IO{
+			ID: io.GetId(), Name: io.GetName(), Type: ioType(io.GetType()), Value: io.GetValue(),
+			Ranges: io.GetRanges(), Writable: writable,
+		})
+	}
+	// Outputs are what the system can set; inputs are readings. An id present in both is one IO.
+	for _, io := range d.GetInputs() {
+		add(io, false)
+	}
+	for _, io := range d.GetOutputs() {
+		add(io, true)
+	}
+	return dev
+}
+
+func ioType(t driverv1.IO_Type) string {
+	s := strings.ToLower(strings.TrimPrefix(t.String(), "TYPE_"))
+	if s == "unspecified" {
+		return "text"
+	}
+	return s
+}
