@@ -579,12 +579,35 @@ test('rule editor: wait block accepts seconds, minutes, hours and days', async (
   expect(state.saved[0].graph.nodes[1].data).toMatchObject({ seconds: '7200', amount: '2', unit: 'hours' });
 });
 
+test('rule editor: ports are vertical and phones get a bottom Save/Test bar', async ({ page }, info) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('add-action.delay').click();
+  const node = await page.getByTestId('node-n2').boundingBox();
+  const inn = await page.getByTestId('in-n2').boundingBox();
+  const out = await page.getByTestId('out-n1').boundingBox();
+  expect(inn.y + inn.height / 2).toBeLessThanOrEqual(node.y + 2);
+  const n1 = await page.getByTestId('node-n1').boundingBox();
+  expect(out.y + out.height / 2).toBeGreaterThanOrEqual(n1.y + n1.height - 2);
+  const save = await page.getByTestId('rule-save').boundingBox();
+  const vh = page.viewportSize().height;
+  if (info.project.name === 'phone') {
+    expect(save.y + save.height).toBeGreaterThan(vh - 20);
+  } else {
+    expect(save.y).toBeLessThan(vh / 2);
+  }
+});
+
 test('rule editor: dragging from an output dot to an input dot creates a link', async ({ page }) => {
   const state = await mockKernel(page);
   state.rules = [structuredClone({ ...demoRule, graph: { ...demoRule.graph, edges: [] } })];
   await seedSession(page);
   await page.goto('/rules/r1');
   await expect(page.getByTestId('edge')).toHaveCount(0);
+  await page.getByTestId('canvas').scrollIntoViewIfNeeded();
+  await page.locator('.canvas-scroll').evaluate((el) => (el.scrollLeft = 100));
   const out = await page.getByTestId('out-n1').boundingBox();
   const inn = await page.getByTestId('in-n2').boundingBox();
   await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);

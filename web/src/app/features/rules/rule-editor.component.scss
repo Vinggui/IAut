@@ -7,6 +7,25 @@
 }
 
 .spacer { flex: 1; }
+.actions { display: flex; gap: var(--iaut-space-2); }
+
+// On phones Test and Save live in a bar at the bottom, apart from the block buttons.
+@media (max-width: 599px) {
+  .editor { padding-bottom: 4.5rem; }
+  .spacer { display: none; }
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 0.625rem 1rem calc(0.625rem + env(safe-area-inset-bottom));
+    background: var(--mat-sys-surface-container-high);
+    border-top: 1px solid var(--mat-sys-outline-variant);
+    box-shadow: 0 -2px 8px rgb(0 0 0 / 15%);
+    button { flex: 1; }
+  }
+}
 .skeletons { display: grid; gap: var(--iaut-space-2); }
 .unsaved { color: var(--mat-sys-tertiary); font: var(--mat-sys-label-large); }
 .hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); margin: 0.25rem 0; }
@@ -106,20 +125,17 @@ input, select {
 
 .port {
   position: absolute;
-  top: 50%;
   width: 22px;
   height: 22px;
-  margin-top: -11px;
   border-radius: 50%;
   border: 2px solid var(--mat-sys-primary);
   background: var(--mat-sys-surface);
   padding: 0;
   cursor: crosshair;
   touch-action: none;
-  &.in { left: -12px; }
-  &.out { right: -12px; }
+  &.in { top: -12px; left: calc(50% - 11px); }
+  &.out { bottom: -12px; left: calc(50% - 11px); }
   &.on { background: var(--mat-sys-primary); }
-  &.branch { margin-top: -11px; }
   &.t { border-color: #2e7d32; &.on { background: #2e7d32; } }
   &.f { border-color: var(--mat-sys-error); &.on { background: var(--mat-sys-error); } }
   &.in.armed { box-shadow: 0 0 0 4px color-mix(in srgb, var(--mat-sys-primary) 35%, transparent); }
@@ -163,7 +179,8 @@ input, select {
 
 .branch-label {
   position: absolute;
-  right: 14px;
+  bottom: 2px;
+  transform: translateX(-50%);
   font: var(--mat-sys-label-small);
   color: var(--mat-sys-on-surface-variant);
   pointer-events: none;

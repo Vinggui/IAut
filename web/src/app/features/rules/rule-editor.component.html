@@ -23,12 +23,14 @@
       <input class="name" [value]="name()" (input)="rename($any($event.target).value)" [placeholder]="'rules.name' | translate" [attr.aria-label]="'rules.name' | translate" data-testid="rule-name" maxlength="80" />
       <mat-slide-toggle [checked]="enabled()" (change)="setEnabled($event.checked)">{{ 'rules.enabled' | translate }}</mat-slide-toggle>
       <span class="spacer"></span>
+      <div class="actions">
       <button mat-stroked-button type="button" [disabled]="testing() || nodes().length === 0" (click)="test()" data-testid="rule-test">
         <mat-icon>science</mat-icon>{{ 'rules.test' | translate }}
       </button>
       <button mat-flat-button type="button" [disabled]="saving()" (click)="save()" data-testid="rule-save">
         <mat-icon>save</mat-icon>{{ 'common.save' | translate }}
       </button>
+      </div>
     </div>
 
     <div class="palette" role="toolbar" [attr.aria-label]="'rules.palette' | translate">
@@ -85,10 +87,10 @@
               }
               @if (n.type === 'condition.ifelse') {
                 @for (b of branches; track b) {
-                  <button type="button" class="port out branch" [class.t]="b === 'true'" [class.f]="b === 'false'" [class.on]="isArmed(n, b)" [style.top.px]="outY(b)"
+                  <button type="button" class="port out branch" [class.t]="b === 'true'" [class.f]="b === 'false'" [class.on]="isArmed(n, b)" [style.left.px]="outX(b) - 11"
                     (pointerdown)="linkStart($event, n, b); $event.stopPropagation()" (pointermove)="linkMove($event)" (pointerup)="linkEnd($event)" (pointercancel)="linkDrag.set(null)" (click)="outClick(n, b); $event.stopPropagation()"
                     [attr.aria-label]="('rules.branch_' + b) | translate" [attr.data-testid]="'out-' + n.id + '-' + b"></button>
-                  <span class="branch-label" [style.top.px]="outY(b) - 8">{{ 'rules.branch_' + b | translate }}</span>
+                  <span class="branch-label" [style.left.px]="outX(b)">{{ 'rules.branch_' + b | translate }}</span>
                 }
               } @else {
                 <button type="button" class="port out" [class.on]="isArmed(n)" (pointerdown)="linkStart($event, n); $event.stopPropagation()" (pointermove)="linkMove($event)" (pointerup)="linkEnd($event)" (pointercancel)="linkDrag.set(null)" (click)="outClick(n); $event.stopPropagation()" [attr.aria-label]="'rules.outPort' | translate" [attr.data-testid]="'out-' + n.id"></button>

@@ -331,9 +331,9 @@ export class RuleEditorComponent implements OnInit {
     if (!d || !a || !box || !d.moved) {
       return '';
     }
-    const ax = a.x + NODE_W, ay = a.y + this.outY(d.branch), bx = d.x - box.left, by = d.y - box.top;
-    const k = Math.max(50, Math.abs(bx - ax) / 2);
-    return `M ${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`;
+    const ax = a.x + this.outX(d.branch), ay = a.y + NODE_H, bx = d.x - box.left, by = d.y - box.top;
+    const k = Math.max(50, Math.abs(by - ay) / 2);
+    return `M ${ax} ${ay} C ${ax} ${ay + k}, ${bx} ${by - k}, ${bx} ${by}`;
   });
 
   protected outClick(n: RuleNode, branch?: 'true' | 'false'): void {
@@ -342,9 +342,9 @@ export class RuleEditorComponent implements OnInit {
     }
   }
 
-  /** Vertical position of an output dot inside its block. */
-  protected outY(branch?: 'true' | 'false'): number {
-    return branch === 'true' ? NODE_H * 0.3 : branch === 'false' ? NODE_H * 0.72 : NODE_H / 2;
+  /** Horizontal position of an output dot along the bottom edge of its block. */
+  protected outX(branch?: 'true' | 'false'): number {
+    return branch === 'true' ? NODE_W * 0.28 : branch === 'false' ? NODE_W * 0.72 : NODE_W / 2;
   }
 
   private connect(src: { id: string; branch?: 'true' | 'false' } | null, n: RuleNode): void {
@@ -384,9 +384,9 @@ export class RuleEditorComponent implements OnInit {
     if (!a || !b) {
       return '';
     }
-    const ax = a.x + NODE_W, ay = a.y + this.outY(e.branch), bx = b.x, by = b.y + NODE_H / 2;
-    const k = Math.max(50, Math.abs(bx - ax) / 2);
-    return `M ${ax} ${ay} C ${ax + k} ${ay}, ${bx - k} ${by}, ${bx} ${by}`;
+    const ax = a.x + this.outX(e.branch), ay = a.y + NODE_H, bx = b.x + NODE_W / 2, by = b.y;
+    const k = Math.max(50, Math.abs(by - ay) / 2);
+    return `M ${ax} ${ay} C ${ax} ${ay + k}, ${bx} ${by - k}, ${bx} ${by}`;
   }
 
   protected removeEdge(): void {
