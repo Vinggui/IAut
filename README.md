@@ -98,7 +98,7 @@ kernel a name with `"name"` in `iaut.json` (defaults to the hostname). **Switch 
 the sidebar) opens the picker, where you add a system by pasting its address or an
 `iaut://pair?url=https://host` link, or by scanning a QR code (browsers with `BarcodeDetector`). Each
 system keeps its own session; with a single paired system the app opens it directly. Kernels expose
-`GET /api/v1/system` (`{id, name}`) and answer CORS for this. The app detects "served by a kernel"
+`GET /api/v1/system` (`{id, name, publicUrl}`) and answer CORS for this. The app detects "served by a kernel"
 by probing that endpoint on its own origin.
 
 On first open you are asked to create the admin account; afterwards you sign in, and admins can
@@ -114,19 +114,44 @@ Cloudflare's edge.
 1. Install `cloudflared` on the machine running the kernel (Raspberry Pi, Ubuntu and WSL all
    work): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/.
    If it is not in `PATH`, set `"cloudflared": "/path/to/cloudflared"` in `iaut.json`.
-2. **Named tunnel** (permanent, your own domain). In the Cloudflare dashboard (*Zero Trust →
-   Networks → Tunnels*), create a tunnel, add a public hostname such as `home.example.com` with service
+2. **Named tunnel** (permanent, your own domain). In the Cloudflare dashboard (*Networking →
+   Tunnels*), create a tunnel, add a public hostname such as `home.example.com` with service
    `http://localhost:8080` (your kernel's port), and copy the tunnel token. Paste the hostname and
    token in IAUT and save.
 3. **Quick tunnel** (testing only). No account needed. You get a random `*.trycloudflare.com`
    address that changes on every restart.
 
 The page shows the live status (*Connecting…*, *Online*, *Problem* with cloudflared's last error;
-the kernel restarts cloudflared with back-off). Once online it shows a pairing QR code
-(`iaut://pair?url=...`) to add the system in the app, plus a QR for the local address. The tunnel
-token is write-only. It is kept in the kernel's database (encryption of stored secrets comes with
-the backup phase). For safety, the first-admin setup is refused through the tunnel: create the admin
-at home. Normal sign-in, lockout and permissions apply to remote users exactly as on the LAN.
+the kernel restarts cloudflared with back-off). Once online it shows QR codes with the system's
+addresses (`iaut://pair?url=...&public=...&sys=...`); these only tell the app where the system is,
+they grant no access. The tunnel token is write-only. It is kept in the kernel's database
+(encryption of stored secrets comes with the backup phase).
+
+#### Paired phones: the public address is closed to strangers
+
+Through the tunnel the kernel answers `/api` calls only from **paired devices**; anyone else gets
+`401 {"code": "device_required"}` before reaching the sign-in, so the public domain cannot be used
+to guess passwords. Pairing always starts at home:
+
+1. On the home network, open **My account → Pair a phone**. The kernel creates a one-time code
+   (valid 10 minutes) shown as a QR (`iaut://pair?url=<home>&public=<tunnel>&sys=<id>&code=iautp_…`).
+2. In the IAUT app, **Add system** and scan it. The app redeems the code at the home address
+   (`POST /api/v1/pair`, refused through the tunnel) and stores the returned device key.
+3. Sign in once. From then on the app sends the key (`X-Iaut-Device`) with every call, tries the
+   home address first and falls back to the public one.
+
+A key belongs to one account (the phone can hold keys for several accounts and systems), lasts
+**6 months and is renewed on every use**, and can be removed by its owner (*My account*) or by an
+admin (*Remote access → Paired devices*), which blocks it immediately. The first-admin setup is
+also refused through the tunnel. Normal sign-in, lockout and permissions still apply on top.
+
+Why not the phone's MAC address: it never crosses the internet (the kernel only sees Cloudflare),
+and phones use a random MAC per Wi-Fi network, so it cannot identify a phone outside the house.
+
+**If the public domain changes**, nothing needs re-pairing: keys are tied to the system, not to the
+domain. The app updates the stored public address whenever it reaches the kernel (`/api/v1/system`
+returns `publicUrl`), e.g. the next time the phone is at home; scanning the addresses QR on the
+Remote access page also updates it. Named tunnels keep their hostname; only quick tunnels change.
 
 ## Production build
 

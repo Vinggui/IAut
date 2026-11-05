@@ -53,6 +53,11 @@
     <video #video class="scanner" playsinline muted></video>
   }
   @if (error(); as e) {
-    <p class="error" role="alert" data-testid="pair-error">{{ e | translate }}</p>
+    <p class="error" role="alert" data-testid="pair-error">
+      {{ e | translate }}
+      @if (errorDetail(); as d) {
+        <br /><small>{{ d }}</small>
+      }
+    </p>
   }
 </div>

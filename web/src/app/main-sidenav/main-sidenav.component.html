@@ -27,7 +27,7 @@
       @if (!(auth.user$ | async)) {
         <div>
           @for (option of sideNavOptions.notLogged; track option) {
-            <a mat-list-item
+            <a mat-list-item (click)="navigated()"
               routerLink="{{option.link}}"
               routerLinkActive="{{option.activeLink}}"
               [matTooltipPosition]="'right'"
@@ -46,7 +46,7 @@
         <div class="">
           @for (option of sideNavOptions.loggedIn; track option.link) {
             @if (!option.adminOnly || user.role === 'admin') {
-            <a mat-list-item
+            <a mat-list-item (click)="navigated()"
               routerLink="{{option.link}}"
               routerLinkActive="{{option.activeLink}}"
               [matTooltipPosition]="'right'"

@@ -95,7 +95,8 @@
 		"zones": "Zonas",
 		"users": "Usuários",
 		"switch": "Trocar de ambiente",
-		"remote": "Acesso remoto"
+		"remote": "Acesso remoto",
+		"account": "Minha conta"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
@@ -171,7 +172,8 @@
 		"connect": "Conectar",
 		"scan": "Ler QR",
 		"pairFailed": "Não foi possível encontrar um sistema IAUT nesse endereço.",
-		"cameraDenied": "Acesso à câmera negado."
+		"cameraDenied": "Acesso à câmera negado.",
+		"codeFailed": "O sistema foi adicionado, mas este celular não pôde ser pareado. Códigos de pareamento só funcionam na rede de casa."
 	},
 	"devices": {
 		"title": "Dispositivos",
@@ -271,7 +273,7 @@
 		"tokenStored": "Token salvo, deixe em branco para mantê-lo",
 		"removeToken": "Remover o token salvo",
 		"step1": "Crie uma conta gratuita na Cloudflare e adicione seu domínio.",
-		"step2": "Em Zero Trust → Networks → Tunnels, crie um túnel e copie o token.",
+		"step2": "No painel da Cloudflare, vá em Networking → Tunnels, crie um túnel e copie o token.",
 		"step3": "Adicione um endereço público (ex.: casa.exemplo.com) com o serviço http://localhost:8080.",
 		"step4": "Instale o cloudflared nesta máquina e cole aqui o endereço e o token.",
 		"quickWarning": "Um túnel rápido recebe um endereço aleatório trycloudflare.com que muda a cada reinício e não tem garantia de disponibilidade. Use apenas para testes.",
@@ -282,13 +284,50 @@
 		"state_online": "Online",
 		"state_error": "Problema",
 		"saved": "Acesso remoto salvo",
-		"pairing": "Parear um celular ou tablet",
-		"pairingHint": "Leia um código no app IAUT (Adicionar sistema) ou copie o link.",
+		"pairing": "Compartilhar os endereços",
+		"pairingHint": "Permite que o app IAUT encontre este sistema em casa e fora dela. Sozinho, não dá acesso.",
 		"publicAddress": "De qualquer lugar",
 		"localAddress": "Em casa",
 		"copyLink": "Copiar link",
-		"copied": "Link de pareamento copiado",
-		"qrAlt": "QR code de pareamento para {{url}}",
-		"noPublic": "O endereço público aparece aqui quando o túnel estiver online."
+		"copied": "Link copiado",
+		"qrAlt": "QR code com os endereços deste sistema ({{url}})",
+		"noPublic": "O endereço público aparece aqui quando o túnel estiver online.",
+		"pairFromAccount": "Fora da rede de casa só celulares pareados conseguem conectar. Cada pessoa pareia o seu celular em casa, em Minha conta → Parear um celular."
+	},
+	"account": {
+		"title": "Minha conta",
+		"viaPublic": "conectado pelo endereço público"
+	},
+	"pairing": {
+		"title": "Parear um celular",
+		"intro": "Permite que o seu celular acesse o sistema de fora de casa.",
+		"how": "Na rede de casa, crie um código de uso único e escaneie no app IAUT (Adicionar sistema). O celular fica pareado por 6 meses, renovados a cada uso.",
+		"generate": "Criar código de pareamento",
+		"step1": "Confirme que o celular está no Wi‑Fi de casa.",
+		"step2": "No app IAUT, abra Adicionar sistema e escaneie este código.",
+		"step3": "Entre com a sua conta; o celular passa a funcionar também fora de casa.",
+		"expiresIn": "Código válido por {{time}}",
+		"expired": "Este código expirou.",
+		"newCode": "Novo código",
+		"copy": "Copiar link",
+		"copied": "Link de pareamento copiado. Mantenha-o privado: funciona uma vez.",
+		"done": "Concluído",
+		"qrAlt": "QR code de pareamento de uso único",
+		"myDevices": "Meus celulares pareados",
+		"myDevicesHint": "Celulares que acessam este sistema de fora com a sua conta.",
+		"allDevices": "Dispositivos pareados",
+		"allDevicesHint": "Todos os celulares permitidos pelo endereço público. Remover um bloqueia na hora.",
+		"none": "Nenhum celular pareado ainda.",
+		"thisDevice": "Este dispositivo",
+		"lastUsed": "último uso {{when}}",
+		"expires": "expira {{when}}",
+		"remove": "Desparear",
+		"removeTitle": "Desparear este celular?",
+		"removeMessage": "\"{{name}}\" ({{user}}) não acessará mais o sistema de fora. Pode ser pareado de novo em casa.",
+		"removeSelf": "Este é o celular que você está usando. Ele será desconectado do endereço público imediatamente.",
+		"removed": "Celular despareado",
+		"loadFailed": "Não foi possível carregar os celulares pareados.",
+		"requiredTitle": "Este celular não está pareado",
+		"requiredBody": "Fora de casa só celulares pareados podem entrar. Em casa, abra Minha conta → Parear um celular e escaneie o código com este app."
 	}
 }

@@ -7,7 +7,7 @@ const kid = { id: 'u2', name: 'kid', displayName: 'Kid', role: 'user', disabled:
 
 const APP_ORIGIN = 'http://127.0.0.1:4300';
 const HOME = 'http://home.test:8080';
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-iaut-device', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
 
 /**
  * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
@@ -26,6 +26,13 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     aiSaved: [], chats: [],
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
+    pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [],
+    myDevices: [
+      { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z', lastUsedAt: '2026-01-02T00:00:00Z', current: true },
+      { id: 'pd2', userId: 'u1', userName: 'root', name: 'Android · Chrome', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
+    pairedDevices: [
+      { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
+      { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], saved: [], dry: null, commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -41,8 +48,30 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     const m = req.method();
     const authed = (req.headers()['authorization'] || '') === 'Bearer iaut_token';
     const body = req.postDataJSON?.() ?? null;
+    const deviceKey = req.headers()['x-iaut-device'];
+    if (deviceKey) state.deviceHeaders.push({ path, key: deviceKey });
 
     if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House' });
+    if (path === '/pair' && m === 'POST') {
+      state.pairRequests.push(body);
+      if (body.code !== state.pairCode) return send(route, 400, { error: 'invalid or expired pairing code' });
+      state.pairCode = null;
+      return send(route, 201, { key: 'iautd_new', device: { id: 'pd9', userId: 'u1', userName: 'root', name: body.name, createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
+        system: { id: 'sys-home', name: 'Beach House' }, publicUrl: 'https://home.example.com' });
+    }
+    if (path === '/me/pairing' && m === 'POST') {
+      return send(route, 201, { code: 'iautp_fresh', expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House' }, publicUrl: 'https://home.example.com' });
+    }
+    if (path === '/me/devices' && m === 'GET') return send(route, 200, state.myDevices);
+    if (path.startsWith('/me/devices/') && m === 'DELETE') {
+      state.myDevices = state.myDevices.filter((d) => d.id !== path.split('/')[3]);
+      return send(route, 204, null);
+    }
+    if (path === '/paired-devices' && m === 'GET') return send(route, 200, state.pairedDevices);
+    if (path.startsWith('/paired-devices/') && m === 'DELETE') {
+      state.pairedDevices = state.pairedDevices.filter((d) => d.id !== path.split('/')[2]);
+      return send(route, 204, null);
+    }
     if (path === '/setup' && m === 'GET') return send(route, 200, { needsSetup: state.setup });
     if (path === '/setup' && m === 'POST') {
       state.setup = false;
@@ -162,6 +191,42 @@ async function mockRemoteKernel(page, origin, info) {
   });
 }
 
+/**
+ * The home kernel seen through its Cloudflare tunnel: every /api call needs a paired device key.
+ * reportedPublicUrl is what /system answers, to simulate the tunnel's domain having changed.
+ */
+async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedPublicUrl = origin } = {}) {
+  const seen = [];
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(req.url()).pathname.replace('/api/v1', '');
+    const key = req.headers()['x-iaut-device'];
+    seen.push({ path, key });
+    if (!keys[key]) return route.fulfill({ status: 401, headers: cors, json: { error: 'this device is not paired for remote access', code: 'device_required' } });
+    if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House', publicUrl: reportedPublicUrl } });
+    if (path === '/setup') return route.fulfill({ status: 200, headers: cors, json: { needsSetup: false } });
+    if (!(req.headers()['authorization'] || '').includes('tun_token')) return route.fulfill({ status: 401, headers: cors, json: { error: 'authentication required' } });
+    if (path === '/me') return route.fulfill({ status: 200, headers: cors, json: { user: admin, grants: [] } });
+    if (path === '/drivers') return route.fulfill({ status: 200, headers: cors, json: [{ id: 'gate', state: 'ready', restarts: 0, name: 'Gate', version: '1.0.0' }] });
+    if (path === '/events') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' });
+    if (path === '/devices') return route.fulfill({ status: 200, headers: cors, json: [] });
+    if (path === '/zones') return route.fulfill({ status: 200, headers: cors, json: [] });
+    return route.fulfill({ status: 404, headers: cors, json: { error: 'not found' } });
+  });
+  return seen;
+}
+
+/** A standalone app that knows the home system with a home address (unreachable here) and a public one. */
+async function seedRemotePhone(page, publicUrl, { deviceKeys } = {}) {
+  await page.addInitScript(({ url, publicUrl, deviceKeys }) => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url, publicUrl, token: 'tun_token', deviceKeys, userName: 'root' }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  }, { url: HOME, publicUrl, deviceKeys });
+}
+
 /** On phones the sidebar is a drawer behind the menu button. */
 async function openSidebar(page) {
   const menu = page.locator('button.show-xs-only');
@@ -171,6 +236,8 @@ async function openSidebar(page) {
 async function toDrivers(page) {
   await openSidebar(page);
   await page.locator('a[href="/drivers"]').first().click();
+  // On phones the drawer closes itself after a pick; let it finish before anything reopens it.
+  if (await page.locator('button.show-xs-only').isVisible()) await expect(page.locator('mat-sidenav')).toBeHidden();
 }
 
 async function login(page, name = 'root', password = 'password1') {
@@ -392,6 +459,93 @@ test('pairing an unreachable address shows an error', async ({ page }) => {
   await page.getByTestId('pair-code').fill('nowhere.test:1');
   await page.getByTestId('pair-submit').click();
   await expect(page.getByTestId('pair-error')).toBeVisible();
+});
+
+test('pairing a phone with a one-time code stores its device key and sends it on every call', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  await page.goto('/systems');
+  const link = 'iaut://pair?url=' + encodeURIComponent(HOME) + '&public=' + encodeURIComponent('https://home.example.com') + '&sys=sys-home&code=iautp_good';
+  await page.getByTestId('pair-code').fill(link);
+  await page.getByTestId('pair-submit').click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(state.pairRequests).toHaveLength(1);
+  expect(state.pairRequests[0].name).toMatch(/·/);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0]);
+  expect(stored).toMatchObject({ id: 'sys-home', url: HOME, publicUrl: 'https://home.example.com', deviceKeys: { root: 'iautd_new' }, userName: 'root' });
+
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  expect(state.deviceHeaders.some((h) => h.path === '/auth/login' && h.key === 'iautd_new')).toBe(true);
+  expect(state.deviceHeaders.some((h) => h.path === '/devices' && h.key === 'iautd_new')).toBe(true);
+});
+
+test('a used or expired pairing code adds the system but explains the phone is not paired', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  state.pairCode = 'iautp_other';
+  await page.goto('/systems');
+  await page.getByTestId('pair-code').fill('iaut://pair?url=' + encodeURIComponent(HOME) + '&sys=sys-home&code=iautp_used');
+  await page.getByTestId('pair-submit').click();
+  await expect(page.getByTestId('pair-error')).toContainText('could not be paired');
+  await expect(page.getByTestId('pair-error')).toContainText('invalid or expired pairing code');
+  await expect(page.getByTestId('system-sys-home')).toBeVisible();
+});
+
+test('away from home: a paired phone uses the public address and learns a changed domain', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
+  await page.route(`${HOME}/api/v1/**`, (r) => r.abort());
+  const seen = await mockTunnel(page, 'https://old.example.com', { reportedPublicUrl: 'https://new.example.com' });
+  await seedRemotePhone(page, 'https://old.example.com', { deviceKeys: { root: 'iautd_ok' } });
+  await page.goto('/drivers');
+  await expect(page.getByTestId('drivers-list')).toContainText('Gate');
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen.every((r) => r.key === 'iautd_ok')).toBe(true);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].publicUrl)).toBe('https://new.example.com');
+});
+
+test('away from home: a phone that was never paired is told to pair at home', async ({ page }) => {
+  await mockKernel(page, { standalone: true });
+  await page.route(`${HOME}/api/v1/**`, (r) => r.abort());
+  await mockTunnel(page, 'https://home.example.com');
+  await seedRemotePhone(page, 'https://home.example.com');
+  await page.goto('/drivers');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByTestId('device-required')).toContainText('not paired');
+  await expect(page.getByTestId('login-form')).toHaveCount(0);
+});
+
+test('my account: create a one-time pairing QR and manage my paired phones', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await openSidebar(page);
+  await page.locator('a[href="/account"]').first().click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByTestId('account-profile')).toContainText('Kid');
+  await expect(page.getByTestId('paired-device')).toHaveCount(2);
+  await expect(page.getByTestId('paired-current')).toHaveCount(1);
+
+  await page.getByTestId('pairing-generate').click();
+  await expect(page.getByTestId('pairing-qr').locator('img')).toHaveAttribute('src', /^data:image\/png/);
+  await expect(page.getByTestId('pairing-countdown')).toContainText(/(10:00|9:5\d)/);
+
+  await page.getByTestId('paired-remove').nth(1).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('paired-device')).toHaveCount(1);
+  expect(state.myDevices.map((d) => d.id)).toEqual(['pd1']);
+});
+
+test('remote access: admins see and remove every paired device; addresses QR grants no access', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/remote');
+  await expect(page.getByTestId('remote-pair-hint')).toContainText('My account');
+  await expect(page.getByTestId('remote-devices').getByTestId('paired-device')).toHaveCount(2);
+  await expect(page.getByTestId('remote-devices')).toContainText('kid');
+  await page.getByTestId('remote-devices').getByTestId('paired-remove').nth(1).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('remote-devices').getByTestId('paired-device')).toHaveCount(1);
+  expect(state.pairedDevices.map((d) => d.id)).toEqual(['pd1']);
 });
 
 test('devices page renders generic cards grouped by zone with read-only and offline states', async ({ page }) => {
@@ -746,6 +900,7 @@ test('remote access: off by default, named tunnel setup, live status and pairing
   await page.getByTestId('remote-provider').click();
   await page.getByRole('option', { name: 'Cloudflare Tunnel' }).click();
   await expect(page.getByTestId('remote-steps')).toContainText('http://localhost:8080');
+  await expect(page.getByTestId('remote-steps')).toContainText('Networking → Tunnels');
   await page.getByTestId('remote-hostname').fill('https://Home.Example.com/');
   await page.getByTestId('remote-save').click();
   await expect(page.getByText('needs its token')).toBeVisible();

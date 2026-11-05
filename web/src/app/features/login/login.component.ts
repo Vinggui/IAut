@@ -81,6 +81,10 @@ export class LoginComponent {
     await this.run(() => this.auth.setup(name, displayName, password));
   }
 
+  protected switchSystem(): void {
+    void this.router.navigate(['/systems']);
+  }
+
   protected async retry(): Promise<void> {
     this.error.set(null);
     await this.auth.retry();

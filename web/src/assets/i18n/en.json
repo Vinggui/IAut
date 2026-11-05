@@ -95,7 +95,8 @@
 		"zones": "Zones",
 		"users": "Users",
 		"switch": "Switch environment",
-		"remote": "Remote access"
+		"remote": "Remote access",
+		"account": "My account"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
@@ -171,7 +172,8 @@
 		"connect": "Connect",
 		"scan": "Scan QR",
 		"pairFailed": "Could not reach an IAUT system at that address.",
-		"cameraDenied": "Camera access was denied."
+		"cameraDenied": "Camera access was denied.",
+		"codeFailed": "The system was added, but this phone could not be paired. Pairing codes only work on the home network."
 	},
 	"devices": {
 		"title": "Devices",
@@ -271,7 +273,7 @@
 		"tokenStored": "Token saved, leave blank to keep it",
 		"removeToken": "Remove the saved token",
 		"step1": "Create a free Cloudflare account and add your domain.",
-		"step2": "In Zero Trust → Networks → Tunnels, create a tunnel and copy its token.",
+		"step2": "In the Cloudflare dashboard, go to Networking → Tunnels, create a tunnel and copy its token.",
 		"step3": "Add a public hostname (e.g. home.example.com) with service http://localhost:8080.",
 		"step4": "Install cloudflared on this machine, then paste the hostname and token here.",
 		"quickWarning": "A quick tunnel gets a random trycloudflare.com address that changes on every restart and has no uptime guarantee. Use it only to try things out.",
@@ -282,13 +284,50 @@
 		"state_online": "Online",
 		"state_error": "Problem",
 		"saved": "Remote access saved",
-		"pairing": "Pair a phone or tablet",
-		"pairingHint": "Scan a code in the IAUT app (Add system) or copy the link.",
+		"pairing": "Share the addresses",
+		"pairingHint": "Lets the IAUT app find this system at home and from outside. It does not give access by itself.",
 		"publicAddress": "From anywhere",
 		"localAddress": "At home",
 		"copyLink": "Copy link",
-		"copied": "Pairing link copied",
-		"qrAlt": "Pairing QR code for {{url}}",
-		"noPublic": "The public address appears here once the tunnel is online."
+		"copied": "Link copied",
+		"qrAlt": "QR code with the addresses of this system ({{url}})",
+		"noPublic": "The public address appears here once the tunnel is online.",
+		"pairFromAccount": "Outside the home network only paired phones can connect. Each person pairs their phone at home from My account → Pair a phone."
+	},
+	"account": {
+		"title": "My account",
+		"viaPublic": "connected through the public address"
+	},
+	"pairing": {
+		"title": "Pair a phone",
+		"intro": "Lets your phone reach the system from outside the house.",
+		"how": "While on the home network, create a one-time code and scan it in the IAUT app (Add system). The phone stays paired for 6 months, renewed every time it is used.",
+		"generate": "Create pairing code",
+		"step1": "Make sure the phone is on the home Wi‑Fi.",
+		"step2": "In the IAUT app, open Add system and scan this code.",
+		"step3": "Sign in with your account; the phone then also works from outside.",
+		"expiresIn": "Code valid for {{time}}",
+		"expired": "This code has expired.",
+		"newCode": "New code",
+		"copy": "Copy link",
+		"copied": "Pairing link copied. Keep it private: it works once.",
+		"done": "Done",
+		"qrAlt": "One-time pairing QR code",
+		"myDevices": "My paired phones",
+		"myDevicesHint": "Phones that can reach this system from outside with your account.",
+		"allDevices": "Paired devices",
+		"allDevicesHint": "Every phone allowed through the public address. Removing one blocks it immediately.",
+		"none": "No paired phones yet.",
+		"thisDevice": "This device",
+		"lastUsed": "last used {{when}}",
+		"expires": "expires {{when}}",
+		"remove": "Unpair",
+		"removeTitle": "Unpair this phone?",
+		"removeMessage": "\"{{name}}\" ({{user}}) will no longer reach the system from outside. It can be paired again at home.",
+		"removeSelf": "This is the phone you are using. It will be disconnected from the public address right away.",
+		"removed": "Phone unpaired",
+		"loadFailed": "Could not load the paired phones.",
+		"requiredTitle": "This phone is not paired",
+		"requiredBody": "From outside the house only paired phones can sign in. At home, open My account → Pair a phone and scan the code with this app."
 	}
 }

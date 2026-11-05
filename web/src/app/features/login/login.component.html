@@ -13,6 +13,18 @@
           <app-skeleton height="3.5rem" />
           <app-skeleton height="2.5rem" width="40%" />
         </div>
+      } @else if (auth.deviceRequired()) {
+        <div class="device-required" role="alert" data-testid="device-required">
+          <mat-icon>phonelink_lock</mat-icon>
+          <p><strong>{{ 'pairing.requiredTitle' | translate }}</strong></p>
+          <p>{{ 'pairing.requiredBody' | translate }}</p>
+          <div class="actions">
+            <button mat-button type="button" (click)="retry()">{{ 'common.retry' | translate }}</button>
+            @if (!auth.embedded()) {
+              <button mat-flat-button type="button" (click)="switchSystem()">{{ 'mainSidenav.switch' | translate }}</button>
+            }
+          </div>
+        </div>
       } @else if (auth.needsSetup()) {
         <form [formGroup]="setupForm" (ngSubmit)="createAdmin()" class="form" data-testid="setup-form">
           <mat-form-field>

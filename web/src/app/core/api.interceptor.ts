@@ -5,7 +5,7 @@ import { catchError, finalize, tap, throwError } from 'rxjs';
 import { AuthService } from '../service/auth.service';
 import { NetworkStateService } from './network-state.service';
 import { session } from './session';
-import { activeSystem } from './systems';
+import { DEVICE_HEADER, activeSystem, apiBase, deviceKeyFor } from './systems';
 
 /** Adds the bearer token to API calls, tracks network state and drops the session on 401. */
 export const apiInterceptor: HttpInterceptorFn = (req, next) => {
@@ -15,8 +15,17 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   const net = inject(NetworkStateService);
   const injector = inject(Injector);
   const token = session.get();
-  const routed = req.clone({ url: (activeSystem()?.url ?? '') + req.url });
-  const authed = token ? routed.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : routed;
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = 'Bearer ' + token;
+  }
+  // Through the remote tunnel every call needs this phone's key; at login, the key of that account.
+  const loginName = req.url.endsWith('/auth/login') ? (req.body as { name?: string } | null)?.name : undefined;
+  const key = deviceKeyFor(activeSystem(), loginName);
+  if (key) {
+    headers[DEVICE_HEADER] = key;
+  }
+  const authed = req.clone({ url: apiBase() + req.url, setHeaders: headers });
 
   net.begin();
   return next(authed).pipe(
@@ -26,6 +35,10 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
         net.serverReachable.set(false);
       } else {
         net.serverReachable.set(true);
+        if (isDeviceRequired(err)) {
+          injector.get(AuthService).deviceLocked();
+          return throwError(() => err);
+        }
         // A 401 on /auth/login is just a wrong password, not an expired session.
         if (err.status === 401 && token && !req.url.endsWith('/auth/login')) {
           injector.get(AuthService).expire();
@@ -36,6 +49,11 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
     finalize(() => net.end()),
   );
 };
+
+/** True when the kernel refused a tunnel request because this phone is not paired. */
+export function isDeviceRequired(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.status === 401 && (err.error as { code?: string } | null)?.code === 'device_required';
+}
 
 /** Maps an HTTP failure to a translation key. */
 export function errorKey(err: unknown): string {

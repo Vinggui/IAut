@@ -83,6 +83,13 @@ export class MainSidenavComponent implements OnInit {
     });
   }
 
+  /** On phones the menu is a drawer over the page; get it out of the way once a page is picked. */
+  navigated() {
+    if (this.isXs) {
+      this.sidenav.close();
+    }
+  }
+
   switchEnvironment() {
     if (this.isXs) {
       this.sidenav.close();

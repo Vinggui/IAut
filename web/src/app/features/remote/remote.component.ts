@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -15,13 +16,11 @@ import QRCode from 'qrcode';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { RemoteConfig, RemoteMode, RemoteProvider } from '../../core/models';
+import { PairedDevice, RemoteConfig, RemoteMode, RemoteProvider } from '../../core/models';
+import { activeSystem, pairingLink } from '../../core/systems';
+import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
+import { PairedDevicesComponent } from '../../ui/paired-devices.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
-
-/** Pairing link understood by the system picker (see parsePairingCode). */
-export function pairingLink(url: string): string {
-  return `iaut://pair?url=${encodeURIComponent(url)}`;
-}
 
 @Component({
   selector: 'app-remote',
@@ -38,6 +37,7 @@ export function pairingLink(url: string): string {
     MatSelectModule,
     TranslateModule,
     SkeletonComponent,
+    PairedDevicesComponent,
   ],
   templateUrl: './remote.component.html',
   styleUrl: './remote.component.scss',
@@ -47,6 +47,7 @@ export class RemoteComponent {
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
   private readonly fb = inject(FormBuilder).nonNullable;
+  private readonly dialog = inject(MatDialog);
 
   protected readonly providers: RemoteProvider[] = ['none', 'cloudflare'];
   protected readonly modes: RemoteMode[] = ['named', 'quick'];
@@ -66,14 +67,59 @@ export class RemoteComponent {
   protected readonly localUrl = computed(() => (this.config()?.viaTunnel ? '' : location.origin));
   protected readonly publicQr = signal('');
   protected readonly localQr = signal('');
+  protected readonly devices = signal<PairedDevice[] | null>(null);
+  protected readonly devicesFailed = signal(false);
+  protected readonly removing = signal<string | null>(null);
 
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
     void this.load();
+    void this.loadDevices();
     effect(() => void this.drawQr(this.publicUrl(), this.publicQr));
     effect(() => void this.drawQr(this.localUrl(), this.localQr));
+  }
+
+  /** Address-only link: lets an already paired phone learn the addresses; it grants no access. */
+  protected shareLink(url: string): string {
+    return pairingLink({ url: this.localUrl() || url, publicUrl: this.publicUrl() || undefined, systemId: activeSystem()?.id });
+  }
+
+  protected async loadDevices(): Promise<void> {
+    this.devicesFailed.set(false);
+    try {
+      this.devices.set(await firstValueFrom(this.http.get<PairedDevice[]>('/api/v1/paired-devices')));
+    } catch {
+      this.devicesFailed.set(true);
+    }
+  }
+
+  protected async unpair(d: PairedDevice): Promise<void> {
+    const ok = await firstValueFrom(
+      this.dialog
+        .open(ConfirmDialogComponent, {
+          data: {
+            title: this.t.instant('pairing.removeTitle'),
+            message: this.t.instant('pairing.removeMessage', { name: d.name, user: d.userName }),
+            confirm: this.t.instant('pairing.remove'),
+          },
+        })
+        .afterClosed(),
+    );
+    if (!ok) {
+      return;
+    }
+    this.removing.set(d.id);
+    try {
+      await firstValueFrom(this.http.delete(`/api/v1/paired-devices/${encodeURIComponent(d.id)}`));
+      this.devices.update((list) => (list ?? []).filter((x) => x.id !== d.id));
+      this.snack.open(this.t.instant('pairing.removed'), undefined, { duration: 2000 });
+    } catch (e) {
+      this.snack.open(this.t.instant(errorKey(e)), this.t.instant('common.close'), { duration: 5000 });
+    } finally {
+      this.removing.set(null);
+    }
   }
 
   private async drawQr(url: string, into: WritableSignal<string>): Promise<void> {
@@ -82,7 +128,7 @@ export class RemoteComponent {
       return;
     }
     try {
-      into.set(await QRCode.toDataURL(pairingLink(url), { margin: 1, width: 192 }));
+      into.set(await QRCode.toDataURL(this.shareLink(url), { margin: 1, width: 192 }));
     } catch {
       into.set('');
     }
@@ -146,10 +192,10 @@ export class RemoteComponent {
 
   protected async copy(url: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(pairingLink(url));
+      await navigator.clipboard.writeText(this.shareLink(url));
       this.snack.open(this.t.instant('remote.copied'), undefined, { duration: 2000 });
     } catch {
-      this.snack.open(pairingLink(url), this.t.instant('common.close'));
+      this.snack.open(this.shareLink(url), this.t.instant('common.close'));
     }
   }
 }

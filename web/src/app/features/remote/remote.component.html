@@ -128,6 +128,23 @@
         @if (!publicUrl()) {
           <p class="hint">{{ 'remote.noPublic' | translate }}</p>
         }
+        <p class="warn wide" data-testid="remote-pair-hint"><mat-icon>verified_user</mat-icon>{{ 'remote.pairFromAccount' | translate }}</p>
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card appearance="outlined" data-testid="remote-devices">
+      <mat-card-header>
+        <mat-card-title>{{ 'pairing.allDevices' | translate }}</mat-card-title>
+        <mat-card-subtitle>{{ 'pairing.allDevicesHint' | translate }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (devicesFailed()) {
+          <p class="hint">{{ 'pairing.loadFailed' | translate }} <button mat-button type="button" (click)="loadDevices()">{{ 'common.retry' | translate }}</button></p>
+        } @else if (devices(); as list) {
+          <app-paired-devices [devices]="list" [showOwner]="true" [removing]="removing()" (remove)="unpair($event)" />
+        } @else {
+          <app-skeleton width="100%" height="3rem" />
+        }
       </mat-card-content>
     </mat-card>
   }

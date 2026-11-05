@@ -33,6 +33,11 @@ const routes: Routes = [
     loadComponent: () => import('./features/rules/rule-editor.component').then(m => m.RuleEditorComponent)
   },
   {
+    path: 'account',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/account/account.component').then(m => m.AccountComponent)
+  },
+  {
     path: 'remote',
     canActivate: [adminGuard],
     loadComponent: () => import('./features/remote/remote.component').then(m => m.RemoteComponent)

@@ -12,7 +12,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { SystemEntry } from '../../core/systems';
-import { AuthService } from '../../service/auth.service';
+import { AuthService, PairingError } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 
 interface BarcodeDetectorLike {
@@ -46,6 +46,7 @@ export class SystemsComponent implements OnDestroy {
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly errorDetail = signal<string | null>(null);
   protected readonly scanning = signal(false);
   protected readonly canScan =
     typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && 'BarcodeDetector' in globalThis;
@@ -91,12 +92,18 @@ export class SystemsComponent implements OnDestroy {
   private async pairCode(code: string): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
+    this.errorDetail.set(null);
     try {
       await this.auth.pair(code);
       this.form.reset();
       await this.router.navigate([this.auth.user() ? '/devices' : '/login']);
-    } catch {
-      this.error.set('systems.pairFailed');
+    } catch (e) {
+      if (e instanceof PairingError) {
+        this.error.set('systems.codeFailed');
+        this.errorDetail.set(e.reason);
+      } else {
+        this.error.set('systems.pairFailed');
+      }
     } finally {
       this.busy.set(false);
     }

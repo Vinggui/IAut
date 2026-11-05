@@ -2,8 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { session } from './session';
-import { activeSystem } from './systems';
+import { apiBase, apiHeaders } from './systems';
 import { Device } from './models';
 import { NetworkStateService } from './network-state.service';
 
@@ -94,8 +93,8 @@ export class DeviceStore {
     while (this.watching) {
       this.abort = new AbortController();
       try {
-        const res = await fetch((activeSystem()?.url ?? '') + '/api/v1/events', {
-          headers: { Authorization: 'Bearer ' + (session.get() ?? ''), Accept: 'text/event-stream' },
+        const res = await fetch(apiBase() + '/api/v1/events', {
+          headers: apiHeaders({ Accept: 'text/event-stream' }),
           signal: this.abort.signal,
         });
         if (!res.ok || !res.body) {

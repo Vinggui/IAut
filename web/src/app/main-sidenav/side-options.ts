@@ -21,6 +21,7 @@ export const sideNavOptions: { notLogged: SideOption[]; loggedIn: SideOption[] }
     { text: 'mainSidenav.ai', link: '/ai', icon: 'smart_toy', tooltip: 'mainSidenav.ai', activeLink: 'active-list-item', adminOnly: true },
     { text: 'mainSidenav.remote', link: '/remote', icon: 'public', tooltip: 'mainSidenav.remote', activeLink: 'active-list-item', adminOnly: true },
     { text: 'mainSidenav.zones', link: '/zones', icon: 'meeting_room', tooltip: 'mainSidenav.zones', activeLink: 'active-list-item' },
+    { text: 'mainSidenav.account', link: '/account', icon: 'account_circle', tooltip: 'mainSidenav.account', activeLink: 'active-list-item' },
     { text: 'mainSidenav.users', link: '/users', icon: 'group', tooltip: 'mainSidenav.users', activeLink: 'active-list-item', adminOnly: true },
   ]
 };

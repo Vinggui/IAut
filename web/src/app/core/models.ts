@@ -137,3 +137,37 @@ export interface RemoteConfig {
   status: RemoteStatus;
   viaTunnel: boolean;
 }
+
+export interface SystemInfo {
+  id: string;
+  name: string;
+  /** Current tunnel address, '' when remote access is off. */
+  publicUrl?: string;
+}
+
+export interface PairedDevice {
+  id: string;
+  userId: string;
+  userName: string;
+  name: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt?: string;
+  lastIp?: string;
+  /** The device making this request. */
+  current?: boolean;
+}
+
+export interface PairResponse {
+  key: string;
+  device: PairedDevice;
+  system: SystemInfo;
+  publicUrl: string;
+}
+
+export interface PairingCode {
+  code: string;
+  expiresAt: string;
+  system: SystemInfo;
+  publicUrl: string;
+}
