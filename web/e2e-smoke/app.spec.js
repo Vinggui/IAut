@@ -195,7 +195,7 @@ async function mockRemoteKernel(page, origin, info) {
  * The home kernel seen through its Cloudflare tunnel: every /api call needs a paired device key.
  * reportedPublicUrl is what /system answers, to simulate the tunnel's domain having changed.
  */
-async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedPublicUrl = origin } = {}) {
+async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedPublicUrl = origin, pair = false } = {}) {
   const seen = [];
   await page.route(`${origin}/api/v1/**`, async (route) => {
     const req = route.request();
@@ -203,6 +203,11 @@ async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedP
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     const key = req.headers()['x-iaut-device'];
     seen.push({ path, key });
+    if (path === '/pair' && req.method() === 'POST') {
+      if (!pair) return route.fulfill({ status: 403, headers: cors, json: { error: 'pair while connected to your home network (Wi-Fi), not mobile data or another network' } });
+      keys.iautd_hosted = 'root';
+      return route.fulfill({ status: 200, headers: cors, json: { key: 'iautd_hosted', device: { id: 'd9', userName: 'root', name: 'Device' }, system: { id: 'sys-home', name: 'Beach House' }, publicUrl: reportedPublicUrl } });
+    }
     if (!keys[key]) return route.fulfill({ status: 401, headers: cors, json: { error: 'this device is not paired for remote access', code: 'device_required' } });
     if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House', publicUrl: reportedPublicUrl } });
     if (path === '/setup') return route.fulfill({ status: 200, headers: cors, json: { needsSetup: false } });
@@ -513,6 +518,75 @@ test('away from home: a phone that was never paired is told to pair at home', as
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByTestId('device-required')).toContainText('not paired');
   await expect(page.getByTestId('login-form')).toHaveCount(0);
+});
+
+const DIST = require('path').resolve(__dirname, '../dist/local-frontend/browser');
+
+/** Serves the built app from an HTTPS origin, like the hosted PWA on Cloudflare Pages or GitHub Pages. */
+async function hostApp(page, origin) {
+  const fs = require('fs');
+  const path = require('path');
+  await page.route(`${origin}/**`, (route) => {
+    const url = new URL(route.request().url());
+    let file = path.join(DIST, path.normalize(decodeURIComponent(url.pathname)));
+    if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      // Static hosts answer unknown paths (including /api/...) with the SPA page, never JSON.
+      file = path.join(DIST, 'index.html');
+    }
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+    return route.fulfill({ status: 200, contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  });
+}
+
+test('hosted app (HTTPS): pairs through the tunnel from home and never calls the plain-http address', async ({ page }) => {
+  const APP = 'https://app.iaut.test';
+  await hostApp(page, APP);
+  const homeCalls = [];
+  await page.route(`${HOME}/**`, (r) => { homeCalls.push(r.request().url()); return r.abort(); });
+  const seen = await mockTunnel(page, 'https://home.example.com', { keys: {}, pair: true });
+  await page.goto(`${APP}/systems`);
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
+  const link = 'iaut://pair?url=' + encodeURIComponent(HOME) + '&public=' + encodeURIComponent('https://home.example.com') + '&sys=sys-home&code=iautp_good';
+  await page.getByTestId('pair-code').fill(link);
+  await page.getByTestId('pair-submit').click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0]);
+  expect(stored).toMatchObject({ id: 'sys-home', name: 'Beach House', publicUrl: 'https://home.example.com', deviceKeys: { root: 'iautd_hosted' } });
+  expect(seen.some((r) => r.path === '/pair')).toBe(true);
+  expect(seen.filter((r) => r.path === '/system').at(-1).key).toBe('iautd_hosted');
+  expect(homeCalls).toEqual([]);
+});
+
+test('hosted app (HTTPS): pairing away from home is refused with a clear message', async ({ page }) => {
+  const APP = 'https://app.iaut.test';
+  await hostApp(page, APP);
+  await mockTunnel(page, 'https://home.example.com', { keys: {} });
+  await page.goto(`${APP}/systems`);
+  await page.getByTestId('pair-code').fill('iaut://pair?url=' + encodeURIComponent(HOME) + '&public=' + encodeURIComponent('https://home.example.com') + '&sys=sys-home&code=iautp_good');
+  await page.getByTestId('pair-submit').click();
+  await expect(page.getByTestId('pair-error')).toContainText('home network');
+});
+
+test('hosted app (HTTPS): a system with only a plain-http address explains why it cannot be reached', async ({ page }) => {
+  const APP = 'https://app.iaut.test';
+  await hostApp(page, APP);
+  await page.goto(`${APP}/systems`);
+  await page.getByTestId('pair-code').fill('iaut://pair?url=' + encodeURIComponent(HOME) + '&sys=sys-home');
+  await page.getByTestId('pair-submit').click();
+  await expect(page.getByTestId('pair-error')).toContainText('HTTPS');
+});
+
+test('the app is installable: manifest, theme colour and icons', async ({ page, request }) => {
+  await mockKernel(page);
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.webmanifest');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b57d0');
+  const m = await (await request.get('/manifest.webmanifest')).json();
+  expect(m).toMatchObject({ short_name: 'IAUT', display: 'standalone', start_url: './' });
+  expect(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable')).toBe(true);
+  expect((await request.get('/' + m.icons[0].src)).status()).toBe(200);
+  expect((await request.get('/ngsw-worker.js')).status()).toBe(200);
 });
 
 test('my account: create a one-time pairing QR and manage my paired devices', async ({ page }) => {

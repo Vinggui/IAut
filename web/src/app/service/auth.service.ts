@@ -13,6 +13,7 @@ import {
   activeSystem,
   deviceKeyFor,
   parsePairingLink,
+  reachableFrom,
   registry,
   systems,
 } from '../core/systems';
@@ -27,6 +28,12 @@ export function deviceName(): string {
   const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'browser';
   return `${os} · ${br}`;
 }
+
+/** Raised by pair() when every address of the system is plain http and this app is served over HTTPS. */
+export class InsecureAddressError extends Error {}
+
+/** Raised by pair() when the system only answers paired devices and the link has no code. */
+export class NeedsPairingError extends Error {}
 
 /** Raised by pair() when the system was added but the one-time code could not be redeemed. */
 export class PairingError extends Error {
@@ -46,6 +53,8 @@ export class AuthService {
   readonly needsSetup = signal(false);
   /** The kernel was reached through its tunnel, but this phone is not paired for remote access. */
   readonly deviceRequired = signal(false);
+  /** Served over HTTPS while the system only has a plain-http (home) address: the browser blocks it. */
+  readonly httpsBlocked = signal(false);
   /** True while the public (tunnel) address is in use instead of the home one. */
   readonly remoteRoute = computed(() => {
     const sys = activeSystem();
@@ -79,13 +88,14 @@ export class AuthService {
 
   private async restore(): Promise<void> {
     this.deviceRequired.set(false);
+    this.httpsBlocked.set(false);
     try {
       await this.bootstrapSystems();
       if (!activeSystem() || this.deviceRequired()) {
         return;
       }
       await this.chooseRoute();
-      if (this.deviceRequired()) {
+      if (this.deviceRequired() || this.httpsBlocked()) {
         return;
       }
       if (session.get()) {
@@ -176,7 +186,13 @@ export class AuthService {
       this.learn(sys, await this.probe('', sys).catch(() => null));
       return;
     }
-    const candidates = [...new Set([sys.url, sys.publicUrl].filter((u): u is string => !!u))];
+    const all = [...new Set([sys.url, sys.publicUrl].filter((u): u is string => !!u))];
+    const candidates = all.filter((u) => reachableFrom(u));
+    if (!candidates.length) {
+      activeRoute.set(null);
+      this.httpsBlocked.set(true);
+      return;
+    }
     for (const [i, base] of candidates.entries()) {
       try {
         const info = await this.probe(base, sys, i === 0 && candidates.length > 1 ? LOCAL_PROBE_MS : undefined);
@@ -230,8 +246,9 @@ export class AuthService {
 
   /**
    * Adds a system from a pasted/scanned link or address and makes it the active one. A link with a
-   * one-time code also pairs this phone for remote access (only works on the home network). A link
-   * for an already known system just updates its addresses, e.g. after its public domain changed.
+   * one-time code also pairs this device for remote access (the kernel accepts it only from the home
+   * network). A link for an already known system just updates its addresses, e.g. after its public
+   * domain changed.
    */
   async pair(input: string): Promise<SystemEntry> {
     const link = parsePairingLink(input);
@@ -239,52 +256,76 @@ export class AuthService {
       throw new Error('invalid code');
     }
     const known = systems().find((s) => s.id === link.systemId);
+    const bases = [link.url, link.publicUrl].filter((u): u is string => !!u && reachableFrom(u));
+    if (!bases.length) {
+      throw new InsecureAddressError(link.url);
+    }
+    let base: string | null = null;
     let info: SystemInfo | null = null;
-    for (const base of [link.url, link.publicUrl]) {
-      if (!base) {
-        continue;
-      }
+    for (const b of bases) {
       try {
-        info = await this.probe(base, known, base === link.url && link.publicUrl ? LOCAL_PROBE_MS : undefined);
+        info = await this.probe(b, known, b === link.url && bases.length > 1 ? LOCAL_PROBE_MS : undefined);
+        base = b;
         break;
-      } catch {
-        /* try the next address */
+      } catch (e) {
+        // A kernel that only answers paired devices (its tunnel) is still the right place to pair.
+        if (isDeviceRequired(e)) {
+          base = b;
+          break;
+        }
       }
     }
-    if (!info && !known) {
+    if (!base && !known) {
       throw new Error('unreachable');
     }
-    const id = info?.id ?? known!.id;
+
+    let paired: PairResponse | null = null;
+    let codeError: PairingError | null = null;
+    if (link.code && base) {
+      try {
+        paired = await this.redeem(base, link.code);
+      } catch (e) {
+        codeError = e instanceof PairingError ? e : new PairingError('pairing failed');
+      }
+    }
+    const id = info?.id ?? paired?.system?.id ?? link.systemId ?? known?.id;
+    if (!id) {
+      if (codeError) {
+        throw codeError;
+      }
+      throw new NeedsPairingError('this system only accepts paired devices');
+    }
+    if (paired?.system?.id && link.systemId && paired.system.id !== link.systemId) {
+      throw new PairingError('the code belongs to another system');
+    }
     const prev = systems().find((s) => s.id === id);
     // Same-origin systems are stored with an empty url so they follow the host the app is served from.
     const entry: SystemEntry = {
       id,
-      name: info?.name ?? prev?.name ?? id,
+      name: info?.name ?? paired?.system?.name ?? prev?.name ?? id,
       url: prev && prev.url === '' ? '' : link.url,
-      publicUrl: info?.publicUrl || link.publicUrl || prev?.publicUrl,
+      publicUrl: paired?.publicUrl || info?.publicUrl || link.publicUrl || prev?.publicUrl,
     };
     registry.upsert(entry);
-    if (link.code) {
-      await this.redeem(link.url, link.code, id);
+    if (paired) {
+      registry.setDeviceKey(id, paired.device.userName, paired.key);
+      registry.update(id, { userName: paired.device.userName });
+    }
+    if (codeError) {
+      throw codeError;
     }
     await this.select(id);
     return entry;
   }
 
-  /** Turns a one-time code into this phone's device key (refused by the kernel unless on the home network). */
-  private async redeem(baseUrl: string, code: string, systemId: string): Promise<void> {
-    let r: PairResponse;
+  /** Turns a one-time code into this device's key. */
+  private async redeem(baseUrl: string, code: string): Promise<PairResponse> {
     try {
-      r = await firstValueFrom(this.http.post<PairResponse>(`${baseUrl}/api/v1/pair`, { code, name: deviceName() }));
+      return await firstValueFrom(this.http.post<PairResponse>(`${baseUrl || location.origin}/api/v1/pair`, { code, name: deviceName() }));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse ? (e.error as { error?: string } | null)?.error : undefined;
       throw new PairingError(msg || 'pairing failed');
     }
-    if (r.system?.id && r.system.id !== systemId) {
-      throw new PairingError('the code belongs to another system');
-    }
-    registry.setDeviceKey(systemId, r.device.userName, r.key);
-    registry.update(systemId, { userName: r.device.userName, publicUrl: r.publicUrl || activeSystem()?.publicUrl });
   }
 
   /** Makes another paired system active and re-checks its session. */

@@ -173,7 +173,9 @@
 		"scan": "Scan QR",
 		"pairFailed": "Could not reach an IAUT system at that address.",
 		"cameraDenied": "Camera access was denied.",
-		"codeFailed": "The system was added, but this device could not be paired. Pairing codes only work on the home network."
+		"codeFailed": "The system was added, but this device could not be paired. Pairing codes only work while connected to the home network (Wi-Fi), not mobile data.",
+		"httpsBlocked": "This app is served over HTTPS and cannot open a plain http:// address. Turn on Remote access on the system and use its pairing code, or open the system's own address instead.",
+		"needsPairing": "This system only accepts paired devices. On the home network, open My account → Pair a device and scan that code here."
 	},
 	"devices": {
 		"title": "Devices",
@@ -328,6 +330,12 @@
 		"removed": "Device unpaired",
 		"loadFailed": "Could not load the paired devices.",
 		"requiredTitle": "This device is not paired",
-		"requiredBody": "From outside the house only paired devices can sign in. At home, open My account → Pair a device and scan or paste the code in this app."
+		"requiredBody": "From outside the house only paired devices can sign in. At home, open My account → Pair a device and scan or paste the code in this app.",
+		"httpsBlockedTitle": "Can't reach this system from here",
+		"httpsBlockedBody": "This app is served over HTTPS and the system only has a plain http:// address, which browsers block. Turn on Remote access on the system and pair this device again, or open the system's own address."
+	},
+	"update": {
+		"ready": "A new version of IAUT is available.",
+		"reload": "Reload"
 	}
 }

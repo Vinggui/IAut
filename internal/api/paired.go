@@ -34,9 +34,33 @@ func clientIP(r *http.Request) string {
 	return strings.Trim(host, "[]")
 }
 
-// gateTunnel lets tunnel requests through only with a valid paired-device key.
+// HomeNetwork recognises tunnel requests sent from inside the house (see remote.HomeIP).
+type HomeNetwork interface {
+	AtHome(ctx context.Context, ip string) bool
+}
+
+// SetHomeNetwork enables pairing through the tunnel for devices on the home network, which is how
+// an app served over HTTPS (that cannot call the kernel's http LAN address) pairs.
+func (s *Server) SetHomeNetwork(h HomeNetwork) *Server {
+	s.home = h
+	return s
+}
+
+// atHome is true on the LAN, or through the tunnel from the house's own public address.
+func (s *Server) atHome(r *http.Request) bool {
+	if !viaTunnel(r) {
+		return true
+	}
+	return s.home != nil && s.home.AtHome(r.Context(), clientIP(r))
+}
+
+// gateTunnel lets tunnel requests through only with a valid paired-device key. Redeeming a pairing
+// code is the one exception: that is how a device gets its key (and it must come from the house).
 func (s *Server) gateTunnel(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	if !viaTunnel(r) {
+		return r, true
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/pair" {
 		return r, true
 	}
 	d, err := s.au.VerifyDevice(r.Context(), r.Header.Get(DeviceHeader), clientIP(r))
@@ -69,7 +93,7 @@ func (s *Server) registerPairing() {
 }
 
 func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
-	if viaTunnel(r) {
+	if !s.atHome(r) {
 		fail(w, 403, "create pairing codes on your home network")
 		return
 	}
@@ -83,9 +107,10 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, p *auth.P
 }
 
 func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
-	// The first connection of a phone must be local: that is what proves it is in the house.
-	if viaTunnel(r) {
-		fail(w, 403, "scan the pairing code while connected to your home network")
+	// The first connection of a device must come from the house: the LAN, or the home's own public
+	// address when the app can only use the tunnel (e.g. it is served over HTTPS).
+	if !s.atHome(r) {
+		fail(w, 403, "pair while connected to your home network (Wi-Fi), not mobile data or another network")
 		return
 	}
 	var in struct {

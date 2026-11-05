@@ -2,22 +2,30 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/remote"
+	"github.com/Vinggui/iaut/internal/store"
 )
 
 // tunnel sends a request as cloudflared would forward it from the internet.
 func (e *env) tunnel(method, path, token, key string, body any) (int, map[string]any, []byte) {
+	return e.tunnelFrom("203.0.113.9", method, path, token, key, body)
+}
+
+// tunnelFrom is tunnel with the sender's public address chosen by the test.
+func (e *env) tunnelFrom(ip, method, path, token, key string, body any) (int, map[string]any, []byte) {
 	b, _ := json.Marshal(body)
 	if body == nil {
 		b = nil
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(b))
-	req.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
+	req.Header.Set("Cf-Connecting-Ip", ip)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -163,5 +171,49 @@ func TestSystemInfoCarriesThePublicAddressAndCORSAllowsTheDeviceHeader(t *testin
 	e.h.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), DeviceHeader) {
 		t.Fatalf("CORS must allow %s: %v", DeviceHeader, rec.Header())
+	}
+}
+
+type fakeHome string
+
+func (h fakeHome) AtHome(_ context.Context, ip string) bool { return ip == string(h) }
+
+// An app served over HTTPS can only use the tunnel; it may pair when it is on the home Wi-Fi,
+// i.e. when Cloudflare sees the house's own public address.
+func TestPairingThroughTheTunnelFromTheHomeAddress(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := &env{t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetRemote(&fakeRemote{}).SetHomeNetwork(fakeHome("198.51.100.5")).Handler()}
+	admin := e.adminToken()
+
+	code := e.expect(201, "POST", "/api/v1/me/pairing", admin, nil)["code"].(string)
+	// From somewhere else the code is refused, and stays usable.
+	if c, m, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/pair", "", "", map[string]string{"code": code}); c != 403 || !strings.Contains(m["error"].(string), "home network") {
+		t.Fatalf("pair from outside: %d %v", c, m)
+	}
+	c, m, _ := e.tunnelFrom("198.51.100.5", "POST", "/api/v1/pair", "", "", map[string]string{"code": code, "name": "Tablet"})
+	if c != 201 {
+		t.Fatalf("pair from the home address: %d %v", c, m)
+	}
+	key := m["key"].(string)
+
+	// Only the pair endpoint skips the device check; everything else still needs the key.
+	if c, _, _ := e.tunnelFrom("198.51.100.5", "GET", "/api/v1/system", "", "", nil); c != 401 {
+		t.Fatal("the home address alone must not open the API")
+	}
+	c, m, _ = e.tunnelFrom("198.51.100.5", "POST", "/api/v1/auth/login", "", key, map[string]string{"name": "root", "password": "password1"})
+	if c != 200 {
+		t.Fatalf("login with the new key: %d %v", c, m)
+	}
+	tok := m["token"].(string)
+	// A paired device at home can create codes for the next one; away from home it cannot.
+	if c, _, raw := e.tunnelFrom("198.51.100.5", "POST", "/api/v1/me/pairing", tok, key, nil); c != 201 {
+		t.Fatalf("pairing code from home via tunnel: %d %s", c, raw)
+	}
+	if c, _, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/me/pairing", tok, key, nil); c != 403 {
+		t.Fatal("pairing codes must not be created away from home")
 	}
 }

@@ -9,7 +9,8 @@ module.exports = defineConfig({
     url: 'http://127.0.0.1:4300',
     reuseExistingServer: true,
   },
-  use: { baseURL: 'http://127.0.0.1:4300' },
+  // The service worker would answer requests itself and hide them from page.route mocks.
+  use: { baseURL: 'http://127.0.0.1:4300', serviceWorkers: 'block' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },

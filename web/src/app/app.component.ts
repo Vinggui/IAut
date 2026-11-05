@@ -7,6 +7,7 @@ import { MainSidenavService } from './service/main-sidenav.service';
 import { ThemeService } from './service/theme.service';
 import { LanguageService } from './service/language.service';
 import { NetworkStateService } from './core/network-state.service';
+import { AppUpdateService } from './core/app-update.service';
 
 @Component({
     selector: 'app-root',
@@ -24,9 +25,11 @@ export class AppComponent {
     public theme: ThemeService,
     public lang: LanguageService,
     public net: NetworkStateService,
-    private mainSidenav: MainSidenavService
+    private mainSidenav: MainSidenavService,
+    updates: AppUpdateService
   ) {
     lang.init();
+    updates.init();
   }
 
   public toggleSideNav() {

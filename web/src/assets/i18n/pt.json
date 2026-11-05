@@ -173,7 +173,9 @@
 		"scan": "Ler QR",
 		"pairFailed": "Não foi possível encontrar um sistema IAUT nesse endereço.",
 		"cameraDenied": "Acesso à câmera negado.",
-		"codeFailed": "O sistema foi adicionado, mas este dispositivo não pôde ser pareado. Códigos de pareamento só funcionam na rede de casa."
+		"codeFailed": "O sistema foi adicionado, mas este dispositivo não pôde ser pareado. Códigos de pareamento só funcionam conectado à rede de casa (Wi-Fi), não pelos dados móveis.",
+		"httpsBlocked": "Este app é servido por HTTPS e não consegue abrir um endereço http:// simples. Ative o Acesso remoto no sistema e use o código de pareamento dele, ou abra o endereço do próprio sistema.",
+		"needsPairing": "Este sistema só aceita dispositivos pareados. Na rede de casa, abra Minha conta → Parear um dispositivo e escaneie esse código aqui."
 	},
 	"devices": {
 		"title": "Dispositivos",
@@ -328,6 +330,12 @@
 		"removed": "Dispositivo despareado",
 		"loadFailed": "Não foi possível carregar os dispositivos pareados.",
 		"requiredTitle": "Este dispositivo não está pareado",
-		"requiredBody": "Fora de casa só dispositivos pareados podem entrar. Em casa, abra Minha conta → Parear um dispositivo e escaneie ou cole o código neste app."
+		"requiredBody": "Fora de casa só dispositivos pareados podem entrar. Em casa, abra Minha conta → Parear um dispositivo e escaneie ou cole o código neste app.",
+		"httpsBlockedTitle": "Não é possível acessar este sistema daqui",
+		"httpsBlockedBody": "Este app é servido por HTTPS e o sistema só tem um endereço http:// simples, que os navegadores bloqueiam. Ative o Acesso remoto no sistema e pareie este dispositivo de novo, ou abra o endereço do próprio sistema."
+	},
+	"update": {
+		"ready": "Uma nova versão do IAUT está disponível.",
+		"reload": "Recarregar"
 	}
 }

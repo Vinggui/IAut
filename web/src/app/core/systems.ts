@@ -51,6 +51,22 @@ export const activeRoute = signal<string | null>(null);
 /** Prefix for API calls: the chosen route, else the system's home address. */
 export const apiBase = computed(() => activeRoute() ?? activeSystem()?.url ?? '');
 
+/**
+ * Whether this page may call an address at all. An app served over HTTPS (the hosted PWA) cannot
+ * call plain-http addresses such as a kernel's LAN address: browsers block it as mixed content.
+ */
+export function reachableFrom(url: string, pageProtocol = location.protocol): boolean {
+  if (pageProtocol !== 'https:' || !/^http:/i.test(url)) {
+    return true;
+  }
+  try {
+    const host = new URL(url).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
 /** Device key to send to a system for an account (defaults to the last signed-in account). */
 export function deviceKeyFor(entry: SystemEntry | null, userName?: string): string | undefined {
   const keys = entry?.deviceKeys;

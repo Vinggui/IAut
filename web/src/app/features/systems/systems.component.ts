@@ -12,7 +12,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { SystemEntry } from '../../core/systems';
-import { AuthService, PairingError } from '../../service/auth.service';
+import { AuthService, InsecureAddressError, NeedsPairingError, PairingError } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 
 interface BarcodeDetectorLike {
@@ -101,6 +101,10 @@ export class SystemsComponent implements OnDestroy {
       if (e instanceof PairingError) {
         this.error.set('systems.codeFailed');
         this.errorDetail.set(e.reason);
+      } else if (e instanceof InsecureAddressError) {
+        this.error.set('systems.httpsBlocked');
+      } else if (e instanceof NeedsPairingError) {
+        this.error.set('systems.needsPairing');
       } else {
         this.error.set('systems.pairFailed');
       }

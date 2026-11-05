@@ -12,6 +12,15 @@
           <app-skeleton height="3.5rem" />
           <app-skeleton height="2.5rem" width="40%" />
         </div>
+      } @else if (auth.httpsBlocked()) {
+        <div class="device-required" role="alert" data-testid="https-blocked">
+          <mat-icon>lock_person</mat-icon>
+          <p><strong>{{ 'pairing.httpsBlockedTitle' | translate }}</strong></p>
+          <p>{{ 'pairing.httpsBlockedBody' | translate }}</p>
+          <div class="actions">
+            <button mat-flat-button type="button" (click)="switchSystem()">{{ 'mainSidenav.switch' | translate }}</button>
+          </div>
+        </div>
       } @else if (auth.deviceRequired()) {
         <div class="device-required" role="alert" data-testid="device-required">
           <mat-icon>lock_person</mat-icon>

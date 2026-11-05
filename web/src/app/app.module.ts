@@ -1,6 +1,6 @@
 import { BrowserModule } from '@angular/platform-browser';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
-import { NgModule } from '@angular/core';
+import { NgModule, isDevMode } from '@angular/core';
 
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
@@ -30,6 +30,7 @@ import { PagesModule } from './pages/pages.module';
 import { MainSidenavComponent } from './main-sidenav/main-sidenav.component';
 import { AvatarButtonComponent } from './avatar-button/avatar-button.component';
 import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.component';
+import { ServiceWorkerModule } from '@angular/service-worker';
 
 
 @NgModule({ declarations: [
@@ -59,7 +60,12 @@ import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.co
             }
         }),
         BrowserAnimationsModule,
-        PagesModule], providers: [{ provide: MAT_SNACK_BAR_DEFAULT_OPTIONS, useValue: { duration: 3000 } }, provideHttpClient(withXhr(), withInterceptors([apiInterceptor]))] })
+        PagesModule,
+        // Makes the app installable and usable offline when served over HTTPS (or localhost).
+        ServiceWorkerModule.register('ngsw-worker.js', {
+            enabled: !isDevMode(),
+            registrationStrategy: 'registerWhenStable:30000'
+        })], providers: [{ provide: MAT_SNACK_BAR_DEFAULT_OPTIONS, useValue: { duration: 3000 } }, provideHttpClient(withXhr(), withInterceptors([apiInterceptor]))] })
 export class AppModule { }
 
 // required for AOT compilation

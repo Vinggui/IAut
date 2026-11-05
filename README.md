@@ -135,8 +135,11 @@ to guess passwords. Pairing always starts at home:
 
 1. On the home network, open **My account → Pair a device**. The kernel creates a one-time code
    (valid 10 minutes) shown as a QR (`iaut://pair?url=<home>&public=<tunnel>&sys=<id>&code=iautp_…`).
-2. In the IAUT app, **Add system** and scan it. The app redeems the code at the home address
-   (`POST /api/v1/pair`, refused through the tunnel) and stores the returned device key.
+2. In the IAUT app, **Add system** and scan it. The app redeems the code (`POST /api/v1/pair`) and
+   stores the returned device key. The kernel accepts this only from the home network: on the LAN,
+   or through the tunnel when the request comes from the home's own public IP (Cloudflare's
+   `Cf-Connecting-Ip` equals the address the kernel sees at `https://1.1.1.1/cdn-cgi/trace`: same
+   IPv4, or same IPv6 /64). The hosted web app needs the second case, see below.
 3. Sign in once. From then on the app sends the key (`X-Iaut-Device`) with every call, tries the
    home address first and falls back to the public one.
 
@@ -152,6 +155,34 @@ and phones and laptops use a random MAC per Wi-Fi network, so it cannot identify
 domain. The app updates the stored public address whenever it reaches the kernel (`/api/v1/system`
 returns `publicUrl`), e.g. the next time the device is at home; scanning the addresses QR on the
 Remote access page also updates it. Named tunnels keep their hostname; only quick tunnels change.
+
+### Hosted web app (PWA)
+
+The UI is a Progressive Web App: open it in a phone's browser and choose *Add to Home screen* /
+*Install* to get an app icon, a full-screen window and offline start-up. The kernel serves it on
+the LAN (`http://<pi>:8080`), but the same build can also be hosted for free on a static host, so
+devices don't need to know the home address. When a new version is deployed, the app shows
+*A new version of IAUT is available → Reload*.
+
+- **Cloudflare Pages**: *Workers & Pages → Create → Pages → Connect to Git*, pick this repository,
+  build command `cd web && npm ci --force && npx ng build --configuration production`, output directory
+  `web/dist/local-frontend/browser`, environment variable `NODE_VERSION=22`. Unknown paths fall back to `index.html` automatically.
+- **GitHub Pages**: in the repository settings set *Pages → Source* to **GitHub Actions** and add the
+  repository variable `PAGES_ENABLED=true`. [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
+  then builds with `--base-href /<repo>/` and publishes on every push to `main` that touches `web/`
+  (or run it manually).
+
+The hosted app holds no data: the systems you add, sessions and device keys stay in that browser's
+storage, and it talks to each kernel directly.
+
+**HTTPS limitation.** A page served over HTTPS may not call plain `http://` addresses (browsers
+block it as *mixed content*), so the hosted app cannot use the kernel's LAN address, even at home.
+It uses the tunnel instead: turn on **Remote access**, then pair each device while it is on the home
+Wi-Fi (the kernel recognises the home public IP, see above). Systems with only an `http://` address
+show *Can't reach this system from here*; use the kernel's own page (`http://<pi>:8080`) for them.
+Caveats of the home-IP check: on carrier-grade NAT, neighbours can share your public IPv4 (they
+would still need a fresh 10-minute code from your account); with IPv6 the kernel's machine needs
+IPv6 too.
 
 ## Production build
 

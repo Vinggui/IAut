@@ -169,7 +169,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 		} else {
 			k.Remote.Apply(rc)
 		}
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote)
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetHomeNetwork(remote.NewHomeIP(remote.DefaultTraceURLs))
 		k.srv = &http.Server{Handler: k.api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

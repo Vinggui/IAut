@@ -112,10 +112,10 @@ paths:
   /pair:
     post:
       security: []
-      summary: "Redeem a one-time pairing code {code,name} on the LOCAL network (refused through the tunnel). Returns the device key once: {key, device, system, publicUrl}"
-      responses: { "201": { description: paired }, "400": { description: code invalid or expired }, "403": { description: came through the tunnel } }
+      summary: "Redeem a one-time pairing code {code,name} from the home network: on the LAN, or through the tunnel only from the home public IP (same IPv4 / IPv6 /64). Returns the device key once: {key, device, system, publicUrl}"
+      responses: { "201": { description: paired }, "400": { description: code invalid or expired }, "403": { description: not from the home network } }
   /me/pairing:
-    post: { summary: "Create a 10-minute one-time pairing code for one of my phones (local network only). Replaces my previous code", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" }, "403": { description: came through the tunnel } } }
+    post: { summary: "Create a 10-minute one-time pairing code for one of my devices (home network only: LAN, or tunnel from the home public IP). Replaces my previous code", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" }, "403": { description: not from the home network } } }
   /me/devices:
     get: { summary: "My paired devices (current=true for the one making the request)", responses: { "200": { description: ok } } }
   /me/devices/{id}:

@@ -1,0 +1,43 @@
+# Publishes the web app (PWA) on GitHub Pages. Opt-in: set Pages -> Source to "GitHub Actions" and
+# add the repository variable PAGES_ENABLED=true.
+name: pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yml']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --force
+      - run: npx ng build --configuration production --base-href "/${{ github.event.repository.name }}/"
+      # GitHub Pages has no SPA fallback: serve the app for unknown paths too.
+      - run: cp dist/local-frontend/browser/index.html dist/local-frontend/browser/404.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist/local-frontend/browser
+      - id: deployment
+        uses: actions/deploy-pages@v4

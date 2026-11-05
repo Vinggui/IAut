@@ -39,6 +39,7 @@ type Server struct {
 	hub     DeviceHub
 	engine  RuleEngine
 	remote  RemoteAccess
+	home    HomeNetwork
 	done    chan struct{}
 	once    sync.Once
 	info    Info
