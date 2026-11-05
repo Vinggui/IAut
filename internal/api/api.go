@@ -52,7 +52,10 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux(), done: make(chan struct{})}
 	m := s.mux
 	m.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
-	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { write(w, 200, s.info) })
+	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) {
+		// publicUrl lets paired apps learn a new tunnel address whenever they reach the system.
+		write(w, 200, map[string]string{"id": s.info.ID, "name": s.info.Name, "publicUrl": s.publicURL()})
+	})
 	m.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		w.Write(openapiSpec)
@@ -79,6 +82,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("GET /api/v1/drivers", s.authed(s.listDrivers))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	s.registerAI()
+	s.registerPairing()
 	return s
 }
 
@@ -124,7 +128,7 @@ func (s *Server) Handler() http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Origin") != "" {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", "*")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+DeviceHeader)
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -143,12 +147,18 @@ func (s *Server) Handler() http.Handler {
 				"to web/dist/local-frontend/browser. The API is at /api/v1/.\n")
 			return
 		}
+		r, ok := s.gateTunnel(w, r)
+		if !ok {
+			return
+		}
 		s.mux.ServeHTTP(w, r)
 	})
 }
 
 type problem struct {
 	Error string `json:"error"`
+	// Code is a stable machine-readable reason for the few errors clients act on.
+	Code string `json:"code,omitempty"`
 }
 
 func write(w http.ResponseWriter, code int, v any) {
@@ -159,7 +169,7 @@ func write(w http.ResponseWriter, code int, v any) {
 	}
 }
 
-func fail(w http.ResponseWriter, code int, msg string) { write(w, code, problem{msg}) }
+func fail(w http.ResponseWriter, code int, msg string) { write(w, code, problem{Error: msg}) }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -204,6 +214,11 @@ func (s *Server) authed(h principalHandler) http.HandlerFunc {
 			} else {
 				fail(w, 500, "internal error")
 			}
+			return
+		}
+		// Through the tunnel a phone acts only for the account it was paired with.
+		if d := pairedDevice(r); d != nil && d.UserID != p.User.ID {
+			write(w, 403, problem{Error: "this device is paired with another account", Code: "device_account"})
 			return
 		}
 		h(w, r, p)
@@ -273,6 +288,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var c credentials
 	if !decode(w, r, &c) {
 		return
+	}
+	if d := pairedDevice(r); d != nil {
+		if u, err := s.st.GetUserByName(r.Context(), c.Name); err != nil || u.ID != d.UserID {
+			fail(w, 401, "invalid credentials")
+			return
+		}
 	}
 	secret, u, err := s.au.Login(r.Context(), c.Name, c.Password)
 	switch {

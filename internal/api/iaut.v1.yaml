@@ -41,11 +41,15 @@ components:
         displayName: { type: string }
 security:
   - bearer: []
+# Requests that arrive through the remote tunnel (Cloudflare adds Cf-Connecting-Ip) must also carry
+# X-Iaut-Device: <paired device key>, or every /api call answers 401 {code: device_required}. The key
+# is issued by /pair on the local network, lasts 180 days and is renewed on each use; through the
+# tunnel it only works for the account that paired it (403 {code: device_account} otherwise).
 paths:
   /healthz:
     get: { security: [], summary: Liveness probe, responses: { "200": { description: ok } } }
   /system:
-    get: { security: [], summary: "System identity {id,name} used by clients paired with several systems", responses: { "200": { description: ok } } }
+    get: { security: [], summary: "System identity {id,name,publicUrl} used by clients paired with several systems; publicUrl is the current tunnel address (empty when off)", responses: { "200": { description: ok } } }
   /setup:
     get: { security: [], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
     post:
@@ -105,6 +109,21 @@ paths:
     put: { summary: "Save AI settings (admin). Blank apiKey keeps the stored key; clearKey removes it. Modes: disabled, local, local_proxy, external. Autonomy: query, actuate, full", responses: { "200": { description: saved }, "400": { description: invalid } } }
   /ai/chat:
     post: { summary: "Chat with the assistant (admin). Placeholder: returns {noop:true} until the AI gateway exists", responses: { "200": { description: ok } } }
+  /pair:
+    post:
+      security: []
+      summary: "Redeem a one-time pairing code {code,name} on the LOCAL network (refused through the tunnel). Returns the device key once: {key, device, system, publicUrl}"
+      responses: { "201": { description: paired }, "400": { description: code invalid or expired }, "403": { description: came through the tunnel } }
+  /me/pairing:
+    post: { summary: "Create a 10-minute one-time pairing code for one of my phones (local network only). Replaces my previous code", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" }, "403": { description: came through the tunnel } } }
+  /me/devices:
+    get: { summary: "My paired devices (current=true for the one making the request)", responses: { "200": { description: ok } } }
+  /me/devices/{id}:
+    delete: { summary: Unpair one of my devices, responses: { "204": { description: ok } } }
+  /paired-devices:
+    get: { summary: "All paired devices (admin)", responses: { "200": { description: ok } } }
+  /paired-devices/{id}:
+    delete: { summary: "Unpair any device (admin)", responses: { "204": { description: ok } } }
   /remote:
     get: { summary: "Remote access settings and live tunnel status (admin). The tunnel token is never returned, only hasToken", responses: { "200": { description: "provider, mode, hostname, hasToken, status {provider,state,url,error,since}, viaTunnel" } } }
     put: { summary: "Save and apply remote access (admin). provider none|cloudflare, mode named|quick; blank token keeps the stored one, clearToken removes it", responses: { "200": { description: saved }, "400": { description: invalid } } }

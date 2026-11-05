@@ -124,6 +124,17 @@ var migrations = []string{
 		key TEXT PRIMARY KEY,
 		value TEXT NOT NULL
 	);`,
+	`CREATE TABLE paired_devices (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		last_used_at INTEGER,
+		last_ip TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX paired_devices_user ON paired_devices(user_id);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

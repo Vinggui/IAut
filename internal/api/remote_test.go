@@ -1,9 +1,6 @@
 package api
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -86,27 +83,22 @@ func TestRemoteConfigAdminOnlyValidationAndWriteOnlyToken(t *testing.T) {
 
 func TestFirstSetupIsRefusedThroughTheTunnel(t *testing.T) {
 	e, _ := newRemoteEnv(t)
-	body := `{"name":"owner","password":"password1"}`
-	req := httptest.NewRequest("POST", "/api/v1/setup", strings.NewReader(body))
-	req.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
-	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("setup through the tunnel must be refused, got %d", rec.Code)
+	body := map[string]string{"name": "owner", "password": "password1"}
+	// Without a paired device the tunnel refuses everything; even a valid device key cannot run setup
+	// (none can exist before setup anyway, so only the gate answers).
+	if code, m, _ := e.tunnel("POST", "/api/v1/setup", "", "", body); code != 401 || m["code"] != "device_required" {
+		t.Fatalf("setup through the tunnel must be refused, got %d %v", code, m)
 	}
 	// Still possible from the local network.
-	e.expect(201, "POST", "/api/v1/setup", "", map[string]string{"name": "owner", "password": "password1"})
+	e.expect(201, "POST", "/api/v1/setup", "", body)
 }
 
 func TestRemoteViewFlagsTunnelRequests(t *testing.T) {
 	e, _ := newRemoteEnv(t)
 	admin := e.adminToken()
-	req := httptest.NewRequest("GET", "/api/v1/remote", nil)
-	req.Header.Set("Authorization", "Bearer "+admin)
-	req.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
-	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, req)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"viaTunnel":true`) {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	key := e.pairDevice(admin, "root")
+	code, m, raw := e.tunnel("GET", "/api/v1/remote", admin, key, nil)
+	if code != 200 || m["viaTunnel"] != true {
+		t.Fatalf("%d %s", code, raw)
 	}
 }

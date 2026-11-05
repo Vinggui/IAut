@@ -100,6 +100,8 @@ type Service struct {
 	cfg Config
 	mu  sync.Mutex
 	att map[string]*attempt
+	// codes holds pending pairing codes by hash; they are short-lived, so a restart may drop them.
+	codes map[string]pairing
 }
 
 func New(st *store.Store, cfg Config) *Service {
@@ -115,7 +117,7 @@ func New(st *store.Store, cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Service{st: st, cfg: cfg, att: map[string]*attempt{}}
+	return &Service{st: st, cfg: cfg, att: map[string]*attempt{}, codes: map[string]pairing{}}
 }
 
 // Login verifies credentials and returns a session secret.
