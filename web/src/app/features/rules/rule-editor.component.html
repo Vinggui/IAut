@@ -76,8 +76,12 @@
               [style.height.px]="NODE_H"
               [attr.data-testid]="'node-' + n.id"
               (click)="select(n.id); $event.stopPropagation()"
+              (pointerdown)="dragStart($event, n)"
+              (pointermove)="dragMove($event)"
+              (pointerup)="dragEnd()"
+              (pointercancel)="dragEnd()"
             >
-              <div class="node-head" (pointerdown)="dragStart($event, n)" (pointermove)="dragMove($event)" (pointerup)="dragEnd()" (pointercancel)="dragEnd()">
+              <div class="node-head">
                 <mat-icon>{{ icon(n.type) }}</mat-icon>
                 <span>{{ label(n.type) | translate }}</span>
               </div>

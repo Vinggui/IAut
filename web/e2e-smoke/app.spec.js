@@ -690,6 +690,42 @@ test('rule editor: loads an existing rule, drags a block and removes a link', as
   await expect(page.getByTestId('node-n1')).toHaveCount(0);
 });
 
+test('rule editor: a block drags from anywhere on it, a tap only selects, link dots keep priority', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.rules = [structuredClone(demoRule)];
+  await seedSession(page);
+  await page.goto('/rules/r1');
+  const node = page.getByTestId('node-n2');
+  await expect(node).toBeVisible();
+
+  // A tap on the body selects the block without changing the rule.
+  await node.locator('.node-body').click();
+  await expect(node).toHaveClass(/\bsel\b/);
+  await expect(page.getByTestId('unsaved')).toHaveCount(0);
+
+  // Pressing the body and moving drags the block.
+  const before = await node.boundingBox();
+  const body = await node.locator('.node-body').boundingBox();
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(body.x + body.width / 2 + 60, body.y + body.height / 2 + 50, { steps: 5 });
+  await page.mouse.up();
+  const moved = await node.boundingBox();
+  expect(Math.round(moved.x - before.x)).toBeGreaterThan(40);
+  expect(Math.round(moved.y - before.y)).toBeGreaterThan(30);
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+
+  // Pressing its output dot draws a link instead of moving the block.
+  const out = await page.getByTestId('out-n2').boundingBox();
+  await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(out.x + 70, out.y + 90, { steps: 5 });
+  await page.mouse.up();
+  const still = await node.boundingBox();
+  expect(Math.round(still.x)).toBe(Math.round(moved.x));
+  expect(Math.round(still.y)).toBe(Math.round(moved.y));
+});
+
 test('saving a rule the kernel rejects shows its explanation', async ({ page }) => {
   await mockKernel(page);
   await page.route('**/api/v1/rules', async (route) => {

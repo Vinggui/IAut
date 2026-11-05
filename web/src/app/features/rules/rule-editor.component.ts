@@ -98,7 +98,7 @@ export class RuleEditorComponent implements OnInit {
   protected readonly linkDrag = signal<{ from: string; branch?: 'true' | 'false'; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null);
   private readonly canvasEl = viewChild<ElementRef<HTMLElement>>('canvas');
   private suppressClick = false;
-  private drag: { id: string; px: number; py: number; nx: number; ny: number } | null = null;
+  private drag: { id: string; px: number; py: number; nx: number; ny: number; moved: boolean } | null = null;
 
   ngOnInit(): void {
     void this.init();
@@ -265,9 +265,13 @@ export class RuleEditorComponent implements OnInit {
   }
 
   // Dragging uses pointer events so mouse, touch and pen behave the same.
+  /** A block moves when pressed anywhere on it; its link dots and any controls keep their own behaviour. */
   protected dragStart(ev: PointerEvent, n: RuleNode): void {
+    if (ev.button !== 0 || (ev.target as HTMLElement).closest('button, input, select, textarea, a, .port')) {
+      return;
+    }
     (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
-    this.drag = { id: n.id, px: ev.clientX, py: ev.clientY, nx: n.x, ny: n.y };
+    this.drag = { id: n.id, px: ev.clientX, py: ev.clientY, nx: n.x, ny: n.y, moved: false };
     this.select(n.id);
   }
 
@@ -276,6 +280,11 @@ export class RuleEditorComponent implements OnInit {
     if (!d) {
       return;
     }
+    // A tap with a slightly shaky finger only selects the block.
+    if (!d.moved && Math.hypot(ev.clientX - d.px, ev.clientY - d.py) < 4) {
+      return;
+    }
+    d.moved = true;
     const x = Math.max(0, Math.round(d.nx + ev.clientX - d.px));
     const y = Math.max(0, Math.round(d.ny + ev.clientY - d.py));
     this.nodes.update((l) => l.map((n) => (n.id === d.id ? { ...n, x, y } : n)));
