@@ -52,7 +52,7 @@ paths:
       security: []
       summary: Create the first admin (only while no users exist)
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
-      responses: { "201": { description: created }, "409": { description: setup already completed } }
+      responses: { "201": { description: created }, "403": { description: "request came through the remote tunnel (Cf-Connecting-Ip); finish setup locally" }, "409": { description: setup already completed } }
   /auth/login:
     post:
       security: []
@@ -105,6 +105,9 @@ paths:
     put: { summary: "Save AI settings (admin). Blank apiKey keeps the stored key; clearKey removes it. Modes: disabled, local, local_proxy, external. Autonomy: query, actuate, full", responses: { "200": { description: saved }, "400": { description: invalid } } }
   /ai/chat:
     post: { summary: "Chat with the assistant (admin). Placeholder: returns {noop:true} until the AI gateway exists", responses: { "200": { description: ok } } }
+  /remote:
+    get: { summary: "Remote access settings and live tunnel status (admin). The tunnel token is never returned, only hasToken", responses: { "200": { description: "provider, mode, hostname, hasToken, status {provider,state,url,error,since}, viaTunnel" } } }
+    put: { summary: "Save and apply remote access (admin). provider none|cloudflare, mode named|quick; blank token keeps the stored one, clearToken removes it", responses: { "200": { description: saved }, "400": { description: invalid } } }
   /drivers:
     get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
   /audit:

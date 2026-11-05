@@ -38,6 +38,7 @@ type Server struct {
 	webDir  string
 	hub     DeviceHub
 	engine  RuleEngine
+	remote  RemoteAccess
 	done    chan struct{}
 	once    sync.Once
 	info    Info
@@ -235,6 +236,11 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	// Creating the first admin must happen at home: through a tunnel anyone could claim the system.
+	if viaTunnel(r) {
+		fail(w, 403, "finish the first setup on your local network")
+		return
+	}
 	var c credentials
 	if !decode(w, r, &c) {
 		return

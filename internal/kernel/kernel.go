@@ -20,6 +20,7 @@ import (
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/automation"
 	"github.com/Vinggui/iaut/internal/devices"
+	"github.com/Vinggui/iaut/internal/remote"
 	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
@@ -43,6 +44,7 @@ type Config struct {
 	RuntimeDir       string         `json:"runtime_dir"`
 	Listen           string         `json:"listen"` // HTTP address, "" disables the API
 	BackupOnShutdown bool           `json:"backup_on_shutdown"`
+	Cloudflared      string         `json:"cloudflared"` // cloudflared binary for remote access; "" looks it up in PATH
 	Drivers          []DriverConfig `json:"drivers"`
 }
 
@@ -84,6 +86,8 @@ type Kernel struct {
 	St  *store.Store
 	Au  *auth.Service
 	srv *http.Server
+	// Remote keeps the optional tunnel to the outside; nil when the API is disabled.
+	Remote *remote.Manager
 	// Addr is the bound API address once Run has started listening.
 	Addr chan string
 }
@@ -159,7 +163,13 @@ func (k *Kernel) Run(ctx context.Context) error {
 		} else if _, err := os.Stat(filepath.Join(k.cfg.WebDir, "index.html")); err != nil {
 			k.log.Warn("web_dir has no index.html: build the web app first", "web_dir", k.cfg.WebDir)
 		}
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng)
+		k.Remote = remote.NewManager(originURL(ln.Addr()), remote.NewCloudflareFactory(k.cfg.Cloudflared), k.log)
+		if rc, err := api.LoadRemoteConfig(ctx, k.St); err != nil {
+			k.log.Error("remote access config unreadable; remote access stays off", "err", err)
+		} else {
+			k.Remote.Apply(rc)
+		}
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote)
 		k.srv = &http.Server{Handler: k.api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -179,6 +189,9 @@ func (k *Kernel) Shutdown(reason string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	k.log.Info("kernel closing", "reason", reason)
+	if k.Remote != nil {
+		k.Remote.Stop()
+	}
 	if k.api != nil {
 		k.api.Stop()
 	}
@@ -200,4 +213,17 @@ func (k *Kernel) Shutdown(reason string) error {
 	}
 	k.Sup.Stop(ctx, reason)
 	return k.St.Close()
+}
+
+// originURL is the local address a tunnel forwards to. A wildcard listen address is reached
+// through loopback.
+func originURL(a net.Addr) string {
+	host, port, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return "http://" + a.String()
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
