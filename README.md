@@ -106,7 +106,7 @@ manage users, per-zone permissions and zones.
 
 ### Remote access (optional, no open ports)
 
-Everything works on your home network without this. To reach the system from a phone anywhere,
+Everything works on your home network without this. To reach the system from any device, anywhere,
 admins open **Remote access** and turn on a **Cloudflare Tunnel**: the kernel runs `cloudflared`,
 which keeps an *outgoing* connection to Cloudflare, so no router port is opened and HTTPS ends at
 Cloudflare's edge.
@@ -127,30 +127,30 @@ addresses (`iaut://pair?url=...&public=...&sys=...`); these only tell the app wh
 they grant no access. The tunnel token is write-only. It is kept in the kernel's database
 (encryption of stored secrets comes with the backup phase).
 
-#### Paired phones: the public address is closed to strangers
+#### Paired devices: the public address is closed to strangers
 
 Through the tunnel the kernel answers `/api` calls only from **paired devices**; anyone else gets
 `401 {"code": "device_required"}` before reaching the sign-in, so the public domain cannot be used
 to guess passwords. Pairing always starts at home:
 
-1. On the home network, open **My account → Pair a phone**. The kernel creates a one-time code
+1. On the home network, open **My account → Pair a device**. The kernel creates a one-time code
    (valid 10 minutes) shown as a QR (`iaut://pair?url=<home>&public=<tunnel>&sys=<id>&code=iautp_…`).
 2. In the IAUT app, **Add system** and scan it. The app redeems the code at the home address
    (`POST /api/v1/pair`, refused through the tunnel) and stores the returned device key.
 3. Sign in once. From then on the app sends the key (`X-Iaut-Device`) with every call, tries the
    home address first and falls back to the public one.
 
-A key belongs to one account (the phone can hold keys for several accounts and systems), lasts
+A key belongs to one account (a device can hold keys for several accounts and systems), lasts
 **6 months and is renewed on every use**, and can be removed by its owner (*My account*) or by an
 admin (*Remote access → Paired devices*), which blocks it immediately. The first-admin setup is
 also refused through the tunnel. Normal sign-in, lockout and permissions still apply on top.
 
-Why not the phone's MAC address: it never crosses the internet (the kernel only sees Cloudflare),
-and phones use a random MAC per Wi-Fi network, so it cannot identify a phone outside the house.
+Why not the device's MAC address: it never crosses the internet (the kernel only sees Cloudflare),
+and phones and laptops use a random MAC per Wi-Fi network, so it cannot identify a device outside the house.
 
 **If the public domain changes**, nothing needs re-pairing: keys are tied to the system, not to the
 domain. The app updates the stored public address whenever it reaches the kernel (`/api/v1/system`
-returns `publicUrl`), e.g. the next time the phone is at home; scanning the addresses QR on the
+returns `publicUrl`), e.g. the next time the device is at home; scanning the addresses QR on the
 Remote access page also updates it. Named tunnels keep their hostname; only quick tunnels change.
 
 ## Production build

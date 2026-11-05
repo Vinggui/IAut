@@ -97,7 +97,7 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		name = "Phone"
+		name = "Device"
 	}
 	if len([]rune(name)) > 64 {
 		name = string([]rune(name)[:64])

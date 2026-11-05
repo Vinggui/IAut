@@ -8,7 +8,7 @@ import { TranslateModule } from '@ngx-translate/core';
 
 import { PairedDevice } from '../core/models';
 
-/** List of phones paired for remote access, used on My account and (for admins) Remote access. */
+/** List of devices paired for remote access, used on My account and (for admins) Remote access. */
 @Component({
   selector: 'app-paired-devices',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -20,7 +20,7 @@ import { PairedDevice } from '../core/models';
       <ul class="list" data-testid="paired-list">
         @for (d of devices(); track d.id) {
           <li data-testid="paired-device">
-            <mat-icon class="lead">smartphone</mat-icon>
+            <mat-icon class="lead">devices</mat-icon>
             <div class="info">
               <strong>
                 {{ d.name }}

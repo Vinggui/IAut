@@ -515,7 +515,7 @@ test('away from home: a phone that was never paired is told to pair at home', as
   await expect(page.getByTestId('login-form')).toHaveCount(0);
 });
 
-test('my account: create a one-time pairing QR and manage my paired phones', async ({ page }) => {
+test('my account: create a one-time pairing QR and manage my paired devices', async ({ page }) => {
   const state = await mockKernel(page, { user: kid });
   await login(page, 'kid');
   await openSidebar(page);

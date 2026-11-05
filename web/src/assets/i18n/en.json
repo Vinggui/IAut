@@ -173,7 +173,7 @@
 		"scan": "Scan QR",
 		"pairFailed": "Could not reach an IAUT system at that address.",
 		"cameraDenied": "Camera access was denied.",
-		"codeFailed": "The system was added, but this phone could not be paired. Pairing codes only work on the home network."
+		"codeFailed": "The system was added, but this device could not be paired. Pairing codes only work on the home network."
 	},
 	"devices": {
 		"title": "Devices",
@@ -261,7 +261,7 @@
 		"title": "Remote access",
 		"loadFailed": "Could not load remote access settings.",
 		"settings": "Reach this system from outside",
-		"intro": "Optional. Local access always works; a tunnel lets phones connect from anywhere without opening router ports.",
+		"intro": "Optional. Local access always works; a tunnel lets your devices connect from anywhere without opening router ports.",
 		"provider": "Provider",
 		"provider_none": "Off (local network only)",
 		"provider_cloudflare": "Cloudflare Tunnel",
@@ -292,20 +292,20 @@
 		"copied": "Link copied",
 		"qrAlt": "QR code with the addresses of this system ({{url}})",
 		"noPublic": "The public address appears here once the tunnel is online.",
-		"pairFromAccount": "Outside the home network only paired phones can connect. Each person pairs their phone at home from My account → Pair a phone."
+		"pairFromAccount": "Outside the home network only paired devices can connect. Each person pairs their devices at home from My account → Pair a device."
 	},
 	"account": {
 		"title": "My account",
 		"viaPublic": "connected through the public address"
 	},
 	"pairing": {
-		"title": "Pair a phone",
-		"intro": "Lets your phone reach the system from outside the house.",
-		"how": "While on the home network, create a one-time code and scan it in the IAUT app (Add system). The phone stays paired for 6 months, renewed every time it is used.",
+		"title": "Pair a device",
+		"intro": "Lets a phone, tablet or computer reach the system from outside the house.",
+		"how": "While on the home network, create a one-time code and scan or paste it in the IAUT app on the other device (Add system). The device stays paired for 6 months, renewed every time it is used.",
 		"generate": "Create pairing code",
-		"step1": "Make sure the phone is on the home Wi‑Fi.",
-		"step2": "In the IAUT app, open Add system and scan this code.",
-		"step3": "Sign in with your account; the phone then also works from outside.",
+		"step1": "Make sure the device is on the home network.",
+		"step2": "In the IAUT app on that device, open Add system and scan this code (or paste the link).",
+		"step3": "Sign in with your account; the device then also works from outside.",
 		"expiresIn": "Code valid for {{time}}",
 		"expired": "This code has expired.",
 		"newCode": "New code",
@@ -313,21 +313,21 @@
 		"copied": "Pairing link copied. Keep it private: it works once.",
 		"done": "Done",
 		"qrAlt": "One-time pairing QR code",
-		"myDevices": "My paired phones",
-		"myDevicesHint": "Phones that can reach this system from outside with your account.",
+		"myDevices": "My paired devices",
+		"myDevicesHint": "Devices that can reach this system from outside with your account.",
 		"allDevices": "Paired devices",
-		"allDevicesHint": "Every phone allowed through the public address. Removing one blocks it immediately.",
-		"none": "No paired phones yet.",
+		"allDevicesHint": "Every device allowed through the public address. Removing one blocks it immediately.",
+		"none": "No paired devices yet.",
 		"thisDevice": "This device",
 		"lastUsed": "last used {{when}}",
 		"expires": "expires {{when}}",
 		"remove": "Unpair",
-		"removeTitle": "Unpair this phone?",
+		"removeTitle": "Unpair this device?",
 		"removeMessage": "\"{{name}}\" ({{user}}) will no longer reach the system from outside. It can be paired again at home.",
-		"removeSelf": "This is the phone you are using. It will be disconnected from the public address right away.",
-		"removed": "Phone unpaired",
-		"loadFailed": "Could not load the paired phones.",
-		"requiredTitle": "This phone is not paired",
-		"requiredBody": "From outside the house only paired phones can sign in. At home, open My account → Pair a phone and scan the code with this app."
+		"removeSelf": "This is the device you are using. It will be disconnected from the public address right away.",
+		"removed": "Device unpaired",
+		"loadFailed": "Could not load the paired devices.",
+		"requiredTitle": "This device is not paired",
+		"requiredBody": "From outside the house only paired devices can sign in. At home, open My account → Pair a device and scan or paste the code in this app."
 	}
 }
