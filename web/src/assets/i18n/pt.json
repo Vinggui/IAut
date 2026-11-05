@@ -94,7 +94,8 @@
 		"schedules": "Eventos",
 		"zones": "Zonas",
 		"users": "Usuários",
-		"switch": "Trocar de ambiente"
+		"switch": "Trocar de ambiente",
+		"remote": "Acesso remoto"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
@@ -227,7 +228,12 @@
 		"seconds": "Segundos",
 		"amount": "Aguardar",
 		"unitLabel": "Unidade",
-		"unit": { "seconds": "segundos", "minutes": "minutos", "hours": "horas", "days": "dias" },
+		"unit": {
+			"seconds": "segundos",
+			"minutes": "minutos",
+			"hours": "horas",
+			"days": "dias"
+		},
 		"daily": "todos os dias",
 		"loop": "Essa ligação criaria um ciclo.",
 		"removeBlock": "Remover bloco",
@@ -248,5 +254,41 @@
 		"block_condition_ifelse": "Se / senão",
 		"branch_true": "sim",
 		"branch_false": "não"
+	},
+	"remote": {
+		"title": "Acesso remoto",
+		"loadFailed": "Não foi possível carregar as configurações de acesso remoto.",
+		"settings": "Acesse este sistema de fora de casa",
+		"intro": "Opcional. O acesso local sempre funciona; um túnel permite que celulares se conectem de qualquer lugar sem abrir portas no roteador.",
+		"provider": "Provedor",
+		"provider_none": "Desligado (somente rede local)",
+		"provider_cloudflare": "Cloudflare Tunnel",
+		"mode": "Tipo de túnel",
+		"mode_named": "Túnel nomeado (seu domínio)",
+		"mode_quick": "Túnel rápido (somente testes)",
+		"hostname": "Endereço público",
+		"token": "Token do túnel",
+		"tokenStored": "Token salvo, deixe em branco para mantê-lo",
+		"removeToken": "Remover o token salvo",
+		"step1": "Crie uma conta gratuita na Cloudflare e adicione seu domínio.",
+		"step2": "Em Zero Trust → Networks → Tunnels, crie um túnel e copie o token.",
+		"step3": "Adicione um endereço público (ex.: casa.exemplo.com) com o serviço http://localhost:8080.",
+		"step4": "Instale o cloudflared nesta máquina e cole aqui o endereço e o token.",
+		"quickWarning": "Um túnel rápido recebe um endereço aleatório trycloudflare.com que muda a cada reinício e não tem garantia de disponibilidade. Use apenas para testes.",
+		"offHint": "O sistema só pode ser acessado na rede de casa.",
+		"cutWarning": "Você está conectado pelo túnel agora. Desligá-lo vai desconectar esta página.",
+		"state_off": "Desligado",
+		"state_starting": "Conectando…",
+		"state_online": "Online",
+		"state_error": "Problema",
+		"saved": "Acesso remoto salvo",
+		"pairing": "Parear um celular ou tablet",
+		"pairingHint": "Leia um código no app IAUT (Adicionar sistema) ou copie o link.",
+		"publicAddress": "De qualquer lugar",
+		"localAddress": "Em casa",
+		"copyLink": "Copiar link",
+		"copied": "Link de pareamento copiado",
+		"qrAlt": "QR code de pareamento para {{url}}",
+		"noPublic": "O endereço público aparece aqui quando o túnel estiver online."
 	}
 }

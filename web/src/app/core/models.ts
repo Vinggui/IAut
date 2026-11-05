@@ -116,3 +116,24 @@ export interface AiConfig {
   localConfigured: boolean;
   connected: boolean;
 }
+
+export type RemoteProvider = 'none' | 'cloudflare';
+export type RemoteMode = 'named' | 'quick';
+export type RemoteState = 'off' | 'starting' | 'online' | 'error';
+
+export interface RemoteStatus {
+  provider: RemoteProvider;
+  state: RemoteState;
+  url?: string;
+  error?: string;
+  since?: string;
+}
+
+export interface RemoteConfig {
+  provider: RemoteProvider;
+  mode: RemoteMode;
+  hostname: string;
+  hasToken: boolean;
+  status: RemoteStatus;
+  viaTunnel: boolean;
+}

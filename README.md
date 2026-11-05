@@ -104,6 +104,30 @@ by probing that endpoint on its own origin.
 On first open you are asked to create the admin account; afterwards you sign in, and admins can
 manage users, per-zone permissions and zones.
 
+### Remote access (optional, no open ports)
+
+Everything works on your home network without this. To reach the system from a phone anywhere,
+admins open **Remote access** and turn on a **Cloudflare Tunnel**: the kernel runs `cloudflared`,
+which keeps an *outgoing* connection to Cloudflare, so no router port is opened and HTTPS ends at
+Cloudflare's edge.
+
+1. Install `cloudflared` on the machine running the kernel (Raspberry Pi, Ubuntu and WSL all
+   work): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/.
+   If it is not in `PATH`, set `"cloudflared": "/path/to/cloudflared"` in `iaut.json`.
+2. **Named tunnel** (permanent, your own domain). In the Cloudflare dashboard (*Zero Trust →
+   Networks → Tunnels*), create a tunnel, add a public hostname such as `home.example.com` with service
+   `http://localhost:8080` (your kernel's port), and copy the tunnel token. Paste the hostname and
+   token in IAUT and save.
+3. **Quick tunnel** (testing only). No account needed. You get a random `*.trycloudflare.com`
+   address that changes on every restart.
+
+The page shows the live status (*Connecting…*, *Online*, *Problem* with cloudflared's last error;
+the kernel restarts cloudflared with back-off). Once online it shows a pairing QR code
+(`iaut://pair?url=...`) to add the system in the app, plus a QR for the local address. The tunnel
+token is write-only. It is kept in the kernel's database (encryption of stored secrets comes with
+the backup phase). For safety, the first-admin setup is refused through the tunnel: create the admin
+at home. Normal sign-in, lockout and permissions apply to remote users exactly as on the LAN.
+
 ## Production build
 
 ```bash

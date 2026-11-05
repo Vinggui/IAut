@@ -94,7 +94,8 @@
 		"schedules": "Schedules",
 		"zones": "Zones",
 		"users": "Users",
-		"switch": "Switch environment"
+		"switch": "Switch environment",
+		"remote": "Remote access"
 	},
 	"notFound": {
 		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
@@ -227,7 +228,12 @@
 		"seconds": "Seconds",
 		"amount": "Wait for",
 		"unitLabel": "Unit",
-		"unit": { "seconds": "seconds", "minutes": "minutes", "hours": "hours", "days": "days" },
+		"unit": {
+			"seconds": "seconds",
+			"minutes": "minutes",
+			"hours": "hours",
+			"days": "days"
+		},
 		"daily": "every day",
 		"loop": "That link would create a loop.",
 		"removeBlock": "Remove block",
@@ -248,5 +254,41 @@
 		"block_condition_ifelse": "If / else",
 		"branch_true": "yes",
 		"branch_false": "no"
+	},
+	"remote": {
+		"title": "Remote access",
+		"loadFailed": "Could not load remote access settings.",
+		"settings": "Reach this system from outside",
+		"intro": "Optional. Local access always works; a tunnel lets phones connect from anywhere without opening router ports.",
+		"provider": "Provider",
+		"provider_none": "Off (local network only)",
+		"provider_cloudflare": "Cloudflare Tunnel",
+		"mode": "Tunnel type",
+		"mode_named": "Named tunnel (your domain)",
+		"mode_quick": "Quick tunnel (testing only)",
+		"hostname": "Public hostname",
+		"token": "Tunnel token",
+		"tokenStored": "Token saved, leave blank to keep it",
+		"removeToken": "Remove the saved token",
+		"step1": "Create a free Cloudflare account and add your domain.",
+		"step2": "In Zero Trust → Networks → Tunnels, create a tunnel and copy its token.",
+		"step3": "Add a public hostname (e.g. home.example.com) with service http://localhost:8080.",
+		"step4": "Install cloudflared on this machine, then paste the hostname and token here.",
+		"quickWarning": "A quick tunnel gets a random trycloudflare.com address that changes on every restart and has no uptime guarantee. Use it only to try things out.",
+		"offHint": "The system is only reachable on your home network.",
+		"cutWarning": "You are connected through the tunnel right now. Turning it off will disconnect this page.",
+		"state_off": "Off",
+		"state_starting": "Connecting…",
+		"state_online": "Online",
+		"state_error": "Problem",
+		"saved": "Remote access saved",
+		"pairing": "Pair a phone or tablet",
+		"pairingHint": "Scan a code in the IAUT app (Add system) or copy the link.",
+		"publicAddress": "From anywhere",
+		"localAddress": "At home",
+		"copyLink": "Copy link",
+		"copied": "Pairing link copied",
+		"qrAlt": "Pairing QR code for {{url}}",
+		"noPublic": "The public address appears here once the tunnel is online."
 	}
 }

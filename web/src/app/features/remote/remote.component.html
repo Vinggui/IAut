@@ -1,0 +1,134 @@
+<section class="page remote">
+  <header class="page-header">
+    <h1 class="iaut-headline">{{ 'remote.title' | translate }}</h1>
+  </header>
+
+  @if (loading()) {
+    <div class="skeletons" data-testid="remote-loading" role="status" [attr.aria-label]="'common.loading' | translate">
+      <app-skeleton width="100%" height="14rem" />
+      <app-skeleton width="100%" height="10rem" />
+    </div>
+  } @else if (failed()) {
+    <div class="empty" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <p>{{ 'remote.loadFailed' | translate }}</p>
+      <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
+    </div>
+  } @else {
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>{{ 'remote.settings' | translate }}</mat-card-title>
+        <mat-card-subtitle>{{ 'remote.intro' | translate }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        <form class="grid" [formGroup]="form" (submit)="$event.preventDefault(); save()" id="remote-form">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>{{ 'remote.provider' | translate }}</mat-label>
+            <mat-select [value]="provider()" (selectionChange)="provider.set($event.value)" data-testid="remote-provider">
+              @for (p of providers; track p) {
+                <mat-option [value]="p">{{ 'remote.provider_' + p | translate }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (provider() === 'cloudflare') {
+            <mat-form-field subscriptSizing="dynamic">
+              <mat-label>{{ 'remote.mode' | translate }}</mat-label>
+              <mat-select [value]="mode()" (selectionChange)="mode.set($event.value)" data-testid="remote-mode">
+                @for (m of modes; track m) {
+                  <mat-option [value]="m">{{ 'remote.mode_' + m | translate }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            @if (mode() === 'named') {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'remote.hostname' | translate }}</mat-label>
+                <input matInput formControlName="hostname" placeholder="home.example.com" autocomplete="off" data-testid="remote-hostname" />
+              </mat-form-field>
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'remote.token' | translate }}</mat-label>
+                <input matInput type="password" autocomplete="off" formControlName="token" [placeholder]="config()?.hasToken ? ('remote.tokenStored' | translate) : ''" data-testid="remote-token" />
+              </mat-form-field>
+              @if (config()?.hasToken) {
+                <mat-checkbox formControlName="clearToken">{{ 'remote.removeToken' | translate }}</mat-checkbox>
+              }
+              <ol class="steps wide" data-testid="remote-steps">
+                <li>{{ 'remote.step1' | translate }}</li>
+                <li>{{ 'remote.step2' | translate }}</li>
+                <li>{{ 'remote.step3' | translate }}</li>
+                <li>{{ 'remote.step4' | translate }}</li>
+              </ol>
+            } @else {
+              <p class="warn wide" data-testid="remote-quick-warning"><mat-icon>warning</mat-icon>{{ 'remote.quickWarning' | translate }}</p>
+            }
+          } @else {
+            <p class="hint wide">{{ 'remote.offHint' | translate }}</p>
+          }
+
+          @if (config()?.viaTunnel && provider() === 'none') {
+            <p class="warn wide" data-testid="remote-cut-warning"><mat-icon>link_off</mat-icon>{{ 'remote.cutWarning' | translate }}</p>
+          }
+        </form>
+      </mat-card-content>
+      <mat-card-actions>
+        <span class="status" [class]="'s-' + state()" data-testid="remote-status" role="status">
+          @if (state() === 'starting') {
+            <mat-spinner diameter="16" />
+          } @else {
+            <mat-icon>{{ state() === 'online' ? 'cloud_done' : state() === 'error' ? 'error' : 'cloud_off' }}</mat-icon>
+          }
+          {{ 'remote.state_' + state() | translate }}
+        </span>
+        <span class="spacer"></span>
+        <button mat-flat-button type="submit" form="remote-form" [disabled]="saving()" data-testid="remote-save">
+          @if (saving()) {
+            <mat-spinner diameter="18" />
+          } @else {
+            <mat-icon>save</mat-icon>
+          }
+          {{ 'common.save' | translate }}
+        </button>
+      </mat-card-actions>
+      @if (state() === 'error' && config()?.status?.error) {
+        <p class="error" data-testid="remote-error">{{ config()?.status?.error }}</p>
+      }
+    </mat-card>
+
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>{{ 'remote.pairing' | translate }}</mat-card-title>
+        <mat-card-subtitle>{{ 'remote.pairingHint' | translate }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content class="codes">
+        @if (publicUrl()) {
+          <figure data-testid="remote-public-qr">
+            @if (publicQr()) {
+              <img [src]="publicQr()" width="192" height="192" [alt]="'remote.qrAlt' | translate: { url: publicUrl() }" />
+            }
+            <figcaption>
+              <strong>{{ 'remote.publicAddress' | translate }}</strong>
+              <a [href]="publicUrl()" target="_blank" rel="noopener">{{ publicUrl() }}</a>
+              <button mat-button type="button" (click)="copy(publicUrl())"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
+            </figcaption>
+          </figure>
+        }
+        @if (localUrl()) {
+          <figure data-testid="remote-local-qr">
+            @if (localQr()) {
+              <img [src]="localQr()" width="192" height="192" [alt]="'remote.qrAlt' | translate: { url: localUrl() }" />
+            }
+            <figcaption>
+              <strong>{{ 'remote.localAddress' | translate }}</strong>
+              <span>{{ localUrl() }}</span>
+              <button mat-button type="button" (click)="copy(localUrl())"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
+            </figcaption>
+          </figure>
+        }
+        @if (!publicUrl()) {
+          <p class="hint">{{ 'remote.noPublic' | translate }}</p>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</section>

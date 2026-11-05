@@ -24,6 +24,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
     aiSaved: [], chats: [],
+    remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
+    remoteSaved: [], remoteNext: null,
     rules: [], saved: [], dry: null, commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -92,6 +94,22 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
         localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && !!body.local.endpoint, connected: false };
       return send(route, 200, state.ai);
+    }
+    if (path === '/remote' && m === 'GET') {
+      // A tunnel that was "starting" comes online on the next poll.
+      if (state.remoteNext) { state.remote = { ...state.remote, status: state.remoteNext }; state.remoteNext = null; }
+      return send(route, 200, state.remote);
+    }
+    if (path === '/remote' && m === 'PUT') {
+      state.remoteSaved.push(body);
+      const token = body.clearToken ? false : !!body.token || state.remote.hasToken;
+      const host = (body.hostname || '').replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase();
+      if (body.provider === 'cloudflare' && body.mode === 'named' && !token) return send(route, 400, { error: 'a named tunnel needs its token (from the Cloudflare dashboard)' });
+      const on = body.provider !== 'none';
+      state.remote = { ...state.remote, provider: body.provider, mode: body.mode, hostname: host, hasToken: token,
+        status: on ? { provider: body.provider, state: 'starting' } : { provider: 'none', state: 'off' } };
+      state.remoteNext = on ? { provider: body.provider, state: 'online', url: body.mode === 'quick' ? 'https://random-words.trycloudflare.com' : 'https://' + host } : null;
+      return send(route, 200, state.remote);
     }
     if (path === '/ai/chat') { state.chats.push(body.message); return send(route, 200, { noop: true, reply: '' }); }
     if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
@@ -335,7 +353,7 @@ test('standalone: pair a second system, pick between systems and switch environm
   await expect(page).toHaveURL(/\/systems$/);
   await expect(page.getByTestId('system-sys-home')).toContainText('Beach House');
 
-  await page.getByTestId('pair-code').fill('iaut://pair?url=http://garden.test:9000');
+  await page.getByTestId('pair-code').fill('iaut://pair?url=' + encodeURIComponent('http://garden.test:9000'));
   await page.getByTestId('pair-submit').click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByTestId('login-name').fill('root');
@@ -715,4 +733,65 @@ test('rule editor: dragging from an output dot to an input dot creates a link', 
   await page.mouse.move(out.x + 80, out.y + 150, { steps: 4 });
   await page.mouse.up();
   await expect(page.getByTestId('edge')).toHaveCount(1);
+});
+
+test('remote access: off by default, named tunnel setup, live status and pairing QR', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/remote');
+  await expect(page.getByTestId('remote-status')).toContainText('Off');
+  await expect(page.getByTestId('remote-local-qr').locator('img')).toBeVisible();
+  await expect(page.getByTestId('remote-public-qr')).toHaveCount(0);
+
+  await page.getByTestId('remote-provider').click();
+  await page.getByRole('option', { name: 'Cloudflare Tunnel' }).click();
+  await expect(page.getByTestId('remote-steps')).toContainText('http://localhost:8080');
+  await page.getByTestId('remote-hostname').fill('https://Home.Example.com/');
+  await page.getByTestId('remote-save').click();
+  await expect(page.getByText('needs its token')).toBeVisible();
+
+  await page.getByTestId('remote-token').fill('eyJsecret');
+  await page.getByTestId('remote-save').click();
+  await expect.poll(() => state.remoteSaved.length).toBe(2);
+  expect(state.remoteSaved[1]).toMatchObject({ provider: 'cloudflare', mode: 'named', token: 'eyJsecret' });
+  await expect(page.getByTestId('remote-status')).toContainText('Connecting');
+  await expect(page.getByTestId('remote-token')).toHaveValue('');
+  await expect(page.getByTestId('remote-token')).toHaveAttribute('placeholder', /saved/);
+  // The page polls while connecting and then shows the public pairing code.
+  await expect(page.getByTestId('remote-status')).toContainText('Online', { timeout: 8000 });
+  await expect(page.getByTestId('remote-public-qr')).toContainText('https://home.example.com');
+  await expect(page.getByTestId('remote-public-qr').locator('img')).toHaveAttribute('src', /^data:image\/png/);
+});
+
+test('remote access: quick tunnel warns it is for testing only', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/remote');
+  await page.getByTestId('remote-provider').click();
+  await page.getByRole('option', { name: 'Cloudflare Tunnel' }).click();
+  await page.getByTestId('remote-mode').click();
+  await page.getByRole('option', { name: /Quick tunnel/ }).click();
+  await expect(page.getByTestId('remote-quick-warning')).toBeVisible();
+  await expect(page.getByTestId('remote-hostname')).toHaveCount(0);
+});
+
+test('remote access: warns before cutting the tunnel you are using', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.remote = { provider: 'cloudflare', mode: 'named', hostname: 'home.example.com', hasToken: true, viaTunnel: true,
+    status: { provider: 'cloudflare', state: 'online', url: 'https://home.example.com' } };
+  await seedSession(page);
+  await page.goto('/remote');
+  await expect(page.getByTestId('remote-status')).toContainText('Online');
+  await expect(page.getByTestId('remote-local-qr')).toHaveCount(0);
+  await page.getByTestId('remote-provider').click();
+  await page.getByRole('option', { name: /^Off/ }).click();
+  await expect(page.getByTestId('remote-cut-warning')).toBeVisible();
+});
+
+test('remote access tab is admin only', async ({ page }) => {
+  await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await expect(page.locator('a[href="/remote"]')).toHaveCount(0);
+  await page.goto('/remote');
+  await expect(page).toHaveURL(/\/devices$/);
 });
