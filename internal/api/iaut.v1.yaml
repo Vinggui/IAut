@@ -9,6 +9,10 @@ components:
     bearer:
       type: http
       scheme: bearer
+    device:
+      type: apiKey
+      in: header
+      name: X-Iaut-Device
   schemas:
     Error:
       type: object
@@ -41,26 +45,26 @@ components:
         displayName: { type: string }
 security:
   - bearer: []
-# Requests that arrive through the remote tunnel (Cloudflare adds Cf-Connecting-Ip) must also carry
-# X-Iaut-Device: <paired device key>, or every /api call answers 401 {code: device_required}. The key
-# is issued by /pair on the local network, lasts 180 days and is renewed on each use; through the
-# tunnel it only works for the account that paired it (403 {code: device_account} otherwise).
+# Both LAN and tunnel APIs, including login, require a valid device key or bearer credential.
+# The device key lasts 180 days, renewed on use, and restricts login to its invited account.
+# /pair and /connections/probe instead require a valid single-use invitation in their body.
+# A host-issued ten-minute bootstrap device credential permits local /system, /setup, /auth/login only.
 paths:
   /healthz:
-    get: { security: [], summary: Liveness probe, responses: { "200": { description: ok } } }
+    get: { security: [{device: []}, {bearer: []}], summary: Authorized liveness probe, responses: { "200": { description: ok }, "401": { description: device_required } } }
   /system:
-    get: { security: [], summary: "System identity {id,name,publicUrl} used by clients paired with several systems; publicUrl is the current tunnel address (empty when off)", responses: { "200": { description: ok } } }
+    get: { security: [{device: []}, {bearer: []}], summary: "Authorized system identity {id,name,publicUrl}; publicUrl is the current tunnel address (empty when off)", responses: { "200": { description: ok }, "401": { description: device_required } } }
   /setup:
-    get: { security: [], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
+    get: { security: [{device: []}, {bearer: []}], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
     post:
-      security: []
+      security: [{device: []}, {bearer: []}]
       summary: Create the first admin (only while no users exist)
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
       responses: { "201": { description: created }, "403": { description: "request came through the remote tunnel (Cf-Connecting-Ip); finish setup locally" }, "409": { description: setup already completed } }
   /auth/login:
     post:
-      security: []
-      summary: Exchange credentials for a session token
+      security: [{device: []}, {bearer: []}]
+      summary: "After device authorization, exchange account credentials for a session token. Successful host bootstrap also returns key and device, consuming the bootstrap credential"
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
       responses: { "200": { description: "{token,user}" }, "401": { description: invalid credentials }, "429": { description: locked out } }
   /auth/logout:
@@ -112,10 +116,16 @@ paths:
   /pair:
     post:
       security: []
-      summary: "Redeem a one-time pairing code {code,name} from the home network: on the LAN, or through the tunnel only from the home public IP (same IPv4 / IPv6 /64). Returns the device key once: {key, device, system, publicUrl}"
-      responses: { "201": { description: paired }, "400": { description: code invalid or expired }, "403": { description: not from the home network } }
+      summary: "Redeem a one-time invitation {code,name,systemId} locally or remotely. Returns {key,device,system,publicUrl}; systemId, when provided, must match"
+      responses: { "201": { description: paired }, "400": { description: invitation invalid, expired or wrong system } }
+  /connections/probe:
+    post: { security: [], summary: "Validate {code} without consuming it; returns system identity for local routing", responses: { "200": { description: "{id,name}" }, "401": { description: invalid or expired invitation } } }
+  /connections/invitation:
+    post: { summary: "Create a single-use 10-minute invitation for {userId} (admin); empty userId selects the caller", responses: { "201": { description: "{code,expiresAt,system,publicUrl}" }, "403": { description: admin only } } }
+  /connections/handoff:
+    post: { security: [{device: []}, {bearer: []}], summary: "Create a one-time route handoff for the current device/account without replacing its shared QR", responses: { "201": { description: "{code,expiresAt}" }, "401": { description: device_required } } }
   /me/pairing:
-    post: { summary: "Create a 10-minute one-time pairing code for one of my devices (home network only: LAN, or tunnel from the home public IP). Replaces my previous code", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" }, "403": { description: not from the home network } } }
+    post: { summary: "Create a single-use 10-minute invitation for my account. Replaces my previous shared invitation", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" } } }
   /me/devices:
     get: { summary: "My paired devices (current=true for the one making the request)", responses: { "200": { description: ok } } }
   /me/devices/{id}:

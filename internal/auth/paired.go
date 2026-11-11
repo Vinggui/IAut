@@ -26,8 +26,9 @@ const (
 var ErrPairingCode = errors.New("pairing code is invalid or expired, create a new one")
 
 type pairing struct {
-	userID string
-	until  time.Time
+	userID  string
+	until   time.Time
+	handoff bool
 }
 
 func randomSecret(prefix string) (string, error) {
@@ -41,6 +42,15 @@ func randomSecret(prefix string) (string, error) {
 // NewPairingCode creates a one-time code that lets one of the user's phones become a paired
 // device. Creating a new code replaces the user's previous one.
 func (s *Service) NewPairingCode(userID string) (string, time.Time, error) {
+	return s.newPairingCode(userID, false)
+}
+
+// NewHandoffCode keeps route switching from invalidating the QR being shared with another device.
+func (s *Service) NewHandoffCode(userID string) (string, time.Time, error) {
+	return s.newPairingCode(userID, true)
+}
+
+func (s *Service) newPairingCode(userID string, handoff bool) (string, time.Time, error) {
 	code, err := randomSecret(pairingPrefix)
 	if err != nil {
 		return "", time.Time{}, err
@@ -50,12 +60,27 @@ func (s *Service) NewPairingCode(userID string) (string, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for h, p := range s.codes {
-		if p.userID == userID || !now.Before(p.until) {
+		if p.userID == userID && p.handoff == handoff || !now.Before(p.until) {
 			delete(s.codes, h)
 		}
 	}
-	s.codes[HashSecret(code)] = pairing{userID: userID, until: until}
+	s.codes[HashSecret(code)] = pairing{userID: userID, until: until, handoff: handoff}
 	return code, until, nil
+}
+
+// CheckPairingCode verifies a routing probe without consuming the invitation.
+func (s *Service) CheckPairingCode(ctx context.Context, code string) error {
+	s.mu.Lock()
+	p, ok := s.codes[HashSecret(code)]
+	s.mu.Unlock()
+	if !strings.HasPrefix(code, pairingPrefix) || !ok || !s.cfg.Now().Before(p.until) {
+		return ErrPairingCode
+	}
+	u, err := s.st.GetUser(ctx, p.userID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && u.Disabled {
+		return ErrPairingCode
+	}
+	return err
 }
 
 // RedeemPairingCode consumes a code and returns the new device's key (shown only once).
@@ -75,15 +100,23 @@ func (s *Service) RedeemPairingCode(ctx context.Context, code, name, ip string) 
 	} else if err != nil {
 		return "", store.PairedDevice{}, err
 	}
+	return s.NewDevice(ctx, u.ID, name, ip)
+}
+
+// NewDevice enrolls a device after a trusted bootstrap login or invitation exchange.
+func (s *Service) NewDevice(ctx context.Context, userID, name, ip string) (string, store.PairedDevice, error) {
+	now := s.cfg.Now()
 	key, err := randomSecret(devicePrefix)
 	if err != nil {
 		return "", store.PairedDevice{}, err
 	}
-	d, err := s.st.CreatePairedDevice(ctx, u.ID, name, HashSecret(key), now, now.Add(PairedDeviceTTL))
+	d, err := s.st.CreatePairedDevice(ctx, userID, name, HashSecret(key), now, now.Add(PairedDeviceTTL))
 	if err != nil {
 		return "", store.PairedDevice{}, err
 	}
-	s.st.TouchPairedDevice(ctx, d.ID, ip, now, d.ExpiresAt)
+	if err := s.st.TouchPairedDevice(ctx, d.ID, ip, now, d.ExpiresAt); err != nil {
+		return "", store.PairedDevice{}, err
+	}
 	d.LastIP = ip
 	return key, d, nil
 }

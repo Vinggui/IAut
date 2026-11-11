@@ -35,18 +35,21 @@ type Info struct {
 }
 
 type Server struct {
-	webDir  string
-	hub     DeviceHub
-	engine  RuleEngine
-	remote  RemoteAccess
-	home    HomeNetwork
-	done    chan struct{}
-	once    sync.Once
-	info    Info
-	st      *store.Store
-	au      *auth.Service
-	drivers DriverLister
-	mux     *http.ServeMux
+	bootstrapLoginMu sync.Mutex
+	webDir           string
+	hub              DeviceHub
+	engine           RuleEngine
+	remote           RemoteAccess
+	bootstrapMu      sync.Mutex
+	bootstrapHash    string
+	bootstrapUntil   time.Time
+	done             chan struct{}
+	once             sync.Once
+	info             Info
+	st               *store.Store
+	au               *auth.Service
+	drivers          DriverLister
+	mux              *http.ServeMux
 }
 
 func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
@@ -148,7 +151,7 @@ func (s *Server) Handler() http.Handler {
 				"to web/dist/local-frontend/browser. The API is at /api/v1/.\n")
 			return
 		}
-		r, ok := s.gateTunnel(w, r)
+		r, ok := s.gateDevice(w, r)
 		if !ok {
 			return
 		}
@@ -217,7 +220,7 @@ func (s *Server) authed(h principalHandler) http.HandlerFunc {
 			}
 			return
 		}
-		// Through the tunnel a phone acts only for the account it was paired with.
+		// A device credential acts only for its invited account on either route.
 		if d := pairedDevice(r); d != nil && d.UserID != p.User.ID {
 			write(w, 403, problem{Error: "this device is paired with another account", Code: "device_account"})
 			return
@@ -286,6 +289,14 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Value(bootstrapCtxKey{}) == true {
+		s.bootstrapLoginMu.Lock()
+		defer s.bootstrapLoginMu.Unlock()
+		if !s.isBootstrap(r) {
+			write(w, 401, problem{Error: "bootstrap credential has expired or was used", Code: "device_required"})
+			return
+		}
+	}
 	var c credentials
 	if !decode(w, r, &c) {
 		return
@@ -306,7 +317,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, 500, "internal error")
 	default:
-		write(w, 200, map[string]any{"token": secret, "user": u})
+		out := map[string]any{"token": secret, "user": u}
+		if s.isBootstrap(r) {
+			key, d, err := s.au.NewDevice(r.Context(), u.ID, "Initial device", clientIP(r))
+			if err != nil {
+				fail(w, 500, "device enrollment failed")
+				return
+			}
+			s.bootstrapMu.Lock()
+			s.bootstrapHash = ""
+			s.bootstrapMu.Unlock()
+			out["key"], out["device"] = key, d
+		}
+		write(w, 200, out)
 	}
 }
 

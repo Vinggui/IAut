@@ -69,7 +69,7 @@ func newHubEnv(t *testing.T) (*env, *fakeHub, *Server) {
 	}}
 	srv := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
 	t.Cleanup(srv.Stop)
-	return &env{t, srv.Handler()}, hub, srv
+	return testEnv(t, srv), hub, srv
 }
 
 func TestDevicePermissionsAndCommands(t *testing.T) {

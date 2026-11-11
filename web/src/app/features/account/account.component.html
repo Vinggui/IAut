@@ -19,52 +19,6 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card appearance="outlined" data-testid="account-pairing">
-    <mat-card-header>
-      <mat-card-title>{{ 'pairing.title' | translate }}</mat-card-title>
-      <mat-card-subtitle>{{ 'pairing.intro' | translate }}</mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      @if (code(); as c) {
-        <figure class="code" data-testid="pairing-qr">
-          <img [src]="c.qr" width="224" height="224" [alt]="'pairing.qrAlt' | translate" [class.expired]="secondsLeft() === 0" />
-          <figcaption>
-            <ol class="steps">
-              <li>{{ 'pairing.step1' | translate }}</li>
-              <li>{{ 'pairing.step2' | translate }}</li>
-              <li>{{ 'pairing.step3' | translate }}</li>
-            </ol>
-            @if (secondsLeft() > 0) {
-              <span class="countdown" role="timer" data-testid="pairing-countdown">{{ 'pairing.expiresIn' | translate: { time: countdown() } }}</span>
-            } @else {
-              <span class="countdown expired" data-testid="pairing-expired">{{ 'pairing.expired' | translate }}</span>
-            }
-            <span class="actions">
-              <button mat-button type="button" (click)="copy()"><mat-icon>content_copy</mat-icon>{{ 'pairing.copy' | translate }}</button>
-              @if (secondsLeft() === 0) {
-                <button mat-button type="button" (click)="generate()" [disabled]="generating()"><mat-icon>refresh</mat-icon>{{ 'pairing.newCode' | translate }}</button>
-              }
-              <button mat-flat-button type="button" (click)="done()" data-testid="pairing-done">{{ 'pairing.done' | translate }}</button>
-            </span>
-          </figcaption>
-        </figure>
-      } @else {
-        <p class="hint">{{ 'pairing.how' | translate }}</p>
-        <button mat-flat-button type="button" (click)="generate()" [disabled]="generating()" data-testid="pairing-generate">
-          @if (generating()) {
-            <mat-spinner diameter="18" />
-          } @else {
-            <mat-icon>qr_code_2</mat-icon>
-          }
-          {{ 'pairing.generate' | translate }}
-        </button>
-      }
-      @if (codeError(); as e) {
-        <p class="error" role="alert" data-testid="pairing-error">{{ e }}</p>
-      }
-    </mat-card-content>
-  </mat-card>
-
   <mat-card appearance="outlined" data-testid="account-devices">
     <mat-card-header>
       <mat-card-title>{{ 'pairing.myDevices' | translate }}</mat-card-title>

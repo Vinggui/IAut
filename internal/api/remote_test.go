@@ -37,7 +37,7 @@ func newRemoteEnv(t *testing.T) (*env, *fakeRemote) {
 	t.Cleanup(func() { st.Close() })
 	fr := &fakeRemote{}
 	srv := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetRemote(fr)
-	return &env{t, srv.Handler()}, fr
+	return testEnv(t, srv), fr
 }
 
 func TestRemoteConfigAdminOnlyValidationAndWriteOnlyToken(t *testing.T) {

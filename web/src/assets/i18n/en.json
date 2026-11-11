@@ -95,7 +95,7 @@
 		"zones": "Zones",
 		"users": "Users",
 		"switch": "Switch environment",
-		"remote": "Remote access",
+		"remote": "Connections",
 		"account": "My account"
 	},
 	"notFound": {
@@ -173,9 +173,9 @@
 		"scan": "Scan QR",
 		"pairFailed": "Could not reach an IAUT system at that address.",
 		"cameraDenied": "Camera access was denied.",
-		"codeFailed": "The system was added, but this device could not be paired. Pairing codes only work while connected to the home network (Wi-Fi), not mobile data.",
+		"codeFailed": "The system was added, but this device could not be authorized. Ask for a new connection invitation.",
 		"httpsBlocked": "This app is served over HTTPS and cannot open a plain http:// address. Turn on Remote access on the system and use its pairing code, or open the system's own address instead.",
-		"needsPairing": "This system only accepts paired devices. On the home network, open My account → Pair a device and scan that code here."
+		"needsPairing": "This system requires device authorization before login. Ask an administrator for a connection invitation."
 	},
 	"devices": {
 		"title": "Devices",
@@ -260,7 +260,7 @@
 		"branch_false": "no"
 	},
 	"remote": {
-		"title": "Remote access",
+		"title": "Connections",
 		"loadFailed": "Could not load remote access settings.",
 		"settings": "Reach this system from outside",
 		"intro": "Optional. Local access always works; a tunnel lets your devices connect from anywhere without opening router ports.",
@@ -286,15 +286,15 @@
 		"state_online": "Online",
 		"state_error": "Problem",
 		"saved": "Remote access saved",
-		"pairing": "Share the addresses",
-		"pairingHint": "Lets the IAUT app find this system at home and from outside. It does not give access by itself.",
+		"pairing": "Connect a device",
+		"pairingHint": "Scan one code to open this system, authorize this device, then sign in.",
 		"publicAddress": "From anywhere",
 		"localAddress": "At home",
 		"copyLink": "Copy link",
 		"copied": "Link copied",
 		"qrAlt": "QR code with the addresses of this system ({{url}})",
 		"noPublic": "The public address appears here once the tunnel is online.",
-		"pairFromAccount": "Outside the home network only paired devices can connect. Each person pairs their devices at home from My account → Pair a device."
+		"pairFromAccount": "Local and remote login require a connection invitation or an existing credential."
 	},
 	"account": {
 		"title": "My account",
@@ -316,23 +316,41 @@
 		"done": "Done",
 		"qrAlt": "One-time pairing QR code",
 		"myDevices": "My paired devices",
-		"myDevicesHint": "Devices that can reach this system from outside with your account.",
+		"myDevicesHint": "Devices authorized to reach this system locally or remotely with your account.",
 		"allDevices": "Paired devices",
-		"allDevicesHint": "Every device allowed through the public address. Removing one blocks it immediately.",
+		"allDevicesHint": "Devices authorized locally and remotely. Removing a device key blocks it immediately; revoke any separate credential tokens too if needed.",
 		"none": "No paired devices yet.",
 		"thisDevice": "This device",
 		"lastUsed": "last used {{when}}",
 		"expires": "expires {{when}}",
 		"remove": "Unpair",
 		"removeTitle": "Unpair this device?",
-		"removeMessage": "\"{{name}}\" ({{user}}) will no longer reach the system from outside. It can be paired again at home.",
-		"removeSelf": "This is the device you are using. It will be disconnected from the public address right away.",
+		"removeMessage": "Remove the local and remote device credential for \"{{name}}\" ({{user}})? Separate credential tokens remain valid until revoked.",
+		"removeSelf": "This is the device you are using. Its local and remote device access will be removed immediately.",
 		"removed": "Device unpaired",
 		"loadFailed": "Could not load the paired devices.",
 		"requiredTitle": "This device is not paired",
-		"requiredBody": "From outside the house only paired devices can sign in. At home, open My account → Pair a device and scan or paste the code in this app.",
+		"requiredBody": "Local and remote login require authorization first. Ask an administrator for a connection QR. For initial setup or recovery, use the short-lived link in the kernel's connection-link.txt file.",
 		"httpsBlockedTitle": "Can't reach this system from here",
 		"httpsBlockedBody": "This app is served over HTTPS and the system only has a plain http:// address, which browsers block. Turn on Remote access on the system and pair this device again, or open the system's own address."
+	},
+	"connection": {
+		"account": "Invite account",
+		"myAccount": "My account",
+		"localHint": "Use a LAN address reachable by the other device, not localhost.",
+		"remoteAndLocal": "Remote access, with local preference",
+		"shareHint": "Private invitation: valid for 10 minutes, works once, and only enables login for the selected account. Create a new code for each device.",
+		"localFallback": "Without internet, use a previously authorized local browser at:",
+		"probing": "Checking local access…",
+		"localAvailable": "Local access could not be verified automatically. Browser policy may block the check.",
+		"openLocal": "Open locally",
+		"stayRemote": "Stay remote",
+		"invalid": "This connection link does not match this system's address.",
+		"expired": "This invitation is invalid or expired. Ask for a new connection QR.",
+		"failed": "Could not authorize the connection. Retry with a new invitation.",
+		"invalidAddress": "Enter a valid HTTP or HTTPS address.",
+		"storageUnavailable": "Browser storage is unavailable. This connection may not be remembered after closing the page.",
+		"qrFailed": "Could not generate the connection QR."
 	},
 	"update": {
 		"ready": "A new version of IAUT is available.",

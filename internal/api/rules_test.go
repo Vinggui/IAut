@@ -27,7 +27,7 @@ func newRulesEnv(t *testing.T) *env {
 	}}
 	srv := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub).SetRules(automation.NewEngine(hub, st, nil))
 	t.Cleanup(srv.Stop)
-	return &env{t, srv.Handler()}
+	return testEnv(t, srv)
 }
 
 func TestRulesAdminCRUDValidationAndDryRun(t *testing.T) {

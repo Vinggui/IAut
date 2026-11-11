@@ -11,13 +11,13 @@ import (
 	"github.com/Vinggui/iaut/internal/store"
 )
 
-// DeviceHeader carries a paired device's key. Requests arriving through the remote tunnel are
-// refused without a valid one, so strangers who find the public address never reach the login.
+// DeviceHeader carries a device credential. Both LAN and tunnel login require authorization.
 const DeviceHeader = "X-Iaut-Device"
 
 type pairedCtxKey struct{}
+type bootstrapCtxKey struct{}
 
-// pairedDevice returns the device a tunnel request was made from, or nil on the local network.
+// pairedDevice returns the validated device, or nil for requests authorized by a bearer credential.
 func pairedDevice(r *http.Request) *store.PairedDevice {
 	d, _ := r.Context().Value(pairedCtxKey{}).(*store.PairedDevice)
 	return d
@@ -34,38 +34,47 @@ func clientIP(r *http.Request) string {
 	return strings.Trim(host, "[]")
 }
 
-// HomeNetwork recognises tunnel requests sent from inside the house (see remote.HomeIP).
-type HomeNetwork interface {
-	AtHome(ctx context.Context, ip string) bool
-}
-
-// SetHomeNetwork enables pairing through the tunnel for devices on the home network, which is how
-// an app served over HTTPS (that cannot call the kernel's http LAN address) pairs.
-func (s *Server) SetHomeNetwork(h HomeNetwork) *Server {
-	s.home = h
+// SetBootstrap enables a local-only, ten-minute setup/recovery credential issued to the host owner.
+// A successful login exchanges it for an account-bound device key and invalidates it.
+func (s *Server) SetBootstrap(secret string) *Server {
+	s.bootstrapMu.Lock()
+	defer s.bootstrapMu.Unlock()
+	s.bootstrapHash = auth.HashSecret(secret)
+	s.bootstrapUntil = time.Now().Add(auth.PairingCodeTTL)
 	return s
 }
 
-// atHome is true on the LAN, or through the tunnel from the house's own public address.
-func (s *Server) atHome(r *http.Request) bool {
-	if !viaTunnel(r) {
-		return true
-	}
-	return s.home != nil && s.home.AtHome(r.Context(), clientIP(r))
+func (s *Server) isBootstrap(r *http.Request) bool {
+	s.bootstrapMu.Lock()
+	defer s.bootstrapMu.Unlock()
+	key := r.Header.Get(DeviceHeader)
+	return !viaTunnel(r) && key != "" && s.bootstrapHash != "" &&
+		time.Now().Before(s.bootstrapUntil) && auth.HashSecret(key) == s.bootstrapHash
 }
 
-// gateTunnel lets tunnel requests through only with a valid paired-device key. Redeeming a pairing
-// code is the one exception: that is how a device gets its key (and it must come from the house).
-func (s *Server) gateTunnel(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	if !viaTunnel(r) {
+// gateDevice protects login on every route. The shell can load, but no account or system API is
+// exposed without a device key, a valid bearer credential, or a scoped host-issued bootstrap key.
+func (s *Server) gateDevice(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/pair" || r.URL.Path == "/api/v1/connections/probe") {
 		return r, true
 	}
-	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/pair" {
-		return r, true
+	if s.isBootstrap(r) {
+		switch r.URL.Path {
+		case "/api/v1/system", "/api/v1/setup", "/api/v1/auth/login":
+			return r.WithContext(context.WithValue(r.Context(), bootstrapCtxKey{}, true)), true
+		}
+	}
+	if r.Header.Get(DeviceHeader) == "" && bearer(r) != "" {
+		if _, err := s.au.Authenticate(r.Context(), bearer(r)); err == nil {
+			return r, true
+		} else if !errors.Is(err, auth.ErrUnauthenticated) {
+			fail(w, 500, "internal error")
+			return r, false
+		}
 	}
 	d, err := s.au.VerifyDevice(r.Context(), r.Header.Get(DeviceHeader), clientIP(r))
 	if errors.Is(err, auth.ErrUnauthenticated) {
-		write(w, 401, problem{Error: "this device is not paired for remote access: pair it from your account page while at home", Code: "device_required"})
+		write(w, 401, problem{Error: "a valid connection invitation or device credential is required before login", Code: "device_required"})
 		return r, false
 	} else if err != nil {
 		fail(w, 500, "internal error")
@@ -77,7 +86,41 @@ func (s *Server) gateTunnel(w http.ResponseWriter, r *http.Request) (*http.Reque
 func (s *Server) registerPairing() {
 	m := s.mux
 	m.HandleFunc("POST /api/v1/pair", s.redeemPairing)
+	m.HandleFunc("POST /api/v1/connections/probe", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Code string `json:"code"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if err := s.au.CheckPairingCode(r.Context(), in.Code); errors.Is(err, auth.ErrPairingCode) {
+			fail(w, 401, "invalid or expired invitation")
+		} else if err != nil {
+			fail(w, 500, "internal error")
+		} else {
+			w.Header().Set("Cache-Control", "no-store")
+			write(w, 200, s.info)
+		}
+	})
 	m.HandleFunc("POST /api/v1/me/pairing", s.authed(s.createPairing))
+	m.HandleFunc("POST /api/v1/connections/invitation", s.admin(s.createInvitation))
+	m.HandleFunc("POST /api/v1/connections/handoff", func(w http.ResponseWriter, r *http.Request) {
+		issue := func(userID string) {
+			code, until, err := s.au.NewHandoffCode(userID)
+			if err != nil {
+				fail(w, 500, "internal error")
+				return
+			}
+			s.st.Audit(r.Context(), userID, "device.handoff", "", "")
+			w.Header().Set("Cache-Control", "no-store")
+			write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC()})
+		}
+		if d := pairedDevice(r); d != nil {
+			issue(d.UserID)
+		} else {
+			s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) { issue(p.User.ID) })(w, r)
+		}
+	})
 	m.HandleFunc("GET /api/v1/me/devices", s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 		s.listPaired(w, r, p.User.ID)
 	}))
@@ -93,31 +136,53 @@ func (s *Server) registerPairing() {
 }
 
 func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
-	if !s.atHome(r) {
-		fail(w, 403, "create pairing codes on your home network")
+	s.issueInvitation(w, r, p, p.User.ID)
+}
+
+func (s *Server) createInvitation(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	var in struct {
+		UserID string `json:"userId"`
+	}
+	if !decode(w, r, &in) {
 		return
 	}
-	code, until, err := s.au.NewPairingCode(p.User.ID)
+	if in.UserID == "" {
+		in.UserID = p.User.ID
+	}
+	u, err := s.st.GetUser(r.Context(), in.UserID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if u.Disabled {
+		fail(w, 400, "cannot invite a disabled account")
+		return
+	}
+	s.issueInvitation(w, r, p, u.ID)
+}
+
+func (s *Server) issueInvitation(w http.ResponseWriter, r *http.Request, p *auth.Principal, userID string) {
+	code, until, err := s.au.NewPairingCode(userID)
 	if err != nil {
 		fail(w, 500, "internal error")
 		return
 	}
-	s.st.Audit(r.Context(), p.User.ID, "device.pairing", "", "")
+	s.st.Audit(r.Context(), p.User.ID, "device.pairing", userID, "")
+	w.Header().Set("Cache-Control", "no-store")
 	write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC(), "system": s.info, "publicUrl": s.publicURL()})
 }
 
 func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
-	// The first connection of a device must come from the house: the LAN, or the home's own public
-	// address when the app can only use the tunnel (e.g. it is served over HTTPS).
-	if !s.atHome(r) {
-		fail(w, 403, "pair while connected to your home network (Wi-Fi), not mobile data or another network")
-		return
-	}
 	var in struct {
-		Code string `json:"code"`
-		Name string `json:"name"`
+		Code     string `json:"code"`
+		Name     string `json:"name"`
+		SystemID string `json:"systemId"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.SystemID != "" && in.SystemID != s.info.ID {
+		fail(w, 400, "invitation belongs to another system")
 		return
 	}
 	name := strings.TrimSpace(in.Name)
@@ -136,6 +201,7 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.st.Audit(r.Context(), d.UserID, "device.paired", d.ID, d.Name)
+	w.Header().Set("Cache-Control", "no-store")
 	write(w, 201, map[string]any{"key": key, "device": d, "system": s.info, "publicUrl": s.publicURL()})
 }
 

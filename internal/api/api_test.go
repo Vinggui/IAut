@@ -22,8 +22,13 @@ func (fakeDrivers) Statuses() []supervisor.Status {
 }
 
 type env struct {
-	t *testing.T
-	h http.Handler
+	t      *testing.T
+	h      http.Handler
+	access string
+}
+
+func testEnv(t *testing.T, s *Server) *env {
+	return &env{t: t, h: s.SetBootstrap("test-bootstrap").Handler(), access: "test-bootstrap"}
 }
 
 func newEnv(t *testing.T) *env {
@@ -32,7 +37,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return &env{t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}).Handler()}
+	return testEnv(t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}))
 }
 
 func (e *env) do(method, path, token string, body any) (int, map[string]any, []byte) {
@@ -46,11 +51,20 @@ func (e *env) do(method, path, token string, body any) (int, map[string]any, []b
 	req := httptest.NewRequest(method, path, rd)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	} else if path == "/api/v1/setup" || path == "/api/v1/auth/login" || path == "/api/v1/system" {
+		if e.access == "test-bootstrap" {
+			req.Header.Set(DeviceHeader, e.access)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+e.access)
+		}
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	var m map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &m)
+	if path == "/api/v1/auth/login" && rec.Code == 200 {
+		e.access = m["token"].(string)
+	}
 	return rec.Code, m, rec.Body.Bytes()
 }
 
@@ -95,8 +109,9 @@ func TestAuthRequired(t *testing.T) {
 		e.expect(401, "GET", p, "", nil)
 		e.expect(401, "GET", p, "iaut_forged", nil)
 	}
-	e.expect(200, "GET", "/api/v1/healthz", "", nil)
-	if code, _, raw := e.do("GET", "/api/v1/openapi.yaml", "", nil); code != 200 || len(raw) == 0 {
+	e.expect(401, "GET", "/api/v1/healthz", "", nil)
+	tok := e.adminToken()
+	if code, _, raw := e.do("GET", "/api/v1/openapi.yaml", tok, nil); code != 200 || len(raw) == 0 {
 		t.Fatal("openapi not served")
 	}
 }
@@ -175,15 +190,17 @@ func TestBadBodyAndDriversAndAudit(t *testing.T) {
 func TestSystemInfoAndCORS(t *testing.T) {
 	st, _ := store.OpenMemory()
 	t.Cleanup(func() { st.Close() })
-	h := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetInfo(Info{ID: "abc", Name: "Home"}).Handler()
+	h := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetInfo(Info{ID: "abc", Name: "Home"}).SetBootstrap("test").Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/system", nil))
+	req := httptest.NewRequest("GET", "/api/v1/system", nil)
+	req.Header.Set(DeviceHeader, "test")
+	h.ServeHTTP(rec, req)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Home"`) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 
-	req := httptest.NewRequest("OPTIONS", "/api/v1/me", nil)
+	req = httptest.NewRequest("OPTIONS", "/api/v1/me", nil)
 	req.Header.Set("Origin", "http://x")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -210,10 +227,10 @@ func TestServesWebAppWithSPAFallback(t *testing.T) {
 	if c, b := get("/drivers"); c != 200 || !strings.Contains(b, "app") {
 		t.Fatalf("spa fallback: %d %s", c, b)
 	}
-	if c, b := get("/api/v1/nope"); c != 404 || strings.Contains(b, "app") {
+	if c, b := get("/api/v1/nope"); c != 401 || strings.Contains(b, "<html>") {
 		t.Fatalf("api must not fall back to the app: %d %s", c, b)
 	}
-	if c, _ := get("/api/v1/healthz"); c != 200 {
-		t.Fatal("api broken")
+	if c, _ := get("/api/v1/healthz"); c != 401 {
+		t.Fatal("health API must also be gated")
 	}
 }

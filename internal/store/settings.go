@@ -2,9 +2,35 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 )
+
+// SystemIdentity stores the installation identity in the database, importing an older file ID.
+func (s *Store) SystemIdentity(ctx context.Context, legacy string) (string, error) {
+	existing, err := s.Setting(ctx, "system.id")
+	if err != nil {
+		return "", err
+	}
+	if existing != "" {
+		return existing, nil
+	}
+	id := legacy
+	if id == "" {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		id = hex.EncodeToString(b)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES('system.id',?)
+		ON CONFLICT(key) DO NOTHING`, id); err != nil {
+		return "", err
+	}
+	return s.Setting(ctx, "system.id")
+}
 
 // Setting returns the stored value for key, or "" when it was never set.
 func (s *Store) Setting(ctx context.Context, key string) (string, error) {

@@ -9,7 +9,7 @@ export interface SystemEntry {
   /** Address through the remote tunnel; learned from the kernel, so a changed domain is picked up. */
   publicUrl?: string;
   token?: string;
-  /** Paired-device keys by lower-case account name; required for any request through the tunnel. */
+  /** Device keys by lower-case account name; authorize both LAN and remote login. */
   deviceKeys?: Record<string, string>;
   /** Account last signed in here, to pick its device key. */
   userName?: string;
@@ -17,6 +17,8 @@ export interface SystemEntry {
 
 /** Header carrying the paired-device key (see the kernel's tunnel gate). */
 export const DEVICE_HEADER = 'X-Iaut-Device';
+/** Host-issued setup credential; never persisted in browser storage. */
+export const bootstrapKey = signal<string | null>(null);
 
 const LIST_KEY = 'iaut.systems';
 const ACTIVE_KEY = 'iaut.activeSystem';
@@ -149,7 +151,7 @@ export interface PairingLink {
   code?: string;
 }
 
-function origin(raw: string | null | undefined): string | null {
+export function connectionOrigin(raw: string | null | undefined): string | null {
   let candidate = (raw ?? '').trim();
   if (!candidate) {
     return null;
@@ -158,7 +160,8 @@ function origin(raw: string | null | undefined): string | null {
     candidate = `http://${candidate}`;
   }
   try {
-    return new URL(candidate).origin;
+    const url = new URL(candidate);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.origin : null;
   } catch {
     return null;
   }
@@ -174,7 +177,13 @@ export function parsePairingLink(input: string): PairingLink | null {
     return null;
   }
   if (!/^iaut:\/\//i.test(text)) {
-    const url = origin(text);
+    try {
+      const u = new URL(text);
+      if (u.hash.startsWith('#connect?')) {
+        return parseConnectionFragment(u.hash);
+      }
+    } catch { /* a bare host is handled below */ }
+    const url = connectionOrigin(text);
     return url ? { url } : null;
   }
   let q: URLSearchParams;
@@ -183,12 +192,12 @@ export function parsePairingLink(input: string): PairingLink | null {
   } catch {
     return null;
   }
-  const url = origin(q.get('url')) ?? origin(q.get('public'));
+  const url = connectionOrigin(q.get('url')) ?? connectionOrigin(q.get('public'));
   if (!url) {
     return null;
   }
   const link: PairingLink = { url };
-  const pub = origin(q.get('public'));
+  const pub = connectionOrigin(q.get('public'));
   if (pub) {
     link.publicUrl = pub;
   }
@@ -216,6 +225,20 @@ export function pairingLink(l: PairingLink): string {
     q.set('code', l.code);
   }
   return `iaut://pair?${q.toString()}`;
+}
+
+/** A regular browser link; the invitation fragment is not sent to servers or in referrers. */
+export function connectionLink(l: PairingLink, destination = l.publicUrl || l.url): string {
+  const q = new URLSearchParams({ url: l.url });
+  if (l.publicUrl) q.set('public', l.publicUrl);
+  if (l.systemId) q.set('sys', l.systemId);
+  if (l.code) q.set('code', l.code);
+  return `${destination}/#connect?${q}`;
+}
+
+export function parseConnectionFragment(hash: string): PairingLink | null {
+  if (!hash.startsWith('#connect?')) return null;
+  return parsePairingLink(`iaut://pair?${hash.slice('#connect?'.length)}`);
 }
 
 /** Base URL from a pasted/scanned code (kept for callers that only need the address). */

@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -16,8 +16,9 @@ import QRCode from 'qrcode';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { PairedDevice, RemoteConfig, RemoteMode, RemoteProvider } from '../../core/models';
-import { activeSystem, pairingLink } from '../../core/systems';
+import { PairedDevice, PairingCode, RemoteConfig, RemoteMode, RemoteProvider, User } from '../../core/models';
+import { activeSystem, connectionLink, connectionOrigin } from '../../core/systems';
+import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { PairedDevicesComponent } from '../../ui/paired-devices.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
@@ -48,6 +49,7 @@ export class RemoteComponent {
   private readonly t = inject(TranslateService);
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly dialog = inject(MatDialog);
+  private readonly auth = inject(AuthService);
 
   protected readonly providers: RemoteProvider[] = ['none', 'cloudflare'];
   protected readonly modes: RemoteMode[] = ['named', 'quick'];
@@ -63,10 +65,25 @@ export class RemoteComponent {
 
   protected readonly state = computed(() => this.config()?.status.state ?? 'off');
   protected readonly publicUrl = computed(() => (this.state() === 'online' ? this.config()?.status.url ?? '' : ''));
-  /** The address this browser used; only useful for pairing when it is not the tunnel itself. */
-  protected readonly localUrl = computed(() => (this.config()?.viaTunnel ? '' : location.origin));
-  protected readonly publicQr = signal('');
-  protected readonly localQr = signal('');
+  protected readonly savedLocal = signal(localStorage.getItem('iaut.localAddress') || '');
+  protected readonly localUrl = computed(() => this.savedLocal() || this.auth.connection()?.url || (this.config()?.viaTunnel ? '' : activeSystem()?.url || location.origin));
+  protected readonly invitation = signal<PairingCode | null>(null);
+  protected readonly qr = signal('');
+  protected readonly generating = signal(false);
+  protected readonly invitationError = signal<string | null>(null);
+  protected readonly users = signal<User[]>([]);
+  protected readonly inviteUser = signal('');
+  private readonly now = signal(Date.now());
+  protected readonly expired = computed(() => !this.invitation() || Date.parse(this.invitation()!.expiresAt) <= this.now());
+  protected readonly countdown = computed(() => {
+    const seconds = Math.max(0, Math.ceil((Date.parse(this.invitation()?.expiresAt || '') - this.now()) / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  });
+  protected readonly link = computed(() => {
+    const r = this.invitation();
+    const url = this.localUrl() || this.publicUrl();
+    return r && url ? connectionLink({ url, publicUrl: this.publicUrl() || undefined, systemId: r.system.id, code: r.code }) : '';
+  });
   protected readonly devices = signal<PairedDevice[] | null>(null);
   protected readonly devicesFailed = signal(false);
   protected readonly removing = signal<string | null>(null);
@@ -74,16 +91,46 @@ export class RemoteComponent {
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    const tick = setInterval(() => this.now.set(Date.now()), 1000);
+    inject(DestroyRef).onDestroy(() => { clearTimeout(this.timer); clearInterval(tick); });
     void this.load();
     void this.loadDevices();
-    effect(() => void this.drawQr(this.publicUrl(), this.publicQr));
-    effect(() => void this.drawQr(this.localUrl(), this.localQr));
+    effect(() => void this.drawQr(this.link()));
+    void this.loadUsers();
   }
 
-  /** Address-only link: lets an already paired phone learn the addresses; it grants no access. */
-  protected shareLink(url: string): string {
-    return pairingLink({ url: this.localUrl() || url, publicUrl: this.publicUrl() || undefined, systemId: activeSystem()?.id });
+  protected setLocal(raw: string): void {
+    const url = connectionOrigin(raw);
+    if (!url) {
+      this.invitationError.set(this.t.instant('connection.invalidAddress'));
+      return;
+    }
+    this.savedLocal.set(url);
+    localStorage.setItem('iaut.localAddress', url);
+    this.invitationError.set(null);
+  }
+
+  private async loadUsers(): Promise<void> {
+    try {
+      this.users.set((await firstValueFrom(this.http.get<User[]>('/api/v1/users'))).filter((u) => !u.disabled));
+    } catch (e) {
+      this.invitationError.set(this.t.instant(errorKey(e)));
+    }
+  }
+
+  protected async generate(): Promise<void> {
+    if (this.generating()) return;
+    this.generating.set(true);
+    this.invitation.set(null);
+    this.invitationError.set(null);
+    try {
+      this.invitation.set(await firstValueFrom(this.http.post<PairingCode>('/api/v1/connections/invitation', { userId: this.inviteUser() })));
+      this.now.set(Date.now());
+    } catch (e) {
+      this.invitationError.set(this.t.instant(errorKey(e)));
+    } finally {
+      this.generating.set(false);
+    }
   }
 
   protected async loadDevices(): Promise<void> {
@@ -122,15 +169,16 @@ export class RemoteComponent {
     }
   }
 
-  private async drawQr(url: string, into: WritableSignal<string>): Promise<void> {
+  private async drawQr(url: string): Promise<void> {
+    this.qr.set('');
     if (!url) {
-      into.set('');
       return;
     }
     try {
-      into.set(await QRCode.toDataURL(this.shareLink(url), { margin: 1, width: 192 }));
+      const qr = await QRCode.toDataURL(url, { margin: 1, width: 224 });
+      if (this.link() === url) this.qr.set(qr);
     } catch {
-      into.set('');
+      this.invitationError.set(this.t.instant('connection.qrFailed'));
     }
   }
 
@@ -139,6 +187,7 @@ export class RemoteComponent {
     this.failed.set(false);
     try {
       this.apply(await firstValueFrom(this.http.get<RemoteConfig>('/api/v1/remote')), true);
+      if (!this.invitation()) await this.generate();
     } catch {
       this.failed.set(true);
     } finally {
@@ -190,12 +239,13 @@ export class RemoteComponent {
     }
   }
 
-  protected async copy(url: string): Promise<void> {
+  protected async copy(): Promise<void> {
+    if (this.expired()) return;
     try {
-      await navigator.clipboard.writeText(this.shareLink(url));
+      await navigator.clipboard.writeText(this.link());
       this.snack.open(this.t.instant('remote.copied'), undefined, { duration: 2000 });
     } catch {
-      this.snack.open(this.shareLink(url), this.t.instant('common.close'));
+      this.snack.open(this.link(), this.t.instant('common.close'));
     }
   }
 }

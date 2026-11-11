@@ -101,34 +101,42 @@
         <mat-card-subtitle>{{ 'remote.pairingHint' | translate }}</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content class="codes">
-        @if (publicUrl()) {
-          <figure data-testid="remote-public-qr">
-            @if (publicQr()) {
-              <img [src]="publicQr()" width="192" height="192" [alt]="'remote.qrAlt' | translate: { url: publicUrl() }" />
+        <mat-form-field>
+          <mat-label>{{ 'connection.account' | translate }}</mat-label>
+          <mat-select [value]="inviteUser()" (selectionChange)="inviteUser.set($event.value); generate()" data-testid="connection-user">
+            <mat-option value="">{{ 'connection.myAccount' | translate }}</mat-option>
+            @for (u of users(); track u.id) {
+              <mat-option [value]="u.id">{{ u.displayName || u.name }}</mat-option>
             }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>{{ 'remote.localAddress' | translate }}</mat-label>
+          <input matInput #localInput [value]="localUrl()" (change)="setLocal(localInput.value)" placeholder="http://192.168.1.20:8080" data-testid="connection-local-address" />
+          <mat-hint>{{ 'connection.localHint' | translate }}</mat-hint>
+        </mat-form-field>
+        @if (qr() && !expired()) {
+          <figure data-testid="connection-qr">
+            <img [src]="qr()" width="224" height="224" [alt]="'pairing.qrAlt' | translate" />
             <figcaption>
-              <strong>{{ 'remote.publicAddress' | translate }}</strong>
-              <a [href]="publicUrl()" target="_blank" rel="noopener">{{ publicUrl() }}</a>
-              <button mat-button type="button" (click)="copy(publicUrl())"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
+              <strong>{{ (publicUrl() ? 'connection.remoteAndLocal' : 'remote.localAddress') | translate }}</strong>
+              <span data-testid="connection-address">{{ publicUrl() || localUrl() }}</span>
+              <span role="timer" data-testid="connection-countdown">{{ 'pairing.expiresIn' | translate: { time: countdown() } }}</span>
+              <button mat-button type="button" (click)="copy()" data-testid="connection-copy"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
             </figcaption>
           </figure>
+        } @else if (expired() && invitation()) {
+          <p role="status">{{ 'pairing.expired' | translate }}</p>
         }
+        <button mat-flat-button type="button" (click)="generate()" [disabled]="generating()" data-testid="connection-generate">
+          @if (generating()) { <mat-spinner diameter="18" /> } @else { <mat-icon>qr_code_2</mat-icon> }
+          {{ 'pairing.newCode' | translate }}
+        </button>
+        @if (invitationError(); as e) { <p class="error" role="alert">{{ e }}</p> }
+        <p class="warn wide" data-testid="remote-pair-hint"><mat-icon>verified_user</mat-icon>{{ 'connection.shareHint' | translate }}</p>
         @if (localUrl()) {
-          <figure data-testid="remote-local-qr">
-            @if (localQr()) {
-              <img [src]="localQr()" width="192" height="192" [alt]="'remote.qrAlt' | translate: { url: localUrl() }" />
-            }
-            <figcaption>
-              <strong>{{ 'remote.localAddress' | translate }}</strong>
-              <span>{{ localUrl() }}</span>
-              <button mat-button type="button" (click)="copy(localUrl())"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
-            </figcaption>
-          </figure>
+          <p class="hint wide">{{ 'connection.localFallback' | translate }} <span>{{ localUrl() }}</span></p>
         }
-        @if (!publicUrl()) {
-          <p class="hint">{{ 'remote.noPublic' | translate }}</p>
-        }
-        <p class="warn wide" data-testid="remote-pair-hint"><mat-icon>verified_user</mat-icon>{{ 'remote.pairFromAccount' | translate }}</p>
       </mat-card-content>
     </mat-card>
 

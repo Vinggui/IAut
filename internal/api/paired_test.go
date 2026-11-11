@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -55,7 +54,7 @@ func TestTunnelNeedsAPairedDevice(t *testing.T) {
 	e, _ := newRemoteEnv(t)
 	admin := e.adminToken()
 	for _, p := range []string{"/api/v1/system", "/api/v1/healthz", "/api/v1/setup", "/api/v1/me"} {
-		if code, m, _ := e.tunnel("GET", p, admin, "", nil); code != 401 || m["code"] != "device_required" {
+		if code, m, _ := e.tunnel("GET", p, "", "", nil); code != 401 || m["code"] != "device_required" {
 			t.Fatalf("%s without a device key: %d %v", p, code, m)
 		}
 		if code, m, _ := e.tunnel("GET", p, admin, "iautd_forged", nil); code != 401 || m["code"] != "device_required" {
@@ -65,7 +64,7 @@ func TestTunnelNeedsAPairedDevice(t *testing.T) {
 	if code, _, _ := e.tunnel("POST", "/api/v1/auth/login", "", "", map[string]string{"name": "root", "password": "password1"}); code != 401 {
 		t.Fatal("login must not be reachable without a paired device")
 	}
-	// The local network is unaffected.
+	// Explicit bearer credentials authorize either route.
 	e.expect(200, "GET", "/api/v1/me", admin, nil)
 }
 
@@ -106,12 +105,12 @@ func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
 		t.Fatalf("another account's session through kid's phone: %d %v", c, m)
 	}
 
-	// Pairing must start at home.
-	if c, _, raw := e.tunnel("POST", "/api/v1/me/pairing", remoteKid, key, nil); c != 403 {
+	// An authenticated, already trusted device can invite another device on either route.
+	if c, _, raw := e.tunnel("POST", "/api/v1/me/pairing", remoteKid, key, nil); c != 201 {
 		t.Fatalf("pairing code via tunnel: %d %s", c, raw)
 	}
 	fresh := e.expect(201, "POST", "/api/v1/me/pairing", kid, nil)["code"].(string)
-	if c, _, raw := e.tunnel("POST", "/api/v1/pair", "", key, map[string]string{"code": fresh}); c != 403 {
+	if c, _, raw := e.tunnel("POST", "/api/v1/pair", "", key, map[string]string{"code": fresh}); c != 201 {
 		t.Fatalf("redeem via tunnel: %d %s", c, raw)
 	}
 
@@ -119,10 +118,21 @@ func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
 	c, _, raw := e.tunnel("GET", "/api/v1/me/devices", remoteKid, key, nil)
 	var list []map[string]any
 	json.Unmarshal(raw, &list)
-	if c != 200 || len(list) != 1 || list[0]["current"] != true || list[0]["lastIp"] != "203.0.113.9" || list[0]["name"] != "Kid's phone" {
+	if c != 200 || len(list) != 2 {
 		t.Fatalf("own devices: %d %s", c, raw)
 	}
-	id := list[0]["id"].(string)
+	var id string
+	for _, d := range list {
+		if d["current"] == true {
+			id = d["id"].(string)
+			if d["lastIp"] != "203.0.113.9" || d["name"] != "Kid's phone" {
+				t.Fatalf("wrong current device: %v", d)
+			}
+		}
+	}
+	if id == "" {
+		t.Fatal("current device not marked")
+	}
 	e.expect(404, "DELETE", "/api/v1/me/devices/"+id, admin, nil) // not admin's own device
 	e.expect(204, "DELETE", "/api/v1/me/devices/"+id, kid, nil)
 	if c, _, _ := e.tunnel("GET", "/api/v1/system", "", key, nil); c != 401 {
@@ -141,7 +151,7 @@ func TestAdminSeesAndRevokesAllPairedDevices(t *testing.T) {
 	code, _, raw := e.do("GET", "/api/v1/paired-devices", admin, nil)
 	var list []map[string]any
 	json.Unmarshal(raw, &list)
-	if code != 200 || len(list) != 2 {
+	if code != 200 || len(list) != 3 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	for _, d := range list {
@@ -174,27 +184,17 @@ func TestSystemInfoCarriesThePublicAddressAndCORSAllowsTheDeviceHeader(t *testin
 	}
 }
 
-type fakeHome string
-
-func (h fakeHome) AtHome(_ context.Context, ip string) bool { return ip == string(h) }
-
-// An app served over HTTPS can only use the tunnel; it may pair when it is on the home Wi-Fi,
-// i.e. when Cloudflare sees the house's own public address.
-func TestPairingThroughTheTunnelFromTheHomeAddress(t *testing.T) {
+func TestInvitationThroughTunnelDoesNotDependOnPublicIP(t *testing.T) {
 	st, err := store.OpenMemory()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	e := &env{t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetRemote(&fakeRemote{}).SetHomeNetwork(fakeHome("198.51.100.5")).Handler()}
+	e := testEnv(t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetRemote(&fakeRemote{}))
 	admin := e.adminToken()
 
 	code := e.expect(201, "POST", "/api/v1/me/pairing", admin, nil)["code"].(string)
-	// From somewhere else the code is refused, and stays usable.
-	if c, m, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/pair", "", "", map[string]string{"code": code}); c != 403 || !strings.Contains(m["error"].(string), "home network") {
-		t.Fatalf("pair from outside: %d %v", c, m)
-	}
-	c, m, _ := e.tunnelFrom("198.51.100.5", "POST", "/api/v1/pair", "", "", map[string]string{"code": code, "name": "Tablet"})
+	c, m, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/pair", "", "", map[string]string{"code": code, "name": "Tablet"})
 	if c != 201 {
 		t.Fatalf("pair from the home address: %d %v", c, m)
 	}
@@ -209,11 +209,11 @@ func TestPairingThroughTheTunnelFromTheHomeAddress(t *testing.T) {
 		t.Fatalf("login with the new key: %d %v", c, m)
 	}
 	tok := m["token"].(string)
-	// A paired device at home can create codes for the next one; away from home it cannot.
+	// Trust comes from credentials, not shared public IPs.
 	if c, _, raw := e.tunnelFrom("198.51.100.5", "POST", "/api/v1/me/pairing", tok, key, nil); c != 201 {
 		t.Fatalf("pairing code from home via tunnel: %d %s", c, raw)
 	}
-	if c, _, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/me/pairing", tok, key, nil); c != 403 {
-		t.Fatal("pairing codes must not be created away from home")
+	if c, _, _ := e.tunnelFrom("203.0.113.9", "POST", "/api/v1/me/pairing", tok, key, nil); c != 201 {
+		t.Fatal("authenticated devices can create invitations")
 	}
 }

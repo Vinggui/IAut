@@ -95,7 +95,7 @@
 		"zones": "Zonas",
 		"users": "Usuários",
 		"switch": "Trocar de ambiente",
-		"remote": "Acesso remoto",
+		"remote": "Conexões",
 		"account": "Minha conta"
 	},
 	"notFound": {
@@ -173,9 +173,9 @@
 		"scan": "Ler QR",
 		"pairFailed": "Não foi possível encontrar um sistema IAUT nesse endereço.",
 		"cameraDenied": "Acesso à câmera negado.",
-		"codeFailed": "O sistema foi adicionado, mas este dispositivo não pôde ser pareado. Códigos de pareamento só funcionam conectado à rede de casa (Wi-Fi), não pelos dados móveis.",
+		"codeFailed": "O sistema foi adicionado, mas este dispositivo não pôde ser autorizado. Peça um novo convite de conexão.",
 		"httpsBlocked": "Este app é servido por HTTPS e não consegue abrir um endereço http:// simples. Ative o Acesso remoto no sistema e use o código de pareamento dele, ou abra o endereço do próprio sistema.",
-		"needsPairing": "Este sistema só aceita dispositivos pareados. Na rede de casa, abra Minha conta → Parear um dispositivo e escaneie esse código aqui."
+		"needsPairing": "Este sistema exige autorização do dispositivo antes do login. Peça um convite de conexão ao administrador."
 	},
 	"devices": {
 		"title": "Dispositivos",
@@ -260,7 +260,7 @@
 		"branch_false": "não"
 	},
 	"remote": {
-		"title": "Acesso remoto",
+		"title": "Conexões",
 		"loadFailed": "Não foi possível carregar as configurações de acesso remoto.",
 		"settings": "Acesse este sistema de fora de casa",
 		"intro": "Opcional. O acesso local sempre funciona; um túnel permite que seus dispositivos se conectem de qualquer lugar sem abrir portas no roteador.",
@@ -286,15 +286,15 @@
 		"state_online": "Online",
 		"state_error": "Problema",
 		"saved": "Acesso remoto salvo",
-		"pairing": "Compartilhar os endereços",
-		"pairingHint": "Permite que o app IAUT encontre este sistema em casa e fora dela. Sozinho, não dá acesso.",
+		"pairing": "Conectar um dispositivo",
+		"pairingHint": "Escaneie um único código para abrir o sistema, autorizar o dispositivo e entrar na conta.",
 		"publicAddress": "De qualquer lugar",
 		"localAddress": "Em casa",
 		"copyLink": "Copiar link",
 		"copied": "Link copiado",
 		"qrAlt": "QR code com os endereços deste sistema ({{url}})",
 		"noPublic": "O endereço público aparece aqui quando o túnel estiver online.",
-		"pairFromAccount": "Fora da rede de casa só dispositivos pareados conseguem conectar. Cada pessoa pareia seus dispositivos em casa, em Minha conta → Parear um dispositivo."
+		"pairFromAccount": "O login local e remoto exige um convite de conexão ou uma credencial existente."
 	},
 	"account": {
 		"title": "Minha conta",
@@ -316,23 +316,41 @@
 		"done": "Concluído",
 		"qrAlt": "QR code de pareamento de uso único",
 		"myDevices": "Meus dispositivos pareados",
-		"myDevicesHint": "Dispositivos que acessam este sistema de fora com a sua conta.",
+		"myDevicesHint": "Dispositivos autorizados a acessar este sistema local ou remotamente com sua conta.",
 		"allDevices": "Dispositivos pareados",
-		"allDevicesHint": "Todos os dispositivos permitidos pelo endereço público. Remover um bloqueia na hora.",
+		"allDevicesHint": "Dispositivos autorizados local e remotamente. A remoção bloqueia a chave imediatamente; revogue também eventuais tokens separados.",
 		"none": "Nenhum dispositivo pareado ainda.",
 		"thisDevice": "Este dispositivo",
 		"lastUsed": "último uso {{when}}",
 		"expires": "expira {{when}}",
 		"remove": "Desparear",
 		"removeTitle": "Desparear este dispositivo?",
-		"removeMessage": "\"{{name}}\" ({{user}}) não acessará mais o sistema de fora. Pode ser pareado de novo em casa.",
-		"removeSelf": "Este é o dispositivo que você está usando. Ele será desconectado do endereço público imediatamente.",
+		"removeMessage": "Remover a credencial local e remota de \"{{name}}\" ({{user}})? Tokens separados continuam válidos até serem revogados.",
+		"removeSelf": "Este é o dispositivo que você está usando. Seu acesso local e remoto por esta chave será removido imediatamente.",
 		"removed": "Dispositivo despareado",
 		"loadFailed": "Não foi possível carregar os dispositivos pareados.",
 		"requiredTitle": "Este dispositivo não está pareado",
-		"requiredBody": "Fora de casa só dispositivos pareados podem entrar. Em casa, abra Minha conta → Parear um dispositivo e escaneie ou cole o código neste app.",
+		"requiredBody": "O login local e remoto exige autorização prévia. Peça um QR de conexão ao administrador. Para configuração inicial ou recuperação, use o link temporário no arquivo connection-link.txt do kernel.",
 		"httpsBlockedTitle": "Não é possível acessar este sistema daqui",
 		"httpsBlockedBody": "Este app é servido por HTTPS e o sistema só tem um endereço http:// simples, que os navegadores bloqueiam. Ative o Acesso remoto no sistema e pareie este dispositivo de novo, ou abra o endereço do próprio sistema."
+	},
+	"connection": {
+		"account": "Convidar conta",
+		"myAccount": "Minha conta",
+		"localHint": "Use um endereço da rede acessível pelo outro dispositivo, não localhost.",
+		"remoteAndLocal": "Acesso remoto, com preferência local",
+		"shareHint": "Convite privado: válido por 10 minutos, funciona uma vez e só permite login na conta selecionada. Crie um novo código para cada dispositivo.",
+		"localFallback": "Sem internet, use um navegador local já autorizado em:",
+		"probing": "Verificando acesso local…",
+		"localAvailable": "Não foi possível verificar o acesso local automaticamente. O navegador pode bloquear a verificação.",
+		"openLocal": "Abrir localmente",
+		"stayRemote": "Continuar remoto",
+		"invalid": "Este link de conexão não corresponde ao endereço deste sistema.",
+		"expired": "Este convite é inválido ou expirou. Peça um novo QR de conexão.",
+		"failed": "Não foi possível autorizar a conexão. Tente com um novo convite.",
+		"invalidAddress": "Informe um endereço HTTP ou HTTPS válido.",
+		"storageUnavailable": "O armazenamento do navegador não está disponível. A conexão pode não ser lembrada após fechar a página.",
+		"qrFailed": "Não foi possível gerar o QR de conexão."
 	},
 	"update": {
 		"ready": "Uma nova versão do IAUT está disponível.",

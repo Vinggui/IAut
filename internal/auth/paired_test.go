@@ -42,6 +42,38 @@ func TestPairingCodesAreOneTimeShortLivedAndReplaced(t *testing.T) {
 	}
 }
 
+func TestHandoffDoesNotReplaceSharedInvitation(t *testing.T) {
+	s, st, c := setup(t)
+	u := mkUser(t, st, "ana", "password1", store.RoleUser)
+	ctx := context.Background()
+	qr, _, err := s.NewPairingCode(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _, err := s.NewHandoffCode(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handoff, _, err := s.NewHandoffCode(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(s.CheckPairingCode(ctx, old), ErrPairingCode) {
+		t.Fatal("older handoff remains valid")
+	}
+	for _, code := range []string{qr, handoff} {
+		if err := s.CheckPairingCode(ctx, code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.t = c.t.Add(PairingCodeTTL)
+	for _, code := range []string{qr, handoff} {
+		if !errors.Is(s.CheckPairingCode(ctx, code), ErrPairingCode) {
+			t.Fatal("expired probe authorized")
+		}
+	}
+}
+
 func TestDeviceKeysExpireAfterSixMonthsUnlessUsed(t *testing.T) {
 	s, st, c := setup(t)
 	u := mkUser(t, st, "ana", "password1", store.RoleUser)

@@ -5,7 +5,7 @@ import { catchError, finalize, tap, throwError } from 'rxjs';
 import { AuthService } from '../service/auth.service';
 import { NetworkStateService } from './network-state.service';
 import { session } from './session';
-import { DEVICE_HEADER, activeSystem, apiBase, deviceKeyFor } from './systems';
+import { DEVICE_HEADER, activeSystem, apiBase, bootstrapKey, deviceKeyFor } from './systems';
 
 /** Adds the bearer token to API calls, tracks network state and drops the session on 401. */
 export const apiInterceptor: HttpInterceptorFn = (req, next) => {
@@ -19,9 +19,9 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   if (token) {
     headers['Authorization'] = 'Bearer ' + token;
   }
-  // Through the remote tunnel every call needs this phone's key; at login, the key of that account.
+  // Both LAN and remote login require authorization; recovery explicitly overrides stale keys.
   const loginName = req.url.endsWith('/auth/login') ? (req.body as { name?: string } | null)?.name : undefined;
-  const key = deviceKeyFor(activeSystem(), loginName);
+  const key = bootstrapKey() || deviceKeyFor(activeSystem(), loginName);
   if (key) {
     headers[DEVICE_HEADER] = key;
   }
@@ -50,7 +50,7 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   );
 };
 
-/** True when the kernel refused a tunnel request because this phone is not paired. */
+/** True when the kernel refused a request before login because the device is not authorized. */
 export function isDeviceRequired(err: unknown): boolean {
   return err instanceof HttpErrorResponse && err.status === 401 && (err.error as { code?: string } | null)?.code === 'device_required';
 }

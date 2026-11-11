@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,7 +103,18 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("api did not start")
 	}
-	resp, err := http.Get("http://" + addr + "/api/v1/setup")
+	b, err := os.ReadFile(filepath.Join(cfg.DataDir, "connection-link.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := url.Parse(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, _ := url.ParseQuery(strings.TrimPrefix(link.Fragment, "connect?"))
+	req, _ := http.NewRequest("GET", "http://"+addr+"/api/v1/setup", nil)
+	req.Header.Set("X-Iaut-Device", q.Get("bootstrap"))
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +122,8 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	req, _ := http.NewRequest("GET", "http://"+addr+"/api/v1/system", nil)
+	req, _ = http.NewRequest("GET", "http://"+addr+"/api/v1/system", nil)
+	req.Header.Set("X-Iaut-Device", q.Get("bootstrap"))
 	req.Header.Set("Origin", "http://other.example")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
@@ -122,7 +135,7 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	if sys.ID == "" || sys.Name == "" || resp.Header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("system info/CORS wrong: %+v %v", sys, resp.Header)
 	}
-	if b, _ := os.ReadFile(filepath.Join(cfg.DataDir, "system_id")); strings.TrimSpace(string(b)) != sys.ID {
+	if id, err := k.St.Setting(ctx, "system.id"); err != nil || id != sys.ID || len(id) != 64 {
 		t.Fatal("system id not persisted")
 	}
 	cancel()

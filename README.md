@@ -42,14 +42,22 @@ The API listens on `127.0.0.1:8080` by default (`"listen"` in the config; `""` d
 Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is written to
 `data/backups/<timestamp>/` on clean shutdown. Stop with Ctrl+C: drivers are shut down gracefully.
 
-Check it: `curl http://127.0.0.1:8080/api/v1/healthz`. The OpenAPI spec is at `/api/v1/openapi.yaml`.
+All API routes, including login, liveness and the OpenAPI spec, require a device key or valid
+bearer credential. A bare local or public address loads the shell but cannot attempt login.
+
+**First setup / recovery:** each kernel start writes `data_dir/connection-link.txt` (owner-only,
+0600). Open that link locally within 10 minutes. It unlocks only system identity, setup and login;
+the first successful login consumes it and enrolls that browser. Existing systems still require
+their account password. Restart the kernel to issue a fresh recovery link if every device was lost.
+The link uses the bound address (loopback for wildcard listeners); if opening it on another LAN
+device, replace only its host with the server's LAN address. Never publish this file or its contents.
 
 ## Run and visualize the UI
 
 **Through the kernel (normal use).** (If `/` shows `404 page not found` or a "no web app configured" note, `web_dir` is missing or the web app isn't built. Paths in `iaut.json` are relative to where you start `./bin/iaut`, so run it from the repo root or use an absolute path.) Build the web app once (see *Production build*), set `"web_dir"` in
 `iaut.json` (the example already does) and open the kernel's address, e.g. http://127.0.0.1:8080 or
 `http://<server-ip>:8080`. The app is then bound to that system: no system picker, the sidebar shows
-the system name, and you just sign in.
+the system name. New browsers need the setup/recovery link or a connection invitation before sign-in.
 
 **Standalone, with live reload (development; simulates the future app).**
 
@@ -59,7 +67,7 @@ npm start        # ng serve on http://localhost:4200, live reload on every sourc
 ```
 
 This app is not served by a kernel, so it starts at the system picker: add your kernel by its address
-(e.g. `http://127.0.0.1:8080`) or an `iaut://pair?url=...` link. Kernels allow cross-origin calls, so
+(e.g. an already authorized system) or a connection invitation link. Kernels allow cross-origin calls, so
 no proxy is needed. To reach the dev server from a phone on your LAN: `npx ng serve --host 0.0.0.0`
 (under WSL you may need to forward the port from Windows).
 
@@ -101,13 +109,13 @@ system keeps its own session; with a single paired system the app opens it direc
 `GET /api/v1/system` (`{id, name, publicUrl}`) and answer CORS for this. The app detects "served by a kernel"
 by probing that endpoint on its own origin.
 
-On first open you are asked to create the admin account; afterwards you sign in, and admins can
-manage users, per-zone permissions and zones.
+After opening the host-issued setup link, create the first admin account. Afterwards administrators
+manage users, per-zone permissions, zones and connection invitations.
 
 ### Remote access (optional, no open ports)
 
 Everything works on your home network without this. To reach the system from any device, anywhere,
-admins open **Remote access** and turn on a **Cloudflare Tunnel**: the kernel runs `cloudflared`,
+admins open **Connections** and turn on a **Cloudflare Tunnel**: the kernel runs `cloudflared`,
 which keeps an *outgoing* connection to Cloudflare, so no router port is opened and HTTPS ends at
 Cloudflare's edge.
 
@@ -122,47 +130,62 @@ Cloudflare's edge.
    address that changes on every restart.
 
 The page shows the live status (*Connecting…*, *Online*, *Problem* with cloudflared's last error;
-the kernel restarts cloudflared with back-off). Once online it shows QR codes with the system's
-addresses (`iaut://pair?url=...&public=...&sys=...`); these only tell the app where the system is,
-they grant no access. The tunnel token is write-only. It is kept in the kernel's database
+the kernel restarts cloudflared with back-off). The tunnel token is write-only and is kept in the kernel's database
 (encryption of stored secrets comes with the backup phase).
 
-#### Paired devices: the public address is closed to strangers
+#### One connection QR; local and remote addresses are closed before login
 
-Through the tunnel the kernel answers `/api` calls only from **paired devices**; anyone else gets
-`401 {"code": "device_required"}` before reaching the sign-in, so the public domain cannot be used
-to guess passwords. Pairing always starts at home:
+1. An administrator opens **Connections**, selects the account to invite and checks the LAN address
+   (use a reachable LAN IP, not `localhost` when sharing with another device).
+2. The page shows **one QR**: a local browser link if the tunnel is not online; otherwise a public
+   browser link carrying the local address too. A new code replaces the previous QR for that account.
+3. Scan it with the device's normal camera. There is no separate launcher. The link opens this
+   system's own interface, exchanges its **single-use, 10-minute invitation** for an account-bound
+   device key, removes the invitation from the address bar, then enables account login.
 
-1. On the home network, open **My account → Pair a device**. The kernel creates a one-time code
-   (valid 10 minutes) shown as a QR (`iaut://pair?url=<home>&public=<tunnel>&sys=<id>&code=iautp_…`).
-2. In the IAUT app, **Add system** and scan it. The app redeems the code (`POST /api/v1/pair`) and
-   stores the returned device key. The kernel accepts this only from the home network: on the LAN,
-   or through the tunnel when the request comes from the home's own public IP (Cloudflare's
-   `Cf-Connecting-Ip` equals the address the kernel sees at `https://1.1.1.1/cdn-cgi/trace`: same
-   IPv4, or same IPv6 /64). The hosted web app needs the second case, see below.
-3. Sign in once. From then on the app sends the key (`X-Iaut-Device`) with every call, tries the
-   home address first and falls back to the public one.
+Secrets are in the URL fragment (`/#connect?...`), not query strings sent to the server. Keep
+invitations private; they authorize a device, not a logged-in session. New codes work locally or
+remotely: trust comes from possession of the invitation, not matching the home's public IP.
+
+When opening a public invitation, the page first probes the saved local address for up to two seconds,
+checking the expected system ID without consuming the invitation. If successful, it redirects locally
+and redeems there. Otherwise it stays remote. Browsers can block HTTPS-to-HTTP LAN probes, so this is
+**best effort**, not proof that the LAN is offline. **Open locally** and **Stay remote** remain available.
+Selecting Stay remote suppresses automatic local switching in that tab.
+
+Local and public websites have separate browser storage. Switching to local uses a fresh one-time
+handoff invitation, not a permanent key in the URL; you may need to sign in again there. Local HTTP
+traffic is unencrypted: use it only on a trusted LAN. No local HTTPS is added.
+
+Without internet or a working tunnel, a public QR cannot load its page to perform local detection.
+The panel also displays the local address: a previously authorized local browser can use it directly.
+An unrecognized browser still needs a local invitation or the host's recovery link.
 
 A key belongs to one account (a device can hold keys for several accounts and systems), lasts
 **6 months and is renewed on every use**, and can be removed by its owner (*My account*) or by an
-admin (*Remote access → Paired devices*), which blocks it immediately. The first-admin setup is
+admin (*Connections → Paired devices*), which blocks that device key immediately on both routes.
+Separate valid session/API credentials can also authorize the gate; revoke those separately if needed.
+The first-admin setup is
 also refused through the tunnel. Normal sign-in, lockout and permissions still apply on top.
 
 Why not the device's MAC address: it never crosses the internet (the kernel only sees Cloudflare),
 and phones and laptops use a random MAC per Wi-Fi network, so it cannot identify a device outside the house.
 
-**If the public domain changes**, nothing needs re-pairing: keys are tied to the system, not to the
-domain. The app updates the stored public address whenever it reaches the kernel (`/api/v1/system`
-returns `publicUrl`), e.g. the next time the device is at home; scanning the addresses QR on the
-Remote access page also updates it. Named tunnels keep their hostname; only quick tunnels change.
+System identities are random 256-bit IDs stored in the database and preserved by backups. Existing
+`system_id` files are imported without changing the ID. **If the public domain changes**, the database
+identity stays the same, but browser credentials do not move between origins automatically. Open a
+fresh connection invitation at the new address. Named tunnels avoid this inconvenience.
 
 ### Hosted web app (PWA)
 
-The UI is a Progressive Web App: open it in a phone's browser and choose *Add to Home screen* /
+The UI served through the public HTTPS address is a Progressive Web App: open it in a phone's browser and choose *Add to Home screen* /
 *Install* to get an app icon, a full-screen window and offline start-up. The kernel serves it on
-the LAN (`http://<pi>:8080`), but the same build can also be hosted for free on a static host, so
-devices don't need to know the home address. When a new version is deployed, the app shows
+the LAN (`http://<pi>:8080`), where ordinary HTTP does not generally support PWA installation.
+When a new version is deployed, the app shows
 *A new version of IAUT is available → Reload*.
+
+Static hosting remains available for development/advanced standalone use, but is not involved in
+the normal connection QR flow:
 
 - **Cloudflare Pages**: *Workers & Pages → Create → Pages → Connect to Git*, pick this repository,
   build command `cd web && npm ci --force && npx ng build --configuration production`, output directory
@@ -175,14 +198,9 @@ devices don't need to know the home address. When a new version is deployed, the
 The hosted app holds no data: the systems you add, sessions and device keys stay in that browser's
 storage, and it talks to each kernel directly.
 
-**HTTPS limitation.** A page served over HTTPS may not call plain `http://` addresses (browsers
-block it as *mixed content*), so the hosted app cannot use the kernel's LAN address, even at home.
-It uses the tunnel instead: turn on **Remote access**, then pair each device while it is on the home
-Wi-Fi (the kernel recognises the home public IP, see above). Systems with only an `http://` address
-show *Can't reach this system from here*; use the kernel's own page (`http://<pi>:8080`) for them.
-Caveats of the home-IP check: on carrier-grade NAT, neighbours can share your public IPv4 (they
-would still need a fresh 10-minute code from your account); with IPv6 the kernel's machine needs
-IPv6 too.
+Installing the PWA does not bypass browser networking restrictions or share credentials across
+origins. The standalone development picker still skips mixed-content HTTP API routes; normal QR
+links instead navigate to the system directly, with best-effort local probing as described above.
 
 ## Production build
 

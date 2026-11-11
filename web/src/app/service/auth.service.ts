@@ -12,6 +12,10 @@ import {
   activeRoute,
   activeSystem,
   deviceKeyFor,
+  bootstrapKey,
+  connectionLink,
+  parseConnectionFragment,
+  PairingLink,
   parsePairingLink,
   reachableFrom,
   registry,
@@ -51,10 +55,19 @@ export class AuthService {
 
   readonly user = signal<User | null>(null);
   readonly needsSetup = signal(false);
-  /** The kernel was reached through its tunnel, but this phone is not paired for remote access. */
+  /** Neither local nor remote login is available without a valid device/connection credential. */
   readonly deviceRequired = signal(false);
   /** Served over HTTPS while the system only has a plain-http (home) address: the browser blocks it. */
   readonly httpsBlocked = signal(false);
+  readonly connection = signal<PairingLink | null>(null);
+  readonly connectionError = signal<string | null>(null);
+  readonly probingLocal = signal(false);
+  readonly localAddress = computed(() => {
+    const c = this.connection();
+    return c?.url && c.url !== location.origin ? c.url : '';
+  });
+  private invitation?: string;
+  private stayOnRemote = false;
   /** True while the public (tunnel) address is in use instead of the home one. */
   readonly remoteRoute = computed(() => {
     const sys = activeSystem();
@@ -90,6 +103,7 @@ export class AuthService {
     this.deviceRequired.set(false);
     this.httpsBlocked.set(false);
     try {
+      await this.acceptConnection();
       await this.bootstrapSystems();
       if (!activeSystem() || this.deviceRequired()) {
         return;
@@ -102,6 +116,7 @@ export class AuthService {
         try {
           const me = await firstValueFrom(this.http.get<{ user: User }>('/api/v1/me'));
           this.setUser(me.user);
+          await this.preferLocal();
           return;
         } catch (e) {
           // A rejected token is dropped; if the kernel is merely unreachable the token is kept for the retry.
@@ -119,6 +134,117 @@ export class AuthService {
       /* kernel unreachable: the login page shows the offline banner and can retry */
     } finally {
       this.ready.set(true);
+    }
+  }
+
+  private async acceptConnection(): Promise<void> {
+    const hash = location.hash;
+    if (hash.startsWith('#connect?')) {
+      // Remove secrets before requests, router navigation, or user interaction.
+      history.replaceState(null, '', location.pathname + location.search);
+      const q = new URLSearchParams(hash.slice('#connect?'.length));
+      bootstrapKey.set(q.get('bootstrap'));
+      const link = parseConnectionFragment(hash);
+      if (link) {
+        this.invitation = link.code;
+        const metadata = { ...link, code: undefined };
+        this.connection.set(metadata);
+        try {
+          localStorage.setItem('iaut.connection', connectionLink(metadata));
+        } catch {
+          this.connectionError.set('connection.storageUnavailable');
+        }
+      } else if (!bootstrapKey()) {
+        this.connectionError.set('connection.invalid');
+        this.deviceRequired.set(true);
+      }
+    } else if (!this.connection()) {
+      try {
+        const saved = localStorage.getItem('iaut.connection');
+        if (saved) {
+          const c = parsePairingLink(saved);
+          if (!c?.systemId) {
+            this.connectionError.set('connection.invalid');
+          } else {
+            this.connection.set(c);
+          }
+        }
+      } catch {
+        this.connectionError.set('connection.storageUnavailable');
+      }
+    }
+    if (!this.invitation) return;
+    const c = this.connection();
+    if (!c?.systemId || ![c.url, c.publicUrl].includes(location.origin)) {
+      this.connectionError.set('connection.invalid');
+      this.deviceRequired.set(true);
+      return;
+    }
+    if (await this.tryLocal(this.invitation)) return;
+    try {
+      const r = await firstValueFrom(this.http.post<PairResponse>(`${location.origin}/api/v1/pair`, {
+        code: this.invitation, name: deviceName(), systemId: c.systemId,
+      }));
+      if (r.system.id !== c.systemId) throw new Error('system identity mismatch');
+      registry.upsert({ id: r.system.id, name: r.system.name, url: '', publicUrl: r.publicUrl || c.publicUrl });
+      registry.setDeviceKey(r.system.id, r.device.userName, r.key);
+      registry.update(r.system.id, { userName: r.device.userName });
+      registry.activate(r.system.id);
+      this.invitation = undefined;
+      this.deviceRequired.set(false);
+    } catch (e) {
+      this.connectionError.set(e instanceof HttpErrorResponse && e.status === 400 ? 'connection.expired' : 'connection.failed');
+      this.deviceRequired.set(true);
+    }
+  }
+
+  /** Best effort: browser policy can block HTTP LAN probes even when the kernel is online. */
+  private async tryLocal(code: string): Promise<boolean> {
+    const c = this.connection();
+    if (!c || !this.localAddress() || this.stayOnRemote || sessionStorage.getItem('iaut.stayRemote') === '1') return false;
+    this.probingLocal.set(true);
+    try {
+      const info = await firstValueFrom(this.http.post<SystemInfo>(`${c.url}/api/v1/connections/probe`, { code }).pipe(timeout(2000)));
+      if (info.id === c.systemId && !this.stayOnRemote) {
+        location.assign(connectionLink({ ...c, code }, c.url));
+        return true;
+      }
+    } catch {
+      // A blocked or timed-out probe is not evidence that the local server is offline.
+    } finally {
+      this.probingLocal.set(false);
+    }
+    return false;
+  }
+
+  private async preferLocal(): Promise<void> {
+    if (!this.localAddress() || this.stayOnRemote || sessionStorage.getItem('iaut.stayRemote') === '1') return;
+    try {
+      const r = await firstValueFrom(this.http.post<{ code: string }>('/api/v1/connections/handoff', {}));
+      await this.tryLocal(r.code);
+    } catch {
+      this.connectionError.set('connection.failed');
+    }
+  }
+
+  stayRemote(): void {
+    this.stayOnRemote = true;
+    sessionStorage.setItem('iaut.stayRemote', '1');
+  }
+
+  async openLocal(): Promise<void> {
+    const c = this.connection();
+    if (!c || !this.localAddress()) return;
+    this.connectionError.set(null);
+    try {
+      let code = this.invitation;
+      if (!code) {
+        const r = await firstValueFrom(this.http.post<{ code: string }>('/api/v1/connections/handoff', {}));
+        code = r.code;
+      }
+      location.assign(connectionLink({ ...c, code }, c.url));
+    } catch {
+      this.connectionError.set('connection.failed');
     }
   }
 
@@ -231,8 +357,9 @@ export class AuthService {
   }
 
   private async probe(baseUrl: string, entry?: SystemEntry, ms?: number): Promise<SystemInfo> {
-    const key = deviceKeyFor(entry ?? null);
+    const key = (baseUrl === '' ? bootstrapKey() : null) || deviceKeyFor(entry ?? null);
     const headers: Record<string, string> = key ? { [DEVICE_HEADER]: key } : {};
+    if (entry?.token) headers['Authorization'] = `Bearer ${entry.token}`;
     let req = this.http.get<SystemInfo>(`${baseUrl || location.origin}/api/v1/system`, { headers });
     if (ms) {
       req = req.pipe(timeout(ms));
@@ -283,7 +410,7 @@ export class AuthService {
     let codeError: PairingError | null = null;
     if (link.code && base) {
       try {
-        paired = await this.redeem(base, link.code);
+        paired = await this.redeem(base, link.code, link.systemId);
       } catch (e) {
         codeError = e instanceof PairingError ? e : new PairingError('pairing failed');
       }
@@ -319,9 +446,9 @@ export class AuthService {
   }
 
   /** Turns a one-time code into this device's key. */
-  private async redeem(baseUrl: string, code: string): Promise<PairResponse> {
+  private async redeem(baseUrl: string, code: string, systemId?: string): Promise<PairResponse> {
     try {
-      return await firstValueFrom(this.http.post<PairResponse>(`${baseUrl || location.origin}/api/v1/pair`, { code, name: deviceName() }));
+      return await firstValueFrom(this.http.post<PairResponse>(`${baseUrl || location.origin}/api/v1/pair`, { code, name: deviceName(), systemId }));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse ? (e.error as { error?: string } | null)?.error : undefined;
       throw new PairingError(msg || 'pairing failed');
@@ -367,9 +494,12 @@ export class AuthService {
     const id = activeSystem()?.id;
     if (id) {
       registry.update(id, { userName: r.user.name });
+      if (r.key) registry.setDeviceKey(id, r.user.name, r.key);
     }
+    bootstrapKey.set(null);
     this.needsSetup.set(false);
     this.setUser(r.user);
+    await this.preferLocal();
     return r.user;
   }
 
@@ -389,11 +519,11 @@ export class AuthService {
   }
 
   /** Called by the HTTP interceptor when the server rejects our token. */
-  /** The kernel refused this phone through the tunnel (never paired, or unpaired by an admin). */
+  /** The kernel refused the device locally or remotely (not enrolled, expired or revoked). */
   deviceLocked(): void {
     this.deviceRequired.set(true);
     if (this.user()) {
-      // The session token stays: it still works from home, where no device key is needed.
+      // Retain the separate session credential, but require device authorization again.
       this.setUser(null);
       void this.router.navigate(['/login']);
     }

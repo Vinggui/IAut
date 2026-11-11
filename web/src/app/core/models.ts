@@ -34,6 +34,8 @@ export interface DriverInfo {
 export interface LoginResponse {
   token: string;
   user: User;
+  key?: string;
+  device?: PairedDevice;
 }
 
 export interface DeviceIO {

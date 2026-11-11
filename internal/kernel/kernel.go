@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,7 @@ type Kernel struct {
 	api *api.Server
 	St  *store.Store
 	Au  *auth.Service
+	id  string
 	srv *http.Server
 	// Remote keeps the optional tunnel to the outside; nil when the API is disabled.
 	Remote *remote.Manager
@@ -105,6 +107,16 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 		return nil, err
 	}
 	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
+	legacy, err := os.ReadFile(filepath.Join(cfg.DataDir, "system_id"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		st.Close()
+		return nil, fmt.Errorf("read legacy identity: %w", err)
+	}
+	k.id, err = st.SystemIdentity(context.Background(), strings.TrimSpace(string(legacy)))
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("initialize identity: %w", err)
+	}
 	k.Au = auth.New(st, auth.Config{})
 	k.Hub = devices.New(k.Sup, log)
 	k.Eng = automation.NewEngine(k.Hub, st, log)
@@ -120,7 +132,7 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 	return k, nil
 }
 
-// info returns the stable system identity: a random id persisted in the data dir plus the display name.
+// info returns the database-backed identity and display name.
 func (k *Kernel) info() api.Info {
 	name := k.cfg.Name
 	if name == "" {
@@ -129,20 +141,7 @@ func (k *Kernel) info() api.Info {
 	if name == "" {
 		name = "IAUT"
 	}
-	path := filepath.Join(k.cfg.DataDir, "system_id")
-	id := ""
-	if b, err := os.ReadFile(path); err == nil {
-		id = strings.TrimSpace(string(b))
-	}
-	if id == "" {
-		buf := make([]byte, 8)
-		_, _ = rand.Read(buf)
-		id = hex.EncodeToString(buf)
-		if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
-			k.log.Warn("persist system id", "err", err)
-		}
-	}
-	return api.Info{ID: id, Name: name}
+	return api.Info{ID: k.id, Name: name}
 }
 
 // Run starts the system and blocks until ctx is cancelled, then runs the close cycle.
@@ -169,7 +168,35 @@ func (k *Kernel) Run(ctx context.Context) error {
 		} else {
 			k.Remote.Apply(rc)
 		}
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetHomeNetwork(remote.NewHomeIP(remote.DefaultTraceURLs))
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			ln.Close()
+			k.Shutdown("bootstrap failed")
+			return err
+		}
+		bootstrap := hex.EncodeToString(buf)
+		q := url.Values{"bootstrap": {bootstrap}, "sys": {k.id}}
+		link := originURL(ln.Addr()) + "/#connect?" + q.Encode()
+		f, err := os.CreateTemp(k.cfg.DataDir, ".connection-")
+		if err == nil {
+			_, err = f.WriteString(link + "\n")
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+			if err == nil {
+				err = os.Rename(f.Name(), filepath.Join(k.cfg.DataDir, "connection-link.txt"))
+			}
+			if err != nil {
+				os.Remove(f.Name())
+			}
+		}
+		if err != nil {
+			ln.Close()
+			k.Shutdown("bootstrap failed")
+			return fmt.Errorf("write connection link: %w", err)
+		}
+		k.log.Info("local setup/recovery link available for 10 minutes", "file", filepath.Join(k.cfg.DataDir, "connection-link.txt"))
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
 		k.srv = &http.Server{Handler: k.api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
