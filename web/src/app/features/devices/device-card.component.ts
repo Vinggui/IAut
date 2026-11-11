@@ -94,6 +94,13 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
           <p class="empty-ios">{{ 'devices.noControls' | translate }}</p>
         }
       </mat-card-content>
+      @if (admin() && device().aiEnabled && hasInputs()) {
+        <mat-card-actions>
+          <button mat-button type="button" (click)="aiSecurity.emit()" data-testid="device-ai-security">
+            <mat-icon>smart_toy</mat-icon>{{ 'inputAi.button' | translate }}
+          </button>
+        </mat-card-actions>
+      }
       @if (admin() && zones().length) {
         <mat-card-actions>
           <label class="zone-label">
@@ -129,6 +136,8 @@ export class DeviceCardComponent {
   readonly admin = input(false);
   readonly send = output<CardCommand>();
   readonly zone = output<string>();
+  readonly aiSecurity = output<void>();
+  protected readonly hasInputs = computed(() => this.device().ios.some((io) => io.writable));
 
   protected readonly on = isOn;
   protected readonly canAct = computed(() => this.device().canControl && this.device().online);

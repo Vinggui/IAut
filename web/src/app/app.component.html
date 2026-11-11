@@ -13,20 +13,14 @@
         <mat-icon>menu</mat-icon>
       </button>
 
-      <button mat-icon-button (click)="theme.cycle()" data-testid="theme-toggle"
-        [attr.aria-label]="'theme.' + theme.mode() | translate"
-        [matTooltip]="'theme.' + theme.mode() | translate">
-        <mat-icon>{{ theme.mode() === 'dark' ? 'dark_mode' : theme.mode() === 'light' ? 'light_mode' : 'brightness_auto' }}</mat-icon>
-      </button>
-
-      <select class="lang-select hide-xs" #langSelect (change)="lang.use(langSelect.value)">
-        @for (langObj of lang.languages(); track langObj.code) {
-          <option class="lang-option"
-            [value]="langObj.code"
-            [selected]="langObj.code === translate.currentLang">{{ langObj.name }}
-          </option>
-        }
-      </select>
+      @if (chat.available()) {
+        <button mat-icon-button (click)="chat.toggle()" data-testid="ai-chat-toggle"
+          [attr.aria-label]="(chat.opened() ? 'ai.closeChat' : 'ai.openChat') | translate"
+          [attr.aria-expanded]="chat.opened()" aria-controls="global-ai-chat"
+          [matTooltip]="'ai.chatTitle' | translate">
+          <mat-icon>chat_bubble_outline</mat-icon>
+        </button>
+      }
 
       <app-avatar-button class="hide-xs"></app-avatar-button>
 
@@ -58,5 +52,6 @@
       <router-outlet  style="margin-top: 80px;"></router-outlet>
     </main>
   </app-main-sidenav>
+  <app-ai-chat-panel />
 
 </div>

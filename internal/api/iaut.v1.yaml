@@ -46,7 +46,8 @@ components:
 security:
   - bearer: []
 # Both LAN and tunnel APIs, including login, require a valid device key or bearer credential.
-# The device key lasts 180 days, renewed on use, and restricts login to its invited account.
+# The device key lasts 180 days, renewed on use, and permits login attempts for any account.
+# The signed-in account determines permissions; the invited account manages the device key.
 # /pair and /connections/probe instead require a valid single-use invitation in their body.
 # A host-issued ten-minute bootstrap device credential permits local /system, /setup, /auth/login only.
 paths:
@@ -91,7 +92,9 @@ paths:
   /zones/{id}:
     delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
   /devices:
-    get: { summary: "Devices the caller may read, with zoneId and canControl", responses: { "200": { description: ok } } }
+    get: { summary: "Devices the caller may read, with zoneId, canControl and aiEnabled. Each IO includes aiSecurityLevel (effective 1-3), aiSuggestedLevel (normalized driver suggestion), optional aiOverrideLevel", responses: { "200": { description: ok } } }
+  /devices/{driver}/{device}/ai-security:
+    put: { summary: "Admin-only shared input AI policy, requires enabled AI. Body {levels:{ioId:1|2|3}} atomically replaces overrides for writable inputs. Omit an input to follow the driver; empty levels resets all. 1 direct AI control; 2 whole-action confirmation; 3 no AI control. Does not grant user permissions or change manual commands", responses: { "204": { description: saved }, "400": { description: invalid input or level }, "403": { description: admin only }, "404": { description: unknown device }, "409": { description: AI disabled } } }
   /devices/{driver}/{device}/zone:
     put: { summary: "Place a device in a zone, body {zoneId} (admin; empty removes)", responses: { "204": { description: ok } } }
   /devices/{driver}/{device}/commands:
@@ -110,11 +113,13 @@ paths:
     get: { summary: "Recent executions (admin)", responses: { "200": { description: ok } } }
   /ai/config:
     get: { summary: "AI settings (admin). Keys/tokens are never returned, only provider.hasKey and messaging.hasTelegramToken", responses: { "200": { description: "mode, autonomy, local, provider, messaging, localConfigured, connected (false until explicitly tested in UI)" } } }
-    put: { summary: "Save AI settings (admin). Blank provider.apiKey or messaging.telegramToken preserves the stored secret; clearKey/clearTelegramToken removes it. messaging also accepts telegramEnabled, transcriptionUrl (full endpoint), transcriptionModel. Modes disabled/local/local_proxy/external; local_proxy has no cloud fallback. Autonomy query/actuate/full; full currently equals confirmed device control", responses: { "200": { description: saved }, "400": { description: invalid } } }
+    put: { summary: "Save AI settings (admin). Blank provider.apiKey or messaging.telegramToken preserves the stored secret; clearKey/clearTelegramToken removes it. messaging also accepts telegramEnabled, transcriptionUrl (full endpoint), transcriptionModel. Modes disabled/local/local_proxy/external; local_proxy has no cloud fallback. Autonomy query/actuate/full; full currently equals input-policy-controlled actuation", responses: { "200": { description: saved }, "400": { description: invalid } } }
   /ai/chat:
-    post: { summary: "Admin chat. Send message (max 4000 characters) for reply plus optional actions[{device,io,value}] and confirmation. Send confirmation instead of message to execute a one-time user/session-bound proposal within two minutes. All commands recheck permissions; no automatic actuation", responses: { "200": { description: "reply, optional actions and confirmation" }, "400": { description: invalid message }, "422": { description: "disabled, inference failure, invalid proposal, expired confirmation or command failure (earlier commands may have completed)" } } }
+    post: { summary: "Chat for admins and regular users; guests are forbidden. Send message (max 4000 characters). All-Low input actions execute directly; any Medium input holds the whole action and returns confirmation; any High input rejects the whole action. All commands recheck current permissions and input policy. Send confirmation instead of message to execute a one-time user/session-bound proposal within two minutes", responses: { "200": { description: "reply, optional actions[{device,io,value}] and confirmation" }, "400": { description: invalid message }, "403": { description: guests forbidden }, "422": { description: "disabled, inference failure, blocked/invalid proposal, expired confirmation or command failure (earlier commands may have completed)" } } }
   /ai/test:
     post: { summary: "Test saved AI connection (admin). Sends a synthetic prompt, not device data", responses: { "200": { description: "connected true" }, "502": { description: "disabled or model connection/inference failure" } } }
+  /ai/status:
+    get: { summary: "Chat availability for admins and regular users, not guests. Checks the selected model in Ollama /api/tags or OpenAI-compatible /models (five-second timeout); no inference or device data. No secrets/settings returned", responses: { "200": { description: "enabled, connected, optional sanitized error; disabled means enabled false and connected false" }, "403": { description: guests forbidden }, "500": { description: settings unavailable } } }
   /ai/telegram/link:
     post: { summary: "Create a single-use ten-minute Telegram /link command for the current authenticated account (including nonadmins). Requires enabled AI and bot. Replaces outstanding account link codes", responses: { "201": { description: "command, expiresAt" }, "409": { description: "Telegram or AI is disabled" }, "429": { description: "pending link limit reached" } } }
     delete: { summary: "Revoke all current account Telegram bindings, pending link codes and pending Telegram command confirmations", responses: { "204": { description: revoked } } }

@@ -46,6 +46,9 @@ export interface DeviceIO {
   /** For sliders: [min, max] (and optionally step). */
   ranges?: string[];
   writable: boolean;
+  aiSecurityLevel?: 1 | 2 | 3;
+  aiSuggestedLevel?: 1 | 2 | 3;
+  aiOverrideLevel?: 1 | 2 | 3;
 }
 
 export interface Device {
@@ -57,6 +60,7 @@ export interface Device {
   online: boolean;
   zoneId?: string;
   canControl: boolean;
+  aiEnabled?: boolean;
   ios: DeviceIO[];
 }
 

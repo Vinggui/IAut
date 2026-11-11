@@ -9,6 +9,8 @@ import { AuthService } from '../service/auth.service';
 import { MainSidenavService } from '../service/main-sidenav.service';
 
 import { sideNavOptions } from './side-options';
+import { MatDialog } from '@angular/material/dialog';
+import { AppSettingsDialogComponent } from '../ui/app-settings-dialog.component';
 
 
 
@@ -40,7 +42,8 @@ export class MainSidenavComponent implements OnInit {
   constructor(
     private breakpoints: BreakpointObserver,
     public auth: AuthService,
-    private mainSidenav: MainSidenavService
+    private mainSidenav: MainSidenavService,
+    private dialog: MatDialog
   ) { }
 
   ngOnInit() {
@@ -95,6 +98,11 @@ export class MainSidenavComponent implements OnInit {
       this.sidenav.close();
     }
     void this.auth.switchEnvironment();
+  }
+
+  openSettings() {
+    this.navigated();
+    this.dialog.open(AppSettingsDialogComponent, { width: '420px', maxWidth: '95vw' });
   }
 
   public resizeSidenav() {

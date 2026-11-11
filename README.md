@@ -91,6 +91,10 @@ one second. Rules act with the kernel's authority, so only admins can manage the
 
 ### AI assistant (optional)
 
+Language and light/dark/system theme preferences live in **App settings** at the bottom of the
+left navigation, including on phones. These preferences stay on the current browser.
+The account badge and its menu are unchanged.
+
 AI is optional and disabled by default. In **AI assistant**, select **Local AI only**, set the
 Ollama address (`http://127.0.0.1:11434`) and an installed model (`qwen3.5:9b` is a good starting
 point for a desktop RTX 5080), **Save**, then **Test saved connection**. The address is relative to
@@ -98,10 +102,52 @@ the kernel host: if Ollama is on Windows and IAUT is in WSL, localhost depends o
 use an address reachable from the kernel without exposing Ollama publicly. Install a model with
 `ollama pull qwen3.5:9b` if it is not already available.
 
+The **AI assistant** page contains configuration only. When the selected model is reachable, an
+**AI chat** icon appears at the top right on desktop, tablet and phone. Click it to open/close the
+dedicated chat panel; its close button or Escape also closes it. Replies, drafts and pending
+confirmations survive closing/reopening and navigation within the app. They are held in memory
+only, cleared on reload, sign-out or system/account change, and are not conversation history
+sent to the model. Web chat is available to **admins and regular users, not guests**.
+Device reads and commands follow the signed-in account's permissions and input AI safety policy.
+AI configuration and connection tests remain admin-only.
+
+The icon checks model availability on sign-in, every 30 seconds, and after saving/testing AI
+settings. `GET /api/v1/ai/status` uses Ollama's `/api/tags` or an external provider's `/models`
+endpoint to verify the configured model is listed; this sends no device data and runs no inference.
+External providers must support model listing for the global chat icon. The explicit connection
+test still performs real inference. If availability is lost, the panel closes and confirmations
+are cleared; the icon returns after a successful check.
+
 The kernel sends the user's question and only their permitted device catalogue/current state.
-Queries return text. In control mode, changes appear as exact device/input/value proposals:
-**Confirm commands** executes them only after rechecking the current account, permissions,
-device availability and AI settings. Confirmations expire after two minutes, are single-use and
+Queries return text. In control mode, each writable input has a driver-suggested AI security level:
+
+| Level | AI behavior |
+|---|---|
+| 1 — Low | May execute directly, within the user's control permissions |
+| 2 — Medium | Requires explicit confirmation |
+| 3 — High | Cannot be controlled by AI, even with confirmation |
+
+The kernel checks the **whole proposed action** before sending any command. Any High input blocks
+the whole action; otherwise any Medium input holds **all** commands for confirmation; only
+all-Low actions execute directly. Unspecified/invalid suggestions from old drivers default to
+Medium. The dummy lamp suggests Low for its power switch.
+
+When AI is enabled, administrators see **AI security** on device cards with writable inputs.
+The modal changes the shared per-input policy, or resets it to **Use driver suggestion**.
+Overrides persist in SQLite across restarts/re-discovery and are independent of driver defaults.
+Only admins may edit this policy so ordinary device control cannot lower the shared security
+level. This is an **actuation** policy, not a read-access restriction. Manual commands, user/zone
+grants, and explicitly authored automation command blocks retain their existing behavior.
+
+Driver authors: set `IO.ai_security_level` (protobuf field 6) to
+`AI_SECURITY_LEVEL_LOW`, `AI_SECURITY_LEVEL_MEDIUM` or `AI_SECURITY_LEVEL_HIGH`.
+Commandable IOs are in `Device.outputs`; when an ID also appears in `Device.inputs`, the writable
+output's suggestion wins. Both discovery and device-added events carry the suggestion.
+Older drivers remain wire-compatible; `0`/unknown values become Medium rather than Low.
+
+**Confirm commands** executes the entire proposed action only after rechecking the current account,
+permissions, input security, device availability and AI settings. A newly High input blocks even
+a pending confirmed proposal. Confirmations expire after two minutes, are single-use and
 bound to the user and channel/session. Up to five commands per proposal and two simultaneous
 model requests are allowed. Drivers may accept commands asynchronously; a submitted command is
 not yet proof of the final device state. A failed multi-command execution can have partially
@@ -114,7 +160,7 @@ command blocks retain the existing kernel-authority behavior described above.
 External mode supports **OpenAI-compatible** chat-completions endpoints, not the native
 Anthropic Claude API. *Local + external provider* currently stays local: automatic escalation
 is deliberately unavailable, with no silent cloud fallback. *Full control* currently has the
-same confirmed-device-command capabilities as control mode; generating/installing drivers and
+same input-policy-controlled capabilities as control mode; generating/installing drivers and
 generating automations are not implemented.
 
 #### Telegram text and voice
@@ -126,8 +172,9 @@ generating automations are not implemented.
 3. Each user opens **My account** (admins can also use **AI assistant**), creates a link command
    and sends `/link CODE` in a **private** chat with that bot. Codes expire after ten minutes
    and can be used once. Normal users do not need access to administrator settings.
-4. Ask a question or request a change. For changes, inspect the proposed commands and send the
-   exact `/confirm CODE` as text within two minutes. Voice can request proposals, but never
+4. Ask a question or request a change. All-Low actions execute directly, including voice requests.
+   If any input is Medium, inspect the **whole** proposed action and send the
+   exact `/confirm CODE` as text within two minutes. High blocks the whole action. Voice can request changes, but never
    count as confirmation. `/help` shows usage; `/unlink` removes that chat's binding.
    **Revoke my Telegram connections** in IAUT invalidates all Telegram bindings/link codes
    for that account. Disabled users and removed permissions are enforced on subsequent requests.
@@ -138,7 +185,7 @@ generating automations are not implemented.
    in memory; IAUT does not persist the audio. Replies are text only.
 
 The pipeline is **private chat -> linked account -> optional transcription -> model proposal ->
-explicit confirmation -> permission-checked command -> audit**. Unlinked senders cannot invoke
+input-security check -> confirmation when needed -> permission-checked commands -> audit**. Unlinked senders cannot invoke
 inference or download/transcribe voice. Telegram account bindings and polling offsets survive
 restarts; pending link codes and command confirmations do not. Messages queued for over two
 minutes are ignored. Updates are persisted before handling (at-most-once): a crash/network error
@@ -153,7 +200,7 @@ codes. WhatsApp Business webhooks, spoken replies, conversation history and agen
 driver/automation authoring are future work, not supported by this connector.
 
 Tests use fake model/Telegram/transcription services. An optional localhost-only integration test
-verifies a query, proposal and explicitly confirmed **synthetic** device command:
+verifies a query, Medium confirmation and direct Low **synthetic** device commands:
 
 ```sh
 IAUT_OLLAMA_LIVE_TEST=1 go test -v ./internal/api -run '^TestOllamaLiveWorkflow$' -count=1
@@ -197,10 +244,13 @@ the kernel restarts cloudflared with back-off). The tunnel token is write-only a
 
 1. An administrator opens **Connections**, selects the account to invite and checks the LAN address
    (use a reachable LAN IP, not `localhost` when sharing with another device).
+   After initial authorization and sign-in, regular users and guests can also open **Connections**
+   to invite their own additional devices. They cannot select other accounts, change tunnel settings,
+   or manage other accounts' device keys; their own keys can be removed under **My account**.
 2. The page shows **one QR**: a local browser link if the tunnel is not online; otherwise a public
    browser link carrying the local address too. A new code replaces the previous QR for that account.
 3. Scan it with the device's normal camera. There is no separate launcher. The link opens this
-   system's own interface, exchanges its **single-use, 10-minute invitation** for an account-bound
+   system's own interface, exchanges its **single-use, 10-minute invitation** for a
    device key, removes the invitation from the address bar, then enables account login.
 
 Secrets are in the URL fragment (`/#connect?...`), not query strings sent to the server. Keep
@@ -221,7 +271,11 @@ Without internet or a working tunnel, a public QR cannot load its page to perfor
 The panel also displays the local address: a previously authorized local browser can use it directly.
 An unrecognized browser still needs a local invitation or the host's recovery link.
 
-A key belongs to one account (a device can hold keys for several accounts and systems), lasts
+A key is managed under the invited account, but authorizes the browser to attempt login with
+**any account** on that system, locally or remotely. Sign out and sign in with another account to
+switch; permissions always come from the signed-in account, never the invitation owner.
+Signing out retains device authorization. A local handoff uses the signed-in account when present.
+The key lasts
 **6 months and is renewed on every use**, and can be removed by its owner (*My account*) or by an
 admin (*Connections → Paired devices*), which blocks that device key immediately on both routes.
 Separate valid session/API credentials can also authorize the gate; revoke those separately if needed.

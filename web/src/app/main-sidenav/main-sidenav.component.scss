@@ -9,10 +9,12 @@
 }
 
 .bottomOptions {
-  position: absolute;
-  bottom: 0;
+  margin-top: auto;
   width: 100%;
 }
+
+.sidenav-layout { display: flex; flex-direction: column; min-height: 100%; }
+mat-nav-list { display: flex; flex-direction: column; flex: 1; box-sizing: border-box; }
 
 .active-list-item {
   color: var(--mat-sys-tertiary) !important;

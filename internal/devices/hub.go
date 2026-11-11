@@ -29,12 +29,15 @@ type Source interface {
 }
 
 type IO struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Type     string   `json:"type"` // text, int, double, button, toggle, slider, color, image, stream
-	Value    string   `json:"value"`
-	Ranges   []string `json:"ranges,omitempty"`
-	Writable bool     `json:"writable"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Type             string   `json:"type"` // text, int, double, button, toggle, slider, color, image, stream
+	Value            string   `json:"value"`
+	Ranges           []string `json:"ranges,omitempty"`
+	Writable         bool     `json:"writable"`
+	AISecurityLevel  int      `json:"aiSecurityLevel"`
+	AISuggestedLevel int      `json:"aiSuggestedLevel"`
+	AIOverrideLevel  *int     `json:"aiOverrideLevel,omitempty"`
 }
 
 type Device struct {
@@ -339,6 +342,8 @@ func convert(driverID string, d *driverv1.Device) *Device {
 			dev.IOs[i].Writable = dev.IOs[i].Writable || writable
 			if writable {
 				dev.IOs[i].Value = io.GetValue()
+				dev.IOs[i].AISecurityLevel = NormalizeAISecurity(int(io.GetAiSecurityLevel()))
+				dev.IOs[i].AISuggestedLevel = dev.IOs[i].AISecurityLevel
 			}
 			return
 		}
@@ -346,6 +351,8 @@ func convert(driverID string, d *driverv1.Device) *Device {
 		dev.IOs = append(dev.IOs, IO{
 			ID: io.GetId(), Name: io.GetName(), Type: ioType(io.GetType()), Value: io.GetValue(),
 			Ranges: io.GetRanges(), Writable: writable,
+			AISecurityLevel:  NormalizeAISecurity(int(io.GetAiSecurityLevel())),
+			AISuggestedLevel: NormalizeAISecurity(int(io.GetAiSecurityLevel())),
 		})
 	}
 	// Outputs are what the system can set; inputs are readings. An id present in both is one IO.
@@ -356,6 +363,14 @@ func convert(driverID string, d *driverv1.Device) *Device {
 		add(io, true)
 	}
 	return dev
+}
+
+// NormalizeAISecurity preserves confirmation for older or malformed driver suggestions.
+func NormalizeAISecurity(level int) int {
+	if level < 1 || level > 3 {
+		return 2
+	}
+	return level
 }
 
 func ioType(t driverv1.IO_Type) string {

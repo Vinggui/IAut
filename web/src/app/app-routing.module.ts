@@ -39,7 +39,7 @@ const routes: Routes = [
   },
   {
     path: 'remote',
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
     loadComponent: () => import('./features/remote/remote.component').then(m => m.RemoteComponent)
   },
   {

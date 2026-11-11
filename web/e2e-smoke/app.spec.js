@@ -24,9 +24,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
     aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], telegramLinks: 0, telegramUnlinks: 0,
+    aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0,
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
-    pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [],
+    pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [], selfPairings: 0,
     myDevices: [
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z', lastUsedAt: '2026-01-02T00:00:00Z', current: true },
       { id: 'pd2', userId: 'u1', userName: 'root', name: 'Android · Chrome', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
@@ -72,6 +73,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 201, { code: 'iautp_handoff', expiresAt: new Date(Date.now() + 600000).toISOString() });
     }
     if (path === '/me/pairing' && m === 'POST') {
+      state.selfPairings++;
       return send(route, 201, { code: 'iautp_fresh', expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House' }, publicUrl: 'https://home.example.com' });
     }
     if (path === '/me/devices' && m === 'GET') return send(route, 200, state.myDevices);
@@ -99,6 +101,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/auth/logout') return send(route, 204, null);
     if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
     if (path === '/devices' && m === 'GET') return send(route, 200, state.devices);
+    if (path.startsWith('/devices/') && path.endsWith('/ai-security') && m === 'PUT') {
+      if (state.aiSecurityError) return send(route, 400, { error: state.aiSecurityError });
+        if (user.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      const key = path.slice('/devices/'.length, -'/ai-security'.length);
+      state.aiSecuritySaved.push({ key, levels: body.levels });
+      state.devices = state.devices.map((d) => d.key !== key ? d : { ...d, ios: d.ios.map((io) => ({
+        ...io, aiOverrideLevel: body.levels[io.id], aiSecurityLevel: body.levels[io.id] ?? io.aiSuggestedLevel ?? 2,
+      })) });
+      return send(route, 204, null);
+    }
     if (path === '/events') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' + state.events });
     if (path.startsWith('/devices/') && path.endsWith('/commands') && m === 'POST') {
       if (state.commandDelay) await new Promise((r) => setTimeout(r, state.commandDelay));
@@ -123,7 +135,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.telegramUnlinks++;
       return send(route, 204, null);
     }
-    if (user.role !== 'admin') return send(route, 403, { error: 'admin only' });
+    if (user.role !== 'admin' && !['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'admin only' });
+    if (user.role === 'guest' && ['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'guests forbidden' });
     if (path === '/users' && m === 'GET') return send(route, 200, state.users);
     if (path === '/users' && m === 'POST') {
       const u = { id: 'u' + (state.users.length + 1), name: body.name, displayName: body.displayName || body.name, role: body.role, disabled: false, createdAt: '2025-02-01T00:00:00Z' };
@@ -136,6 +149,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 200, body);
     }
     if (path === '/ai/config' && m === 'GET') return send(route, 200, state.ai);
+    if (path === '/ai/status') {
+      state.aiStatusRequests++;
+      return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
+    }
     if (path === '/ai/config' && m === 'PUT') {
       state.aiSaved.push(body);
       if (body.mode === 'local' && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
@@ -161,8 +178,9 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.remoteNext = on ? { provider: body.provider, state: 'online', url: body.mode === 'quick' ? 'https://random-words.trycloudflare.com' : 'https://' + host } : null;
       return send(route, 200, state.remote);
     }
-    if (path === '/ai/test') return send(route, 200, { connected: true });
+    if (path === '/ai/test') { state.ai.connected = true; return send(route, 200, { connected: true }); }
     if (path === '/ai/chat') {
+      if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
       if (body.confirmation) { state.aiConfirms.push(body.confirmation); return send(route, 200, { reply: 'Confirmed device commands completed.' }); }
       state.chats.push(body.message);
@@ -213,6 +231,7 @@ async function mockRemoteKernel(page, origin, info) {
     if (path === '/auth/login') return route.fulfill({ status: 200, headers: cors, json: { token: 'garden_token', user: admin } });
     if (!(req.headers()['authorization'] || '').includes('garden_token')) return route.fulfill({ status: 401, headers: cors, json: { error: 'authentication required' } });
     if (path === '/me') return route.fulfill({ status: 200, headers: cors, json: { user: admin, grants: [] } });
+    if (path === '/ai/status') return route.fulfill({ status: 200, headers: cors, json: { enabled: true, connected: true } });
     if (path === '/drivers') return route.fulfill({ status: 200, headers: cors, json: [{ id: 'sprinkler', state: 'ready', restarts: 0, name: 'Sprinkler', version: '1.0.0' }] });
     return route.fulfill({ status: 404, headers: cors, json: { error: 'not found' } });
   });
@@ -1082,15 +1101,92 @@ test('rule editor: ports are vertical and phones get a bottom Save/Test bar', as
   }
 });
 
+test('device AI security: hidden without AI or writable inputs and for nonadmins', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+  await expect(page.getByTestId('device-ai-security')).toHaveCount(0);
+  state.devices.forEach((d) => { d.aiEnabled = true; d.ios.forEach((io) => { io.writable = false; }); });
+  await page.reload();
+  await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+  await expect(page.getByTestId('device-ai-security')).toHaveCount(0);
+});
+
+test('device AI security: per-input overrides persist, cancel and reset to driver', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.devices.forEach((d) => { d.aiEnabled = true; });
+  state.devices[0].ios.forEach((io) => { io.aiSecurityLevel = 1; io.aiSuggestedLevel = 1; });
+  await seedSession(page);
+  await page.goto('/devices');
+  const button = page.getByTestId('device-dummy/lamp').getByTestId('device-ai-security');
+  await button.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('AI input security');
+  await expect(dialog.getByTestId('ai-level-lux')).toHaveCount(0);
+  await expect(dialog.getByTestId('ai-level-switch')).toContainText('Use driver suggestion');
+  await dialog.getByTestId('ai-level-switch').click();
+  await page.getByRole('option', { name: '3 · High — no AI control', exact: true }).click();
+  await dialog.getByTestId('ai-level-level').click();
+  await page.getByRole('option', { name: '2 · Medium — confirmation required', exact: true }).click();
+  await dialog.getByTestId('ai-security-save').click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.aiSecuritySaved).toEqual([{ key: 'dummy/lamp', levels: { switch: 3, level: 2 } }]);
+  await button.click();
+  await expect(dialog.getByTestId('ai-level-switch')).toContainText('3 · High');
+  await expect(dialog.getByTestId('ai-level-level')).toContainText('2 · Medium');
+  await dialog.getByTestId('ai-level-switch').click();
+  await page.getByRole('option', { name: '1 · Low — direct AI control', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.aiSecuritySaved).toHaveLength(1);
+  await button.click();
+  await expect(dialog.getByTestId('ai-level-switch')).toContainText('3 · High');
+  for (const id of ['switch', 'level']) {
+    await dialog.getByTestId('ai-level-' + id).click();
+    await page.getByRole('option', { name: /Use driver suggestion/ }).click();
+  }
+  await dialog.getByTestId('ai-security-save').click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.aiSecuritySaved[1].levels).toEqual({});
+  await button.click();
+  await expect(dialog.getByTestId('ai-level-switch')).toContainText('Use driver suggestion (1 · Low');
+  const box = await dialog.boundingBox();
+  expect(box.width).toBeLessThanOrEqual(page.viewportSize().width);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test('device AI security: save failure stays visible and allows retry', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.devices[0].aiEnabled = true;
+  state.aiSecurityError = 'Could not save input AI security';
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('device-dummy/lamp').getByTestId('device-ai-security').click();
+  await page.getByTestId('ai-security-save').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText(state.aiSecurityError);
+  await expect(page.getByTestId('ai-security-save')).toBeEnabled();
+  state.aiSecurityError = '';
+  await page.getByTestId('ai-security-save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('device AI security: controllers cannot edit shared AI policy', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.devices.forEach((d) => { d.aiEnabled = true; });
+  await login(page, 'kid');
+  await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+  await expect(page.getByTestId('device-ai-security')).toHaveCount(0);
+});
+
 test('AI tab: optional settings, write-only keys, connection test and actual replies', async ({ page }) => {
   const state = await mockKernel(page);
   await seedSession(page);
   await page.goto('/ai');
   await expect(page.getByTestId('ai-mode')).toContainText('Disabled');
   await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
-  await expect(page.getByTestId('ai-log')).toContainText('disabled');
-  await page.getByTestId('ai-message').fill('hello');
-  await expect(page.getByTestId('ai-send')).toBeDisabled();
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('ai-log')).toHaveCount(0);
 
   await page.getByTestId('ai-mode').click();
   await page.getByRole('option', { name: 'Local AI + external provider' }).click();
@@ -1111,18 +1207,155 @@ test('AI tab: optional settings, write-only keys, connection test and actual rep
   await page.getByTestId('ai-test').click();
   await expect(page.getByTestId('ai-status')).toContainText('Connected');
 
+  await page.getByTestId('ai-chat-toggle').click();
   await page.getByTestId('ai-message').fill('is the lamp on?');
   await page.getByTestId('ai-send').click();
   await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
   expect(state.chats).toEqual(['is the lamp on?']);
+  await page.getByTestId('ai-chat-close').click();
+  await page.getByTestId('ai-mode').click();
+  await page.getByRole('option', { name: 'Disabled (no AI)', exact: true }).click();
+  await page.getByTestId('ai-save').click();
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+});
+
+test('App settings: theme and language live at the sidebar bottom on every screen', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.locator('mat-toolbar [data-testid="theme-toggle"]')).toHaveCount(0);
+  await expect(page.locator('mat-toolbar select')).toHaveCount(0);
+  const settings = page.getByTestId('app-settings');
+  if (!await settings.isVisible()) await page.locator('button.show-xs-only').click();
+  await expect(settings).toBeVisible();
+  const settingsBox = await settings.boundingBox();
+  const navBox = await page.locator('mat-sidenav').boundingBox();
+  expect(settingsBox.y).toBeGreaterThan(navBox.y + navBox.height / 2);
+  await settings.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('App settings');
+  await page.getByTestId('theme-toggle').click();
+  await expect(page.locator('html')).toHaveClass(/theme-light/);
+  await page.getByTestId('settings-language').selectOption('pt');
+  await expect(dialog).toContainText('Configurações do aplicativo');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt');
+  await expect(page.locator('html')).toHaveClass(/theme-light/);
+});
+
+test('global AI chat: toggle preserves replies and drafts across page navigation', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/devices');
+  const toggle = page.getByTestId('ai-chat-toggle');
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  const panel = page.getByTestId('ai-chat-panel');
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('ai-message')).toBeFocused();
+  await page.getByTestId('ai-message').fill('lamp state?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  await page.getByTestId('ai-message').fill('unsent draft');
+  await toggle.click();
+  await expect(panel).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const zonesLink = page.locator('a[href="/zones"]');
+  if (!await zonesLink.isVisible()) await page.locator('button.show-xs-only').click();
+  await zonesLink.click();
+  await expect(page).toHaveURL(/\/zones$/);
+  await toggle.click();
+  await expect(page.getByTestId('ai-message')).toHaveValue('unsent draft');
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  const bounds = await panel.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
+test('global AI chat: unavailable model hides icon and reconnect restores it', async ({ page }) => {
+  await page.clock.install();
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: false };
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect.poll(() => state.aiStatusRequests).toBeGreaterThan(0);
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+  state.ai.connected = true;
+  await page.clock.fastForward(31000);
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-chat-panel')).toBeVisible();
+  state.ai.connected = false;
+  state.aiStatusError = 'selected model is not available';
+  await page.clock.fastForward(31000);
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chat-panel')).toHaveCount(0);
+});
+
+test('global AI chat: closing during inference preserves the response and confirmation', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiChatDelay = 500;
+  state.aiReply = { reply: 'Proposed change.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'one-time-code' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('turn on lamp');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-send')).toBeDisabled();
+  await page.getByTestId('ai-chat-close').click();
+  await expect.poll(() => state.chats.length).toBe(1);
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-pending')).toContainText('dummy/lamp');
+  expect(state.aiConfirms).toEqual([]);
+  await page.getByTestId('ai-confirm').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Confirmed device commands completed.');
+  expect(state.aiConfirms).toEqual(['one-time-code']);
+});
+
+test('global AI chat: system switch clears home replies and drafts', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await mockRemoteKernel(page, 'http://garden.test:9000', { id: 'sys-garden', name: 'Garden Shed' });
+  await page.addInitScript(({ home }) => {
+    localStorage.setItem('iaut.systems', JSON.stringify([
+      { id: 'sys-home', name: 'Beach House', url: home, token: 'iaut_token' },
+      { id: 'sys-garden', name: 'Garden Shed', url: 'http://garden.test:9000', token: 'garden_token' },
+    ]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  }, { home: HOME });
+  await page.goto('/drivers');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('home-only question');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  await page.getByTestId('ai-message').fill('private home draft');
+  await page.getByTestId('ai-chat-close').click();
+  await openSidebar(page);
+  await page.getByTestId('switch-environment').click();
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+  await page.getByTestId('system-sys-garden').getByTestId('system-open').click();
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-message')).toHaveValue('');
+  await expect(page.getByTestId('ai-log')).not.toContainText('The lamp is off.');
+  await expect(page.getByTestId('ai-log')).not.toContainText('home-only question');
 });
 
 test('AI tab: proposals require explicit confirmation and inference failures are visible', async ({ page }) => {
   const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', autonomy: 'actuate', local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen3.5:9b' }, localConfigured: true };
+  state.ai = { ...state.ai, mode: 'local', autonomy: 'actuate', local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen3.5:9b' }, localConfigured: true, connected: true };
   state.aiReply = { reply: 'Proposed turning on the lamp.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'one-time-code' };
   await seedSession(page);
   await page.goto('/ai');
+  await page.getByTestId('ai-chat-toggle').click();
   await page.getByTestId('ai-message').fill('turn on lamp');
   await page.getByTestId('ai-send').click();
   await expect(page.getByTestId('ai-pending')).toContainText('dummy/lamp');
@@ -1167,6 +1400,27 @@ test('My account: ordinary users can link Telegram without admin settings access
   expect(state.telegramLinks).toBe(1);
 });
 
+for (const role of ['user', 'guest']) {
+  test(`connections: ${role} can invite own devices without admin controls`, async ({ page }) => {
+    const state = await mockKernel(page, { user: { ...kid, role }, gated: true });
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('iaut.systems')) localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: '', deviceKeys: { kid: 'iautd_trusted' }, userName: 'kid' }]));
+      localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+    });
+    await login(page, 'kid');
+    await page.goto('/remote');
+    await expect(page.getByTestId('connection-qr')).toBeVisible();
+    await expect(page.getByTestId('connection-user')).toHaveCount(0);
+    await expect(page.getByTestId('remote-provider')).toHaveCount(0);
+    await expect(page.getByTestId('remote-devices')).toHaveCount(0);
+    expect(state.selfPairings).toBe(1);
+    await page.getByTestId('connection-generate').click();
+    await expect.poll(() => state.selfPairings).toBe(2);
+    await expect(page.getByTestId('connection-qr')).toBeVisible();
+    expect(state.invitedUser).toBeUndefined();
+  });
+}
+
 test('AI tab: the kernel explains invalid settings', async ({ page }) => {
   await mockKernel(page);
   await seedSession(page);
@@ -1178,12 +1432,28 @@ test('AI tab: the kernel explains invalid settings', async ({ page }) => {
   await expect(page.getByText('must be an http(s) URL')).toBeVisible();
 });
 
-test('AI tab is admin only', async ({ page }) => {
-  await mockKernel(page, { user: kid });
+test('AI tab is admin only but regular users can chat', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.ai = { ...state.ai, mode: 'local', connected: true };
   await login(page, 'kid');
   await expect(page.locator('a[href="/ai"]')).toHaveCount(0);
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('lamp state?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chats).toEqual(['lamp state?']);
+  await page.getByTestId('ai-chat-close').click();
   await page.goto('/ai');
   await expect(page).toHaveURL(/\/devices$/);
+});
+
+test('global AI chat: guests cannot see chat or poll availability', async ({ page }) => {
+  const state = await mockKernel(page, { user: { ...kid, role: 'guest' } });
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await login(page, 'kid');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('ai-chat-toggle')).toHaveCount(0);
+  expect(state.aiStatusRequests).toBe(0);
 });
 
 test('rule editor: the AI prompt block appears only with a configured local AI', async ({ page }) => {

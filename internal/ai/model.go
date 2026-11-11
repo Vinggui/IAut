@@ -14,6 +14,64 @@ import (
 
 var ErrDisabled = errors.New("AI is disabled")
 
+// Check verifies the selected model is advertised without sending home data or running inference.
+func (m Model) Check(ctx context.Context, c Config) error {
+	if c.Mode == ModeDisabled {
+		return ErrDisabled
+	}
+	endpoint, model, key := c.Provider.Endpoint, c.Provider.Model, c.Provider.APIKey
+	suffix := "/models"
+	if c.UsesLocal() {
+		endpoint, model, key, suffix = c.Local.Endpoint, c.Local.Model, "", "/api/tags"
+	}
+	if model == "" {
+		return errors.New("select a model first")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+suffix, nil)
+	if err != nil {
+		return errors.New("invalid model endpoint")
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	res, err := m.client().Do(req)
+	if err != nil {
+		return errors.New("model endpoint is unreachable or timed out")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("model availability check returned HTTP %d", res.StatusCode)
+	}
+	var out struct {
+		Models []struct {
+			Name  string `json:"name"`
+			Model string `json:"model"`
+		} `json:"models"`
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&out); err != nil {
+		return errors.New("invalid model availability response")
+	}
+	if c.UsesLocal() {
+		for _, v := range out.Models {
+			if v.Name == model || v.Model == model || !strings.Contains(model, ":") && (v.Name == model+":latest" || v.Model == model+":latest") {
+				return nil
+			}
+		}
+	} else {
+		for _, v := range out.Data {
+			if v.ID == model {
+				return nil
+			}
+		}
+	}
+	return errors.New("selected model is not available")
+}
+
 // Model only produces proposals. It never directly accesses devices or executes code.
 type Model struct {
 	Client *http.Client

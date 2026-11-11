@@ -66,7 +66,7 @@ func TestLocalGateBootstrapAndInvitation(t *testing.T) {
 	check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": handoff["code"].(string)}), 200)
 	check(call("POST", "/api/v1/pair", "", "", map[string]string{"code": code}), 400)
 	check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": code}), 401)
-	check(call("POST", "/api/v1/auth/login", kidKey, "", creds), 401)
+	check(call("POST", "/api/v1/auth/login", kidKey, "", creds), 200)
 	kidLogin := check(call("POST", "/api/v1/auth/login", kidKey, "", map[string]string{"name": "kid", "password": "password1"}), 200)
 	check(call("POST", "/api/v1/connections/invitation", kidKey, kidLogin["token"].(string), map[string]string{}), 403)
 	id := device["device"].(map[string]any)["id"].(string)

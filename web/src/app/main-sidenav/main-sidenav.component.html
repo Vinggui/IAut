@@ -6,6 +6,7 @@
     [opened]="!isXs">
     <!-- <[attr.color]="media.isActive('xs')? 'none' : 'accent'"> -->
 
+    <div class="sidenav-layout">
     @if (auth.user$ | async) {
       <div class="system-badge" data-testid="system-badge">
         <mat-icon class="system-icon">home</mat-icon>
@@ -62,6 +63,12 @@
       }
 
       <div class="bottomOptions">
+        <button mat-list-item type="button" (click)="openSettings()" data-testid="app-settings"
+          [matTooltip]="'appSettings.title' | translate" matTooltipPosition="right"
+          [attr.aria-label]="'appSettings.title' | translate">
+          <mat-icon matListItemIcon>settings</mat-icon>
+          @if (iconsOnly) { <span matListItemTitle>{{ 'appSettings.title' | translate }}</span> }
+        </button>
         <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
           [matTooltipPosition]="'right'"
           matTooltip="{{ 'mainSidenav.hide' | translate }}">
@@ -72,6 +79,7 @@
         </a>
       </div>
     </mat-nav-list>
+    </div>
 
   </mat-sidenav>
 

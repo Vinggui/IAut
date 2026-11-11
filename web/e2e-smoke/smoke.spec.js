@@ -44,6 +44,9 @@ test('layout does not overflow horizontally', async ({ page }) => {
 
 test('theme toggle cycles system -> light -> dark and persists', async ({ page }) => {
   await page.goto('/login');
+  const settings = page.getByTestId('app-settings');
+  if (!await settings.isVisible()) await page.locator('mat-toolbar button').filter({ has: page.locator('mat-icon', { hasText: 'menu' }) }).click();
+  await settings.click();
   const html = page.locator('html');
   const toggle = page.getByTestId('theme-toggle');
   await expect(html).not.toHaveClass(/theme-/);

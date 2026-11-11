@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -17,16 +17,7 @@ import { errorKey } from '../../core/api.interceptor';
 import { AiAutonomy, AiConfig, AiMode } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { TelegramLinkComponent } from '../../ui/telegram-link.component';
-
-interface ChatLine {
-  from: 'me' | 'ai' | 'note';
-  text: string;
-}
-interface AiReply {
-  reply: string;
-  confirmation?: string;
-  actions?: { device: string; io: string; value: string }[];
-}
+import { AiChatService } from '../../core/ai-chat.service';
 
 @Component({
   selector: 'app-ai',
@@ -53,6 +44,7 @@ export class AiComponent {
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
   private readonly fb = inject(FormBuilder).nonNullable;
+  protected readonly chatService = inject(AiChatService);
 
   protected readonly modes: AiMode[] = ['disabled', 'local', 'local_proxy', 'external'];
   protected readonly levels: AiAutonomy[] = ['query', 'actuate', 'full'];
@@ -64,7 +56,6 @@ export class AiComponent {
   protected readonly mode = signal<AiMode>('disabled');
   protected readonly autonomy = signal<AiAutonomy>('query');
   protected readonly testing = signal(false);
-  protected readonly pending = signal<AiReply | null>(null);
 
   protected readonly form = this.fb.group({
     localEndpoint: '',
@@ -81,20 +72,8 @@ export class AiComponent {
     transcriptionModel: 'whisper-1',
   });
 
-  protected readonly chat = signal<ChatLine[]>([]);
-  protected readonly message = this.fb.control('');
-  protected readonly sending = signal(false);
-  private readonly log = viewChild<ElementRef<HTMLElement>>('log');
-
   constructor() {
     void this.load();
-    effect(() => {
-      this.chat();
-      const el = this.log()?.nativeElement;
-      if (el) {
-        queueMicrotask(() => (el.scrollTop = el.scrollHeight));
-      }
-    });
   }
 
   protected usesLocal(): boolean {
@@ -154,7 +133,7 @@ export class AiComponent {
     };
     try {
       this.apply(await firstValueFrom(this.http.put<AiConfig>('/api/v1/ai/config', body)));
-      this.pending.set(null);
+      this.chatService.refresh();
       this.snack.open(this.t.instant('ai.saved'), undefined, { duration: 2000 });
     } catch (e) {
       // The kernel says exactly which field is wrong (bad URL, missing provider name, ...).
@@ -162,26 +141,6 @@ export class AiComponent {
       this.snack.open(msg ?? this.t.instant(errorKey(e)), this.t.instant('common.close'), { duration: 5000 });
     } finally {
       this.saving.set(false);
-    }
-  }
-
-  protected async send(): Promise<void> {
-    const text = this.message.value.trim();
-    if (!text || this.sending()) {
-      return;
-    }
-    this.chat.update((l) => [...l, { from: 'me', text }]);
-    this.message.reset('');
-    this.sending.set(true);
-    this.pending.set(null);
-    try {
-      const r = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { message: text }));
-      this.chat.update((l) => [...l, { from: 'ai', text: r.reply }]);
-      this.pending.set(r.confirmation ? r : null);
-    } catch (e) {
-      this.chat.update((l) => [...l, { from: 'note', text: this.failure(e) }]);
-    } finally {
-      this.sending.set(false);
     }
   }
 
@@ -194,6 +153,7 @@ export class AiComponent {
     try {
       await firstValueFrom(this.http.post('/api/v1/ai/test', {}));
       this.config.update((c) => c ? { ...c, connected: true } : c);
+      this.chatService.refresh();
       this.snack.open(this.t.instant('ai.connected'), undefined, { duration: 3000 });
     } catch (e) {
       this.config.update((c) => c ? { ...c, connected: false } : c);
@@ -201,16 +161,4 @@ export class AiComponent {
     } finally { this.testing.set(false); }
   }
 
-  protected async confirm(): Promise<void> {
-    const confirmation = this.pending()?.confirmation;
-    if (!confirmation || this.sending()) return;
-    this.sending.set(true);
-    this.pending.set(null);
-    try {
-      const r = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { confirmation }));
-      this.chat.update((l) => [...l, { from: 'ai', text: r.reply }]);
-    } catch (e) {
-      this.chat.update((l) => [...l, { from: 'note', text: this.failure(e) }]);
-    } finally { this.sending.set(false); }
-  }
 }

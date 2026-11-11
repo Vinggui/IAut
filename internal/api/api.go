@@ -36,6 +36,7 @@ type Info struct {
 
 type Server struct {
 	workflow         aiWorkflow
+	aiPolicyMu       sync.Mutex
 	botLinks         map[string]botLink
 	aiSlots          chan struct{}
 	bootstrapLoginMu sync.Mutex
@@ -223,11 +224,6 @@ func (s *Server) authed(h principalHandler) http.HandlerFunc {
 			}
 			return
 		}
-		// A device credential acts only for its invited account on either route.
-		if d := pairedDevice(r); d != nil && d.UserID != p.User.ID {
-			write(w, 403, problem{Error: "this device is paired with another account", Code: "device_account"})
-			return
-		}
 		h(w, r, p)
 	}
 }
@@ -303,12 +299,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var c credentials
 	if !decode(w, r, &c) {
 		return
-	}
-	if d := pairedDevice(r); d != nil {
-		if u, err := s.st.GetUserByName(r.Context(), c.Name); err != nil || u.ID != d.UserID {
-			fail(w, 401, "invalid credentials")
-			return
-		}
 	}
 	secret, u, err := s.au.Login(r.Context(), c.Name, c.Password)
 	switch {

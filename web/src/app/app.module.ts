@@ -31,6 +31,7 @@ import { MainSidenavComponent } from './main-sidenav/main-sidenav.component';
 import { AvatarButtonComponent } from './avatar-button/avatar-button.component';
 import { AvatarGeneratorComponent } from './avatar-generator/avatar-generator.component';
 import { ServiceWorkerModule } from '@angular/service-worker';
+import { AiChatPanelComponent } from './ui/ai-chat-panel.component';
 
 
 @NgModule({ declarations: [
@@ -52,6 +53,7 @@ import { ServiceWorkerModule } from '@angular/service-worker';
         MatSnackBarModule,
         MatDialogModule,
         MatProgressBarModule,
+        AiChatPanelComponent,
         TranslateModule.forRoot({
             loader: {
                 provide: TranslateLoader,

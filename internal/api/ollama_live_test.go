@@ -30,6 +30,9 @@ func TestOllamaLiveWorkflow(t *testing.T) {
 	hub := &fakeHub{devs: map[string]devices.Device{"dummy/lamp": {Key: "dummy/lamp", Name: "Test lamp", Online: true, IOs: []devices.IO{{ID: "power", Writable: true, Type: "toggle", Value: "off"}}}}}
 	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
 	c := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: "http://127.0.0.1:11434", Model: "qwen3.5:9b"}}
+	if err := (ai.Model{}).Check(ctx, c); err != nil {
+		t.Fatalf("local model availability: %v", err)
+	}
 	save := func() {
 		b, _ := json.Marshal(c)
 		if err := st.SetSetting(ctx, aiSettingKey, string(b)); err != nil {
@@ -50,5 +53,12 @@ func TestOllamaLiveWorkflow(t *testing.T) {
 	if _, err := s.runAI(ctx, u.ID, "test", "", proposal.Confirmation); err != nil || len(hub.sent) != 1 {
 		t.Fatalf("confirmation: %v %v", hub.sent, err)
 	}
-	t.Log("Local Ollama query, structured proposal and explicitly confirmed synthetic command passed")
+	if err := st.SetInputAISecurity(ctx, "dummy/lamp", map[string]int{"power": 1}); err != nil {
+		t.Fatal(err)
+	}
+	direct, err := s.runAI(ctx, u.ID, "test", "Set Test lamp power to on.", "")
+	if err != nil || direct.Confirmation != "" || len(hub.sent) != 2 {
+		t.Fatalf("low input: %+v commands=%v err=%v", direct, hub.sent, err)
+	}
+	t.Log("Local Ollama query, Medium confirmation and direct Low synthetic command passed")
 }

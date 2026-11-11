@@ -207,7 +207,7 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 			return "", err
 		}
 		s.st.Audit(ctx, link.UserID, "telegram.link", strconv.FormatInt(m.From.ID, 10), "")
-		return "Account linked. Send a question or voice message. Device changes require /confirm CODE. /unlink removes this connection.", nil
+		return "Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection.", nil
 	}
 	raw, err := s.st.Setting(ctx, key)
 	if err != nil {
@@ -245,7 +245,7 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		return "Account unlinked.", nil
 	}
 	if text == "/start" || text == "/help" {
-		return "Ask about devices, or request a change. Changes require /confirm CODE within 2 minutes. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.", nil
+		return "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm the whole action with /confirm CODE within 2 minutes. High-security inputs block the whole action. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.", nil
 	}
 	if m.Voice != nil {
 		if m.Voice.Size > 10<<20 || m.Voice.Duration > 120 {

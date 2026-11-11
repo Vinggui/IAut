@@ -68,7 +68,7 @@ func TestTunnelNeedsAPairedDevice(t *testing.T) {
 	e.expect(200, "GET", "/api/v1/me", admin, nil)
 }
 
-func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
+func TestPairingFlowAllowsAccountSwitch(t *testing.T) {
 	e, _ := newRemoteEnv(t)
 	admin := e.adminToken()
 	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "kid", "password": "password1", "role": "user"})
@@ -86,12 +86,12 @@ func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
 	// One-time code.
 	e.expect(400, "POST", "/api/v1/pair", "", map[string]string{"code": code["code"].(string)})
 
-	// Through the tunnel the phone reaches the system, but only as kid.
+	// Authorization opens the login gate; credentials determine the signed-in account.
 	if c, m, _ := e.tunnel("GET", "/api/v1/system", "", key, nil); c != 200 || m["id"] == nil {
 		t.Fatalf("system via tunnel: %d %v", c, m)
 	}
-	if c, _, _ := e.tunnel("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "root", "password": "password1"}); c != 401 {
-		t.Fatal("a phone paired by kid must not sign in as another account")
+	if c, _, _ := e.tunnel("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "root", "password": "password1"}); c != 200 {
+		t.Fatal("an authorized phone must allow another account to sign in")
 	}
 	c, m, _ := e.tunnel("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "KID", "password": "password1"})
 	if c != 200 {
@@ -101,7 +101,7 @@ func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
 	if c, _, _ := e.tunnel("GET", "/api/v1/me", remoteKid, key, nil); c != 200 {
 		t.Fatal("owner session via tunnel")
 	}
-	if c, m, _ := e.tunnel("GET", "/api/v1/me", admin, key, nil); c != 403 || m["code"] != "device_account" {
+	if c, m, _ := e.tunnel("GET", "/api/v1/me", admin, key, nil); c != 200 || m["user"].(map[string]any)["name"] != "root" {
 		t.Fatalf("another account's session through kid's phone: %d %v", c, m)
 	}
 
@@ -137,6 +137,119 @@ func TestPairingFlowBindsTheDeviceToOneAccount(t *testing.T) {
 	e.expect(204, "DELETE", "/api/v1/me/devices/"+id, kid, nil)
 	if c, _, _ := e.tunnel("GET", "/api/v1/system", "", key, nil); c != 401 {
 		t.Fatal("revoked device still passes the tunnel")
+	}
+}
+
+func TestSharedDeviceLoginUsesCurrentAccountPermissions(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		name := "local"
+		if remote {
+			name = "remote"
+		}
+		t.Run(name, func(t *testing.T) {
+			e, _ := newRemoteEnv(t)
+			admin := e.adminToken()
+			e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "kid", "password": "password1", "role": "user"})
+			key := e.pairDevice(admin, "Shared tablet")
+			request := func(method, path, token, device string, body any) (int, map[string]any) {
+				t.Helper()
+				b, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest(method, path, bytes.NewReader(b))
+				if remote {
+					req.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
+				}
+				req.Header.Set(DeviceHeader, device)
+				if token != "" {
+					req.Header.Set("Authorization", "Bearer "+token)
+				}
+				rec := httptest.NewRecorder()
+				e.h.ServeHTTP(rec, req)
+				var out map[string]any
+				if rec.Body.Len() > 0 {
+					if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return rec.Code, out
+			}
+			credentials := map[string]string{"name": "kid", "password": "password1"}
+			if code, m := request("POST", "/api/v1/auth/login", "", "", credentials); code != 401 || m["code"] != "device_required" {
+				t.Fatalf("unpaired browser reached login: %d %v", code, m)
+			}
+			if code, _ := request("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "kid", "password": "wrong"}); code != 401 {
+				t.Fatalf("wrong password accepted: %d", code)
+			}
+			code, m := request("POST", "/api/v1/auth/login", "", key, credentials)
+			if code != 200 {
+				t.Fatalf("switch to kid: %d %v", code, m)
+			}
+			kid := m["token"].(string)
+			kidID := m["user"].(map[string]any)["id"].(string)
+			if code, m := request("GET", "/api/v1/me", kid, key, nil); code != 200 || m["user"].(map[string]any)["role"] != "user" {
+				t.Fatalf("current account not used: %d %v", code, m)
+			}
+			if code, _ := request("GET", "/api/v1/users", kid, key, nil); code != 403 {
+				t.Fatalf("invitation owner's admin rights leaked: %d", code)
+			}
+			if code, _ := request("GET", "/api/v1/me", "", key, nil); code != 401 {
+				t.Fatalf("device key replaced login: %d", code)
+			}
+			code, handoff := request("POST", "/api/v1/connections/handoff", kid, key, nil)
+			if code != 201 {
+				t.Fatalf("handoff: %d %v", code, handoff)
+			}
+			code, paired := request("POST", "/api/v1/pair", "", "", map[string]any{"code": handoff["code"]})
+			if code != 201 || paired["device"].(map[string]any)["userId"] != kidID {
+				t.Fatalf("handoff did not follow signed-in account: %d %v", code, paired)
+			}
+			if code, _ := request("POST", "/api/v1/auth/logout", kid, key, nil); code != 204 {
+				t.Fatalf("logout: %d", code)
+			}
+			if code, _ := request("GET", "/api/v1/me", kid, key, nil); code != 401 {
+				t.Fatalf("logged-out session still works: %d", code)
+			}
+			if code, m := request("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "root", "password": "password1"}); code != 200 || m["user"].(map[string]any)["role"] != "admin" {
+				t.Fatalf("switch back after logout: %d %v", code, m)
+			}
+		})
+	}
+}
+
+func TestUsersAndGuestsInviteOwnDevices(t *testing.T) {
+	for _, role := range []string{"user", "guest"} {
+		t.Run(role, func(t *testing.T) {
+			e, _ := newRemoteEnv(t)
+			admin := e.adminToken()
+			u := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "member", "password": "password1", "role": role})
+			invite := e.expect(201, "POST", "/api/v1/connections/invitation", admin, map[string]string{"userId": u["id"].(string)})
+			first := e.expect(201, "POST", "/api/v1/pair", "", map[string]any{"code": invite["code"]})
+			key := first["key"].(string)
+			code, login, _ := e.tunnel("POST", "/api/v1/auth/login", "", key, map[string]string{"name": "member", "password": "password1"})
+			if code != 200 {
+				t.Fatalf("initial login: %d %v", code, login)
+			}
+			token := login["token"].(string)
+			code, next, _ := e.tunnel("POST", "/api/v1/me/pairing", token, key, map[string]string{"userId": "other-account"})
+			if code != 201 {
+				t.Fatalf("own invitation: %d %v", code, next)
+			}
+			paired := e.expect(201, "POST", "/api/v1/pair", "", map[string]any{"code": next["code"]})
+			if paired["device"].(map[string]any)["userId"] != u["id"] {
+				t.Fatal("self invitation changed owner")
+			}
+			if code, _, _ := e.tunnel("POST", "/api/v1/connections/invitation", token, key, map[string]string{}); code != 403 {
+				t.Fatalf("admin invitation allowed: %d", code)
+			}
+			if code, _, _ := e.tunnel("GET", "/api/v1/remote", token, key, nil); code != 403 {
+				t.Fatalf("remote configuration exposed: %d", code)
+			}
+			if code, _, _ := e.tunnel("GET", "/api/v1/paired-devices", token, key, nil); code != 403 {
+				t.Fatalf("all devices exposed: %d", code)
+			}
+		})
 	}
 }
 

@@ -103,8 +103,8 @@
       </mat-card-content>
       <mat-card-actions>
         <span class="status" data-testid="ai-status">
-          <mat-icon>{{ config()?.connected ? 'check_circle' : 'info' }}</mat-icon>
-          {{ (config()?.connected ? 'ai.connected' : 'ai.notConnected') | translate }}
+          <mat-icon>{{ chatService.available() ? 'check_circle' : 'info' }}</mat-icon>
+          {{ (chatService.available() ? 'ai.connected' : 'ai.notConnected') | translate }}
         </span>
         <span class="spacer"></span>
         <button mat-button type="button" (click)="testConnection()" [disabled]="testing() || saving() || config()?.mode === 'disabled'" data-testid="ai-test">
@@ -125,41 +125,6 @@
     @if (config()?.messaging?.telegramEnabled) {
       <app-telegram-link />
     }
-
-    <mat-card appearance="outlined" class="chat">
-      <mat-card-header>
-        <mat-card-title>{{ 'ai.chat' | translate }}</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="log" #log role="log" aria-live="polite" data-testid="ai-log">
-          @if (chat().length === 0) {
-            <p class="hint">{{ (config()?.mode === 'disabled' ? 'ai.chatDisabled' : 'ai.chatEmpty') | translate }}</p>
-          }
-          @for (l of chat(); track $index) {
-            <div class="line" [class.me]="l.from === 'me'" [class.note]="l.from === 'note'">{{ l.text }}</div>
-          }
-          @if (sending()) {
-            <div class="line note"><mat-spinner diameter="16" /></div>
-          }
-        </div>
-        <form class="compose" (submit)="$event.preventDefault(); send()">
-          <mat-form-field subscriptSizing="dynamic" class="msg">
-            <mat-label>{{ 'ai.message' | translate }}</mat-label>
-            <input matInput [formControl]="message" maxlength="4000" autocomplete="off" data-testid="ai-message" />
-          </mat-form-field>
-          <button mat-flat-button type="submit" [disabled]="sending() || !message.value.trim() || config()?.mode === 'disabled'" data-testid="ai-send">
-            <mat-icon>send</mat-icon>{{ 'ai.send' | translate }}
-          </button>
-        </form>
-        @if (pending(); as p) {
-          <div class="pending" data-testid="ai-pending">
-            <p>{{ 'ai.confirmHint' | translate }}</p>
-            @for (a of p.actions; track $index) { <p>{{ a.device }} · {{ a.io }} = {{ a.value }}</p> }
-            <button mat-flat-button (click)="confirm()" [disabled]="sending()" data-testid="ai-confirm">{{ 'ai.confirm' | translate }}</button>
-            <button mat-button (click)="pending.set(null)">{{ 'common.cancel' | translate }}</button>
-          </div>
-        }
-      </mat-card-content>
-    </mat-card>
+    @if (chatService.statusError()) { <p class="hint" role="status">{{ chatService.statusError() }}</p> }
   }
 </section>

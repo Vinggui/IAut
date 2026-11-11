@@ -35,7 +35,7 @@ func clientIP(r *http.Request) string {
 }
 
 // SetBootstrap enables a local-only, ten-minute setup/recovery credential issued to the host owner.
-// A successful login exchanges it for an account-bound device key and invalidates it.
+// A successful login exchanges it for a device key and invalidates it.
 func (s *Server) SetBootstrap(secret string) *Server {
 	s.bootstrapMu.Lock()
 	defer s.bootstrapMu.Unlock()
@@ -115,7 +115,9 @@ func (s *Server) registerPairing() {
 			w.Header().Set("Cache-Control", "no-store")
 			write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC()})
 		}
-		if d := pairedDevice(r); d != nil {
+		if bearer(r) != "" {
+			s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) { issue(p.User.ID) })(w, r)
+		} else if d := pairedDevice(r); d != nil {
 			issue(d.UserID)
 		} else {
 			s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) { issue(p.User.ID) })(w, r)

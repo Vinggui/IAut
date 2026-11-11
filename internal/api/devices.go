@@ -28,6 +28,7 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	m.HandleFunc("GET /api/v1/devices", s.authed(s.listDevices))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
+	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/ai-security", s.admin(s.setInputAISecurity))
 	m.HandleFunc("GET /api/v1/events", s.authed(s.events))
 	return s
 }
@@ -37,6 +38,7 @@ type deviceView struct {
 	ZoneID string `json:"zoneId,omitempty"`
 	// CanControl tells the UI whether to render controls or a read-only card.
 	CanControl bool `json:"canControl"`
+	AIEnabled  bool `json:"aiEnabled"`
 }
 
 func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]deviceView, error) {
@@ -45,14 +47,82 @@ func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]devic
 		return nil, err
 	}
 	out := []deviceView{}
+	cfg, err := s.loadAI(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range s.hub.List() {
 		z := zones[d.Key]
 		if !p.Can(d.Key, z, store.LevelRead) {
 			continue
 		}
-		out = append(out, deviceView{Device: d, ZoneID: z, CanControl: p.Can(d.Key, z, store.LevelControl)})
+		levels, err := s.st.InputAISecurity(ctx, d.Key)
+		if err != nil {
+			return nil, err
+		}
+		d.IOs = append([]devices.IO(nil), d.IOs...)
+		for i := range d.IOs {
+			d.IOs[i].AISuggestedLevel = devices.NormalizeAISecurity(d.IOs[i].AISecurityLevel)
+			if level, ok := levels[d.IOs[i].ID]; ok {
+				d.IOs[i].AISecurityLevel = level
+				d.IOs[i].AIOverrideLevel = &level
+			} else {
+				d.IOs[i].AISecurityLevel = d.IOs[i].AISuggestedLevel
+			}
+		}
+		out = append(out, deviceView{Device: d, ZoneID: z, CanControl: p.Can(d.Key, z, store.LevelControl), AIEnabled: cfg.Mode != "disabled"})
 	}
 	return out, nil
+}
+
+func (s *Server) setInputAISecurity(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	var in struct {
+		Levels map[string]int `json:"levels"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Levels == nil {
+		fail(w, 400, "levels must be an object; use an empty object to reset to driver suggestions")
+		return
+	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
+	cfg, err := s.loadAI(r.Context())
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
+	if cfg.Mode == "disabled" {
+		fail(w, 409, "enable AI before configuring input security")
+		return
+	}
+	key := r.PathValue("driver") + "/" + r.PathValue("device")
+	d, ok := s.hub.Get(key)
+	if !ok {
+		fail(w, 404, "device not found")
+		return
+	}
+	for id, level := range in.Levels {
+		found := false
+		for _, io := range d.IOs {
+			if io.ID == id && io.Writable {
+				found = true
+				break
+			}
+		}
+		if !found || level < 1 || level > 3 {
+			fail(w, 400, "each override must name a writable input and use level 1, 2 or 3")
+			return
+		}
+	}
+	if err := s.st.SetInputAISecurity(r.Context(), key, in.Levels); err != nil {
+		fail(w, 500, "could not save input AI security")
+		return
+	}
+	b, _ := json.Marshal(in.Levels)
+	s.st.Audit(r.Context(), p.User.ID, "device.ai-security", key, string(b))
+	write(w, 204, nil)
 }
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, p *auth.Principal) {

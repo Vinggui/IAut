@@ -15,6 +15,7 @@
       <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
     </div>
   } @else {
+    @if (isAdmin()) {
     <mat-card appearance="outlined">
       <mat-card-header>
         <mat-card-title>{{ 'remote.settings' | translate }}</mat-card-title>
@@ -95,12 +96,14 @@
       }
     </mat-card>
 
+    }
     <mat-card appearance="outlined">
       <mat-card-header>
         <mat-card-title>{{ 'remote.pairing' | translate }}</mat-card-title>
         <mat-card-subtitle>{{ 'remote.pairingHint' | translate }}</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content class="codes">
+        @if (isAdmin()) {
         <mat-form-field>
           <mat-label>{{ 'connection.account' | translate }}</mat-label>
           <mat-select [value]="inviteUser()" (selectionChange)="inviteUser.set($event.value); generate()" data-testid="connection-user">
@@ -110,6 +113,7 @@
             }
           </mat-select>
         </mat-form-field>
+        }
         <mat-form-field>
           <mat-label>{{ 'remote.localAddress' | translate }}</mat-label>
           <input matInput #localInput [value]="localUrl()" (change)="setLocal(localInput.value)" placeholder="http://192.168.1.20:8080" data-testid="connection-local-address" />
@@ -140,6 +144,7 @@
       </mat-card-content>
     </mat-card>
 
+    @if (isAdmin()) {
     <mat-card appearance="outlined" data-testid="remote-devices">
       <mat-card-header>
         <mat-card-title>{{ 'pairing.allDevices' | translate }}</mat-card-title>
@@ -155,5 +160,6 @@
         }
       </mat-card-content>
     </mat-card>
+    }
   }
 </section>

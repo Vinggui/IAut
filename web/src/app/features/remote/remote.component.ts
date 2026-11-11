@@ -50,6 +50,7 @@ export class RemoteComponent {
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly dialog = inject(MatDialog);
   private readonly auth = inject(AuthService);
+  protected readonly isAdmin = computed(() => this.auth.user()?.role === 'admin');
 
   protected readonly providers: RemoteProvider[] = ['none', 'cloudflare'];
   protected readonly modes: RemoteMode[] = ['named', 'quick'];
@@ -64,9 +65,9 @@ export class RemoteComponent {
   protected readonly form = this.fb.group({ hostname: '', token: '', clearToken: false });
 
   protected readonly state = computed(() => this.config()?.status.state ?? 'off');
-  protected readonly publicUrl = computed(() => (this.state() === 'online' ? this.config()?.status.url ?? '' : ''));
+  protected readonly publicUrl = computed(() => this.isAdmin() ? (this.state() === 'online' ? this.config()?.status.url ?? '' : '') : this.invitation()?.publicUrl || '');
   protected readonly savedLocal = signal(localStorage.getItem('iaut.localAddress') || '');
-  protected readonly localUrl = computed(() => this.savedLocal() || this.auth.connection()?.url || (this.config()?.viaTunnel ? '' : activeSystem()?.url || location.origin));
+  protected readonly localUrl = computed(() => this.savedLocal() || this.auth.connection()?.url || (this.config()?.viaTunnel || this.auth.remoteRoute() ? '' : activeSystem()?.url || location.origin));
   protected readonly invitation = signal<PairingCode | null>(null);
   protected readonly qr = signal('');
   protected readonly generating = signal(false);
@@ -94,9 +95,9 @@ export class RemoteComponent {
     const tick = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => { clearTimeout(this.timer); clearInterval(tick); });
     void this.load();
-    void this.loadDevices();
+    if (this.isAdmin()) void this.loadDevices();
     effect(() => void this.drawQr(this.link()));
-    void this.loadUsers();
+    if (this.isAdmin()) void this.loadUsers();
   }
 
   protected setLocal(raw: string): void {
@@ -124,7 +125,8 @@ export class RemoteComponent {
     this.invitation.set(null);
     this.invitationError.set(null);
     try {
-      this.invitation.set(await firstValueFrom(this.http.post<PairingCode>('/api/v1/connections/invitation', { userId: this.inviteUser() })));
+      const path = this.isAdmin() ? '/api/v1/connections/invitation' : '/api/v1/me/pairing';
+      this.invitation.set(await firstValueFrom(this.http.post<PairingCode>(path, this.isAdmin() ? { userId: this.inviteUser() } : {})));
       this.now.set(Date.now());
     } catch (e) {
       this.invitationError.set(this.t.instant(errorKey(e)));
@@ -186,7 +188,7 @@ export class RemoteComponent {
     this.loading.set(true);
     this.failed.set(false);
     try {
-      this.apply(await firstValueFrom(this.http.get<RemoteConfig>('/api/v1/remote')), true);
+      if (this.isAdmin()) this.apply(await firstValueFrom(this.http.get<RemoteConfig>('/api/v1/remote')), true);
       if (!this.invitation()) await this.generate();
     } catch {
       this.failed.set(true);

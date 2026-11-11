@@ -135,6 +135,12 @@ var migrations = []string{
 		last_ip TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX paired_devices_user ON paired_devices(user_id);`,
+	`CREATE TABLE input_ai_security (
+		device_key TEXT NOT NULL,
+		io_id TEXT NOT NULL,
+		level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 3),
+		PRIMARY KEY(device_key, io_id)
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

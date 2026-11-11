@@ -3,26 +3,17 @@
   text-align: center;
 }
 
-.lang-select {
-  background: none;
-  color: inherit;
-  border: none;
-  text-align-last: end;
-}
-
-.lang-option {
-  // The popup is drawn by the browser, so it needs its own explicit colours in both themes.
-  background-color: var(--mat-sys-surface-container);
-  color: var(--mat-sys-on-surface);
-}
-
 app-main-sidenav { display: block; }
 
 .app-body {
+  --app-toolbar-height: 64px;
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
+
+@media (max-width: 599px) { .app-body { --app-toolbar-height: 56px; } }
 
 .app-toolbar {
   background: var(--iaut-brand-bar);

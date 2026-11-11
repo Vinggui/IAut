@@ -111,6 +111,14 @@ message IO {
   Type type = 3;
   string value = 4;
   repeated string ranges = 5;
+  // Suggested AI actuation policy. Unspecified/unknown levels require confirmation.
+  enum AiSecurityLevel {
+    AI_SECURITY_LEVEL_UNSPECIFIED = 0;
+    AI_SECURITY_LEVEL_LOW = 1;
+    AI_SECURITY_LEVEL_MEDIUM = 2;
+    AI_SECURITY_LEVEL_HIGH = 3;
+  }
+  AiSecurityLevel ai_security_level = 6;
 }
 
 message CommandRequest {

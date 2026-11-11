@@ -72,6 +72,19 @@ func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	if _, err := s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("/confirm "+confirm)); err == nil {
 		t.Fatal("action replay")
 	}
+	if err := st.SetInputAISecurity(ctx, "d/lamp", map[string]int{"power": 1}); err != nil {
+		t.Fatal(err)
+	}
+	direct, err := s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("turn on lamp"))
+	if err != nil || strings.Contains(direct, "/confirm ") || len(hub.sent) != 2 {
+		t.Fatalf("Telegram Low: %s %v %v", direct, err, hub.sent)
+	}
+	if err := st.SetInputAISecurity(ctx, "d/lamp", map[string]int{"power": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("turn on lamp")); err == nil || len(hub.sent) != 2 {
+		t.Fatal("Telegram High executed")
+	}
 	// A restart keeps account bindings, but not pending confirmations.
 	restarted := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
 	response = `{"reply":"The lamp is off.","actions":[]}`

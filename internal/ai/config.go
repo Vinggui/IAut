@@ -18,8 +18,8 @@ const (
 // Autonomy says what the assistant may do.
 const (
 	AutonomyQuery   = "query"   // read device state only
-	AutonomyActuate = "actuate" // also send device commands
-	AutonomyFull    = "full"    // reserved expansion; currently same confirmed commands as actuate
+	AutonomyActuate = "actuate" // device commands subject to input security policy
+	AutonomyFull    = "full"    // reserved expansion; currently same input policy as actuate
 )
 
 type Endpoint struct {

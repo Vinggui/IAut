@@ -1,0 +1,90 @@
+import { A11yModule } from '@angular/cdk/a11y';
+import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { TranslateModule } from '@ngx-translate/core';
+import { AiChatService } from '../core/ai-chat.service';
+
+@Component({
+  selector: 'app-ai-chat-panel',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [A11yModule, FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatProgressSpinnerModule, TranslateModule],
+  template: `
+    @if (chat.opened()) {
+      <section id="global-ai-chat" class="panel" role="dialog" aria-labelledby="ai-chat-title"
+        cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="close($event)" data-testid="ai-chat-panel">
+        <header>
+          <h2 id="ai-chat-title">{{ 'ai.chatTitle' | translate }}</h2>
+          <button mat-icon-button (click)="chat.opened.set(false)" [attr.aria-label]="'ai.closeChat' | translate" data-testid="ai-chat-close">
+            <mat-icon>close</mat-icon>
+          </button>
+        </header>
+        <div class="log" #log role="log" aria-live="polite" data-testid="ai-log">
+          @if (chat.lines().length === 0) { <p class="hint">{{ 'ai.chatEmpty' | translate }}</p> }
+          @for (line of chat.lines(); track $index) {
+            <div class="line" [class.me]="line.from === 'me'" [class.note]="line.from === 'note'">{{ line.text }}</div>
+          }
+          @if (chat.sending()) { <div class="line note" role="status" [attr.aria-label]="'common.loading' | translate"><mat-spinner diameter="20" /></div> }
+        </div>
+        @if (chat.pending(); as proposal) {
+          <div class="pending" data-testid="ai-pending">
+            <p>{{ 'ai.confirmHint' | translate }}</p>
+            @for (action of proposal.actions; track $index) { <p>{{ action.device }} · {{ action.io }} = {{ action.value }}</p> }
+            <button mat-flat-button (click)="chat.confirm()" [disabled]="!chat.canSend()" data-testid="ai-confirm">{{ 'ai.confirm' | translate }}</button>
+            <button mat-button (click)="chat.pending.set(null)">{{ 'common.cancel' | translate }}</button>
+          </div>
+        }
+        <form class="compose" (submit)="$event.preventDefault(); chat.send()">
+          <mat-form-field subscriptSizing="dynamic" class="message">
+            <mat-label>{{ 'ai.message' | translate }}</mat-label>
+            <input matInput [ngModel]="chat.draft()" (ngModelChange)="chat.draft.set($event)" name="message" maxlength="4000"
+              autocomplete="off" cdkFocusInitial data-testid="ai-message" />
+          </mat-form-field>
+          <button mat-icon-button type="submit" [disabled]="!chat.canSend() || !chat.draft().trim()" [attr.aria-label]="'ai.send' | translate" data-testid="ai-send">
+            <mat-icon>send</mat-icon>
+          </button>
+        </form>
+      </section>
+    }
+  `,
+  styles: `
+    .panel { position: fixed; top: var(--app-toolbar-height, 64px); right: 0; bottom: 0; z-index: 20;
+      width: min(100%, 28rem); box-sizing: border-box; display: flex; flex-direction: column;
+      padding: 1rem; gap: 0.75rem; background: var(--mat-sys-surface); color: var(--mat-sys-on-surface);
+      border-left: 1px solid var(--mat-sys-outline-variant); box-shadow: -6px 0 24px #0002; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    h2 { margin: 0; font: var(--mat-sys-title-large); }
+    .log { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0.5rem; overflow-y: auto; }
+    .line { max-width: 90%; padding: 0.5rem 0.75rem; border-radius: 12px; white-space: pre-wrap;
+      background: var(--mat-sys-surface-container-high); overflow-wrap: anywhere; align-self: flex-start; }
+    .line.me { align-self: flex-end; background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
+    .line.note, .hint { color: var(--mat-sys-on-surface-variant); }
+    .pending { flex-shrink: 0; max-height: 35%; overflow-y: auto; padding: 0.75rem;
+      border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
+    .compose { display: flex; gap: 0.5rem; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
+    .message { flex: 1; min-width: 0; }
+    @media (max-width: 599px) { .panel { border-left: 0; } }
+  `,
+})
+export class AiChatPanelComponent {
+  protected readonly chat = inject(AiChatService);
+  private readonly log = viewChild<ElementRef<HTMLElement>>('log');
+
+  constructor() {
+    effect(() => {
+      this.chat.lines();
+      this.chat.sending();
+      const log = this.log()?.nativeElement;
+      if (log) queueMicrotask(() => { log.scrollTop = log.scrollHeight; });
+    });
+  }
+
+  protected close(event: Event): void {
+    event.stopPropagation();
+    this.chat.opened.set(false);
+  }
+}

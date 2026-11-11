@@ -8,6 +8,7 @@ import (
 
 	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/store"
 )
 
 const aiSettingKey = "ai.config"
@@ -15,9 +16,39 @@ const aiSettingKey = "ai.config"
 func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
-	s.mux.HandleFunc("POST /api/v1/ai/chat", s.admin(s.aiChat))
+	s.mux.HandleFunc("POST /api/v1/ai/chat", s.aiMember(s.aiChat))
 	s.mux.HandleFunc("POST /api/v1/ai/test", s.admin(s.testAI))
+	s.mux.HandleFunc("GET /api/v1/ai/status", s.aiMember(s.aiStatus))
 	s.registerMessaging()
+}
+
+func (s *Server) aiMember(h principalHandler) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+		if p.User.Role != store.RoleAdmin && p.User.Role != store.RoleUser {
+			fail(w, 403, "AI chat is not available to guests")
+			return
+		}
+		h(w, r, p)
+	})
+}
+
+func (s *Server) aiStatus(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+	cfg, err := s.loadAI(r.Context())
+	if err != nil {
+		fail(w, 500, "could not load AI settings")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if cfg.Mode == ai.ModeDisabled {
+		write(w, 200, map[string]any{"enabled": false, "connected": false})
+		return
+	}
+	err = (ai.Model{}).Check(r.Context(), cfg)
+	out := map[string]any{"enabled": true, "connected": err == nil}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	write(w, 200, out)
 }
 
 func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
@@ -107,6 +138,8 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		fail(w, 400, err.Error())
 		return
 	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	raw, _ := json.Marshal(cfg)
 	if err := s.st.SetSetting(r.Context(), aiSettingKey, string(raw)); err != nil {
 		fail(w, 500, "internal error")

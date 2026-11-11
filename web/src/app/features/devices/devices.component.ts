@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
@@ -13,6 +14,7 @@ import { Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { CardCommand, DeviceCardComponent } from './device-card.component';
+import { InputAiSecurityDialogComponent } from './input-ai-security-dialog.component';
 
 @Component({
   selector: 'app-devices',
@@ -25,6 +27,7 @@ export class DevicesComponent implements OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
+  private readonly dialog = inject(MatDialog);
   protected readonly auth = inject(AuthService);
   protected readonly store = inject(DeviceStore);
 
@@ -77,6 +80,13 @@ export class DevicesComponent implements OnDestroy {
     } catch (e) {
       this.notify(errorKey(e));
       void this.store.load();
+    }
+  }
+
+  protected async configureAI(d: Device): Promise<void> {
+    const ref = this.dialog.open(InputAiSecurityDialogComponent, { data: d, width: '560px', maxWidth: '95vw' });
+    if (await firstValueFrom(ref.afterClosed())) {
+      await this.store.load();
     }
   }
 
