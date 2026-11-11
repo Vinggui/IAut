@@ -16,10 +16,16 @@ import { firstValueFrom } from 'rxjs';
 import { errorKey } from '../../core/api.interceptor';
 import { AiAutonomy, AiConfig, AiMode } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
+import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 
 interface ChatLine {
   from: 'me' | 'ai' | 'note';
   text: string;
+}
+interface AiReply {
+  reply: string;
+  confirmation?: string;
+  actions?: { device: string; io: string; value: string }[];
 }
 
 @Component({
@@ -37,6 +43,7 @@ interface ChatLine {
     MatSelectModule,
     TranslateModule,
     SkeletonComponent,
+    TelegramLinkComponent,
   ],
   templateUrl: './ai.component.html',
   styleUrl: './ai.component.scss',
@@ -56,6 +63,8 @@ export class AiComponent {
   protected readonly config = signal<AiConfig | null>(null);
   protected readonly mode = signal<AiMode>('disabled');
   protected readonly autonomy = signal<AiAutonomy>('query');
+  protected readonly testing = signal(false);
+  protected readonly pending = signal<AiReply | null>(null);
 
   protected readonly form = this.fb.group({
     localEndpoint: '',
@@ -65,6 +74,11 @@ export class AiComponent {
     providerModel: '',
     apiKey: '',
     clearKey: false,
+    telegramEnabled: false,
+    telegramToken: '',
+    clearTelegramToken: false,
+    transcriptionUrl: '',
+    transcriptionModel: 'whisper-1',
   });
 
   protected readonly chat = signal<ChatLine[]>([]);
@@ -115,6 +129,11 @@ export class AiComponent {
       providerModel: c.provider.model,
       apiKey: '',
       clearKey: false,
+      telegramEnabled: c.messaging?.telegramEnabled ?? false,
+      telegramToken: '',
+      clearTelegramToken: false,
+      transcriptionUrl: c.messaging?.transcriptionUrl ?? '',
+      transcriptionModel: c.messaging?.transcriptionModel || 'whisper-1',
     });
   }
 
@@ -130,9 +149,12 @@ export class AiComponent {
       local: { endpoint: f.localEndpoint, model: f.localModel },
       provider: { name: f.providerName, endpoint: f.providerEndpoint, model: f.providerModel, apiKey: f.apiKey },
       clearKey: f.clearKey,
+      clearTelegramToken: f.clearTelegramToken,
+      messaging: { telegramEnabled: this.mode() !== 'disabled' && f.telegramEnabled, telegramToken: f.telegramToken, transcriptionUrl: f.transcriptionUrl, transcriptionModel: f.transcriptionModel },
     };
     try {
       this.apply(await firstValueFrom(this.http.put<AiConfig>('/api/v1/ai/config', body)));
+      this.pending.set(null);
       this.snack.open(this.t.instant('ai.saved'), undefined, { duration: 2000 });
     } catch (e) {
       // The kernel says exactly which field is wrong (bad URL, missing provider name, ...).
@@ -151,14 +173,44 @@ export class AiComponent {
     this.chat.update((l) => [...l, { from: 'me', text }]);
     this.message.reset('');
     this.sending.set(true);
+    this.pending.set(null);
     try {
-      const r = await firstValueFrom(this.http.post<{ noop?: boolean; reply: string }>('/api/v1/ai/chat', { message: text }));
-      const line: ChatLine = r.noop ? { from: 'note', text: this.t.instant('ai.notConnected') } : { from: 'ai', text: r.reply };
-      this.chat.update((l) => [...l, line]);
+      const r = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { message: text }));
+      this.chat.update((l) => [...l, { from: 'ai', text: r.reply }]);
+      this.pending.set(r.confirmation ? r : null);
     } catch (e) {
-      this.chat.update((l) => [...l, { from: 'note', text: this.t.instant(errorKey(e)) }]);
+      this.chat.update((l) => [...l, { from: 'note', text: this.failure(e) }]);
     } finally {
       this.sending.set(false);
     }
+  }
+
+  private failure(e: unknown): string {
+    return e instanceof HttpErrorResponse && typeof e.error?.error === 'string' ? e.error.error : this.t.instant(errorKey(e));
+  }
+
+  protected async testConnection(): Promise<void> {
+    this.testing.set(true);
+    try {
+      await firstValueFrom(this.http.post('/api/v1/ai/test', {}));
+      this.config.update((c) => c ? { ...c, connected: true } : c);
+      this.snack.open(this.t.instant('ai.connected'), undefined, { duration: 3000 });
+    } catch (e) {
+      this.config.update((c) => c ? { ...c, connected: false } : c);
+      this.snack.open(this.failure(e), this.t.instant('common.close'));
+    } finally { this.testing.set(false); }
+  }
+
+  protected async confirm(): Promise<void> {
+    const confirmation = this.pending()?.confirmation;
+    if (!confirmation || this.sending()) return;
+    this.sending.set(true);
+    this.pending.set(null);
+    try {
+      const r = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { confirmation }));
+      this.chat.update((l) => [...l, { from: 'ai', text: r.reply }]);
+    } catch (e) {
+      this.chat.update((l) => [...l, { from: 'note', text: this.failure(e) }]);
+    } finally { this.sending.set(false); }
   }
 }

@@ -15,12 +15,13 @@ import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { PairedDevicesComponent } from '../../ui/paired-devices.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
+import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 
 /** Account profile and enrolled devices; new invitations live in Connections. */
 @Component({
   selector: 'app-account',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule, PairedDevicesComponent, SkeletonComponent],
+  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule, PairedDevicesComponent, SkeletonComponent, TelegramLinkComponent],
   templateUrl: './account.component.html',
   styleUrl: './account.component.scss',
 })

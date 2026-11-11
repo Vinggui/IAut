@@ -52,8 +52,29 @@
             </mat-form-field>
             <mat-form-field subscriptSizing="dynamic">
               <mat-label>{{ 'ai.model' | translate }}</mat-label>
-              <input matInput formControlName="localModel" data-testid="ai-local-model" />
+              <input matInput formControlName="localModel" placeholder="qwen3.5:9b" data-testid="ai-local-model" />
             </mat-form-field>
+          }
+          @if (mode() !== 'disabled') {
+            <h3 class="wide">{{ 'ai.telegram' | translate }}</h3>
+            <p class="hint wide">{{ 'ai.telegramHint' | translate }}</p>
+            <mat-checkbox formControlName="telegramEnabled" data-testid="ai-telegram-enabled">{{ 'ai.telegramEnable' | translate }}</mat-checkbox>
+            <mat-form-field>
+              <mat-label>{{ 'ai.telegramToken' | translate }}</mat-label>
+              <input matInput type="password" formControlName="telegramToken" autocomplete="off" [placeholder]="config()?.messaging?.hasTelegramToken ? ('ai.keyStored' | translate) : ''" data-testid="ai-telegram-token" />
+            </mat-form-field>
+            @if (config()?.messaging?.hasTelegramToken) {
+              <mat-checkbox formControlName="clearTelegramToken">{{ 'ai.telegramRemoveToken' | translate }}</mat-checkbox>
+            }
+            <mat-form-field>
+              <mat-label>{{ 'ai.transcriptionUrl' | translate }}</mat-label>
+              <input matInput formControlName="transcriptionUrl" placeholder="http://127.0.0.1:8000/v1/audio/transcriptions" data-testid="ai-transcription-url" />
+            </mat-form-field>
+            <mat-form-field>
+              <mat-label>{{ 'ai.transcriptionModel' | translate }}</mat-label>
+              <input matInput formControlName="transcriptionModel" />
+            </mat-form-field>
+            <p class="hint wide">{{ 'ai.workflowLimits' | translate }}</p>
           }
 
           @if (usesProvider()) {
@@ -86,6 +107,10 @@
           {{ (config()?.connected ? 'ai.connected' : 'ai.notConnected') | translate }}
         </span>
         <span class="spacer"></span>
+        <button mat-button type="button" (click)="testConnection()" [disabled]="testing() || saving() || config()?.mode === 'disabled'" data-testid="ai-test">
+          @if (testing()) { <mat-spinner diameter="18" /> }
+          {{ 'ai.test' | translate }}
+        </button>
         <button mat-flat-button type="submit" form="ai-form" [disabled]="saving()" data-testid="ai-save">
           @if (saving()) {
             <mat-spinner diameter="18" />
@@ -96,6 +121,10 @@
         </button>
       </mat-card-actions>
     </mat-card>
+
+    @if (config()?.messaging?.telegramEnabled) {
+      <app-telegram-link />
+    }
 
     <mat-card appearance="outlined" class="chat">
       <mat-card-header>
@@ -118,10 +147,18 @@
             <mat-label>{{ 'ai.message' | translate }}</mat-label>
             <input matInput [formControl]="message" maxlength="4000" autocomplete="off" data-testid="ai-message" />
           </mat-form-field>
-          <button mat-flat-button type="submit" [disabled]="sending() || !message.value.trim()" data-testid="ai-send">
+          <button mat-flat-button type="submit" [disabled]="sending() || !message.value.trim() || config()?.mode === 'disabled'" data-testid="ai-send">
             <mat-icon>send</mat-icon>{{ 'ai.send' | translate }}
           </button>
         </form>
+        @if (pending(); as p) {
+          <div class="pending" data-testid="ai-pending">
+            <p>{{ 'ai.confirmHint' | translate }}</p>
+            @for (a of p.actions; track $index) { <p>{{ a.device }} · {{ a.io }} = {{ a.value }}</p> }
+            <button mat-flat-button (click)="confirm()" [disabled]="sending()" data-testid="ai-confirm">{{ 'ai.confirm' | translate }}</button>
+            <button mat-button (click)="pending.set(null)">{{ 'common.cancel' | translate }}</button>
+          </div>
+        }
       </mat-card-content>
     </mat-card>
   }

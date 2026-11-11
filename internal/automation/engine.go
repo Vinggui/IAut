@@ -54,10 +54,11 @@ type compiled struct {
 }
 
 type Engine struct {
-	hub   Hub
-	rules Rules
-	log   *slog.Logger
-	now   func() time.Time
+	aiPrompt func(context.Context, string, string) (string, error)
+	hub      Hub
+	rules    Rules
+	log      *slog.Logger
+	now      func() time.Time
 
 	mu      sync.Mutex
 	loaded  []compiled
@@ -67,6 +68,11 @@ type Engine struct {
 	history []Run
 	wg      sync.WaitGroup
 }
+
+// SetAI wires the optional read-only prompt runner before the engine starts.
+func (e *Engine) SetAI(f func(context.Context, string, string) (string, error)) { e.aiPrompt = f }
+
+type ruleOwnerKey struct{}
 
 func NewEngine(hub Hub, rules Rules, log *slog.Logger) *Engine {
 	if log == nil {
@@ -198,7 +204,7 @@ func (e *Engine) start(ctx context.Context, c compiled, trig Node, why string) {
 	e.mu.Unlock()
 	go func() {
 		defer e.wg.Done()
-		steps := e.walk(ctx, c.graph, trig, false)
+		steps := e.walk(context.WithValue(ctx, ruleOwnerKey{}, c.rule.CreatedBy), c.graph, trig, false)
 		e.mu.Lock()
 		delete(e.running, c.rule.ID)
 		e.history = append(e.history, Run{RuleID: c.rule.ID, Rule: c.rule.Name, At: e.now().Unix(), Trigger: why, Steps: steps})
@@ -310,8 +316,20 @@ func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
 			e.log.Warn("rule action failed", "device", d["device"], "err", err)
 		}
 	case ActAI:
-		// Placeholder until the AI gateway exists: nothing is sent anywhere and the flow continues.
-		st.Status, st.Detail = "skipped", "AI is not connected yet (no-op)"
+		if dry {
+			st.Status, st.Detail = "skipped", "would query the configured local AI (read-only)"
+		} else if e.aiPrompt == nil {
+			st.Status, st.Detail = "error", "AI gateway is unavailable"
+		} else {
+			owner, _ := ctx.Value(ruleOwnerKey{}).(string)
+			reply, err := e.aiPrompt(ctx, owner, d["prompt"])
+			if err != nil {
+				st.Status, st.Detail = "error", err.Error()
+				e.log.Warn("rule AI prompt failed", "err", err)
+			} else {
+				st.Detail = reply
+			}
+		}
 	case ActDelay:
 		var secs int
 		fmt.Sscan(d["seconds"], &secs)

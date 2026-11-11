@@ -46,3 +46,4 @@ mat-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var
 
 .compose { display: flex; gap: var(--iaut-space-2); align-items: flex-start; }
 .msg { flex: 1; }
+.pending { padding: 1rem; border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }

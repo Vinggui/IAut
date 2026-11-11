@@ -91,13 +91,73 @@ one second. Rules act with the kernel's authority, so only admins can manage the
 
 ### AI assistant (optional)
 
-Admins get an **AI assistant** page. AI is never required: the default is *Disabled*, and nothing
-is sent anywhere. Choose where it runs (*local only*, *local + external provider*, or *external
-only*) and what it may do (*look up*, *look up and control devices*, or *full control*: install
-drivers and create drivers and automations). Provider API keys are write-only: the kernel never
-sends them back to the browser. The chat box and the *AI prompt* rule block (offered once a local
-AI is configured) are placeholders for now: no model is called yet, and a rule continues past the
-AI block as if it had been a no-op.
+AI is optional and disabled by default. In **AI assistant**, select **Local AI only**, set the
+Ollama address (`http://127.0.0.1:11434`) and an installed model (`qwen3.5:9b` is a good starting
+point for a desktop RTX 5080), **Save**, then **Test saved connection**. The address is relative to
+the kernel host: if Ollama is on Windows and IAUT is in WSL, localhost depends on WSL networking;
+use an address reachable from the kernel without exposing Ollama publicly. Install a model with
+`ollama pull qwen3.5:9b` if it is not already available.
+
+The kernel sends the user's question and only their permitted device catalogue/current state.
+Queries return text. In control mode, changes appear as exact device/input/value proposals:
+**Confirm commands** executes them only after rechecking the current account, permissions,
+device availability and AI settings. Confirmations expire after two minutes, are single-use and
+bound to the user and channel/session. Up to five commands per proposal and two simultaneous
+model requests are allowed. Drivers may accept commands asynchronously; a submitted command is
+not yet proof of the final device state. A failed multi-command execution can have partially
+completed; inspect the devices before retrying. Conversations are stateless: name the device explicitly.
+
+The *AI prompt* automation block uses the rule creator's current permissions, runs read-only,
+requires local AI and stops its branch on failure. Dry-run never contacts a model. Ordinary
+command blocks retain the existing kernel-authority behavior described above.
+
+External mode supports **OpenAI-compatible** chat-completions endpoints, not the native
+Anthropic Claude API. *Local + external provider* currently stays local: automatic escalation
+is deliberately unavailable, with no silent cloud fallback. *Full control* currently has the
+same confirmed-device-command capabilities as control mode; generating/installing drivers and
+generating automations are not implemented.
+
+#### Telegram text and voice
+
+1. Create a Telegram bot using **@BotFather**. Use one IAUT polling instance per bot; disable an
+   existing webhook or other poller before connecting it.
+2. Enable Telegram under **AI assistant**, paste its bot token and save. IAUT starts outbound
+   long polling automatically; no inbound ports, tunnel or public hostname are needed.
+3. Each user opens **My account** (admins can also use **AI assistant**), creates a link command
+   and sends `/link CODE` in a **private** chat with that bot. Codes expire after ten minutes
+   and can be used once. Normal users do not need access to administrator settings.
+4. Ask a question or request a change. For changes, inspect the proposed commands and send the
+   exact `/confirm CODE` as text within two minutes. Voice can request proposals, but never
+   count as confirmation. `/help` shows usage; `/unlink` removes that chat's binding.
+   **Revoke my Telegram connections** in IAUT invalidates all Telegram bindings/link codes
+   for that account. Disabled users and removed permissions are enforced on subsequent requests.
+5. Optional voice: separately run a trusted speech-to-text service supporting the OpenAI
+   multipart transcription API. Configure its **full** URL, for example
+   `http://127.0.0.1:8000/v1/audio/transcriptions`, and its model identifier. Ollama does not
+   itself provide this transcription API. Audio is limited to two minutes/10 MiB and processed
+   in memory; IAUT does not persist the audio. Replies are text only.
+
+The pipeline is **private chat -> linked account -> optional transcription -> model proposal ->
+explicit confirmation -> permission-checked command -> audit**. Unlinked senders cannot invoke
+inference or download/transcribe voice. Telegram account bindings and polling offsets survive
+restarts; pending link codes and command confirmations do not. Messages queued for over two
+minutes are ignored. Updates are persisted before handling (at-most-once): a crash/network error
+can lose a reply or request, but the update is not replayed into a physical command. Check kernel
+logs for polling/transport failures.
+
+Local models/transcribers keep inference local **only when their configured endpoints are local**.
+Telegram still transports messages/audio through its cloud; this is not fully local messaging.
+Bot tokens and provider keys are write-only through the API, but currently stored in the local
+database, not encrypted at rest; protect the database and backups. Never share link/confirmation
+codes. WhatsApp Business webhooks, spoken replies, conversation history and agent-driven
+driver/automation authoring are future work, not supported by this connector.
+
+Tests use fake model/Telegram/transcription services. An optional localhost-only integration test
+verifies a query, proposal and explicitly confirmed **synthetic** device command:
+
+```sh
+IAUT_OLLAMA_LIVE_TEST=1 go test -v ./internal/api -run '^TestOllamaLiveWorkflow$' -count=1
+```
 
 ### Several systems (standalone app only)
 

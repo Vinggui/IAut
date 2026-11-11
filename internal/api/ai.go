@@ -16,6 +16,8 @@ func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
 	s.mux.HandleFunc("POST /api/v1/ai/chat", s.admin(s.aiChat))
+	s.mux.HandleFunc("POST /api/v1/ai/test", s.admin(s.testAI))
+	s.registerMessaging()
 }
 
 func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
@@ -40,10 +42,17 @@ type aiOut struct {
 	Autonomy string        `json:"autonomy"`
 	Local    ai.Endpoint   `json:"local"`
 	Provider aiProviderOut `json:"provider"`
-	// LocalConfigured gates the "AI prompt" rule block. Connected stays false until the gateway
-	// that talks to the model exists.
-	LocalConfigured bool `json:"localConfigured"`
-	Connected       bool `json:"connected"`
+	// Connection health is tested explicitly, never inferred from saved settings.
+	LocalConfigured bool         `json:"localConfigured"`
+	Connected       bool         `json:"connected"`
+	Messaging       messagingOut `json:"messaging"`
+}
+
+type messagingOut struct {
+	TelegramEnabled    bool   `json:"telegramEnabled"`
+	HasTelegramToken   bool   `json:"hasTelegramToken"`
+	TranscriptionURL   string `json:"transcriptionUrl"`
+	TranscriptionModel string `json:"transcriptionModel"`
 }
 
 func aiView(c ai.Config) aiOut {
@@ -51,6 +60,7 @@ func aiView(c ai.Config) aiOut {
 		Mode: c.Mode, Autonomy: c.Autonomy, Local: c.Local,
 		Provider:        aiProviderOut{Name: c.Provider.Name, Endpoint: c.Provider.Endpoint, Model: c.Provider.Model, HasKey: c.Provider.APIKey != ""},
 		LocalConfigured: c.LocalConfigured(),
+		Messaging:       messagingOut{c.Messaging.TelegramEnabled, c.Messaging.TelegramToken != "", c.Messaging.TranscriptionURL, c.Messaging.TranscriptionModel},
 	}
 }
 
@@ -65,7 +75,8 @@ func (s *Server) getAI(w http.ResponseWriter, r *http.Request, _ *auth.Principal
 
 type aiIn struct {
 	ai.Config
-	ClearKey bool `json:"clearKey"`
+	ClearKey           bool `json:"clearKey"`
+	ClearTelegramToken bool `json:"clearTelegramToken"`
 }
 
 func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
@@ -87,6 +98,11 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 	case cfg.Provider.APIKey == "":
 		cfg.Provider.APIKey = old.Provider.APIKey
 	}
+	if in.ClearTelegramToken {
+		cfg.Messaging.TelegramToken = ""
+	} else if cfg.Messaging.TelegramToken == "" {
+		cfg.Messaging.TelegramToken = old.Messaging.TelegramToken
+	}
 	if err := cfg.Validate(); err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -96,23 +112,48 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		fail(w, 500, "internal error")
 		return
 	}
+	s.workflow.mu.Lock()
+	s.workflow.pending = nil
+	if cfg.Messaging.TelegramToken != old.Messaging.TelegramToken || !cfg.Messaging.TelegramEnabled {
+		s.botLinks = nil
+	}
+	s.workflow.mu.Unlock()
 	s.st.Audit(r.Context(), p.User.ID, "ai.config", "", cfg.Mode+"/"+cfg.Autonomy)
 	write(w, 200, aiView(cfg))
 }
 
 type chatIn struct {
-	Message string `json:"message"`
+	Message      string `json:"message"`
+	Confirmation string `json:"confirmation,omitempty"`
 }
 
-// aiChat is a placeholder: it validates the message and answers that no AI is connected yet.
-func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	var in chatIn
 	if !decode(w, r, &in) {
 		return
 	}
-	if m := strings.TrimSpace(in.Message); m == "" || len(m) > 4000 {
+	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && (m == "" || len(m) > 4000) {
 		fail(w, 400, "message is required (max 4000 characters)")
 		return
 	}
-	write(w, 200, map[string]any{"noop": true, "reply": ""})
+	result, err := s.runAI(r.Context(), p.User.ID, "web:"+p.TokenID, in.Message, in.Confirmation)
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	write(w, 200, result)
+}
+
+func (s *Server) testAI(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+	cfg, err := s.loadAI(r.Context())
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
+	_, err = s.generateAI(r.Context(), cfg, `Return only JSON {"reply":"Connected","actions":[]}`)
+	if err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	write(w, 200, map[string]bool{"connected": true})
 }

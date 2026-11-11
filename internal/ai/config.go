@@ -1,5 +1,4 @@
-// Package ai holds the user's AI preferences. No model is called yet: the gateway that uses
-// this configuration comes later, so everything here is configuration and validation only.
+// Package ai implements optional model inference and messaging integrations.
 package ai
 
 import (
@@ -12,7 +11,7 @@ import (
 const (
 	ModeDisabled   = "disabled"
 	ModeLocal      = "local"       // only a model on this network
-	ModeLocalProxy = "local_proxy" // local model that may escalate to an external provider
+	ModeLocalProxy = "local_proxy" // local model; external escalation is reserved, never automatic
 	ModeExternal   = "external"    // external provider only
 )
 
@@ -20,7 +19,7 @@ const (
 const (
 	AutonomyQuery   = "query"   // read device state only
 	AutonomyActuate = "actuate" // also send device commands
-	AutonomyFull    = "full"    // also install and create drivers and rules
+	AutonomyFull    = "full"    // reserved expansion; currently same confirmed commands as actuate
 )
 
 type Endpoint struct {
@@ -36,10 +35,18 @@ type Provider struct {
 }
 
 type Config struct {
-	Mode     string   `json:"mode"`
-	Autonomy string   `json:"autonomy"`
-	Local    Endpoint `json:"local"`
-	Provider Provider `json:"provider"`
+	Mode      string    `json:"mode"`
+	Autonomy  string    `json:"autonomy"`
+	Local     Endpoint  `json:"local"`
+	Provider  Provider  `json:"provider"`
+	Messaging Messaging `json:"messaging"`
+}
+
+type Messaging struct {
+	TelegramEnabled    bool   `json:"telegramEnabled"`
+	TelegramToken      string `json:"telegramToken,omitempty"`
+	TranscriptionURL   string `json:"transcriptionUrl"`
+	TranscriptionModel string `json:"transcriptionModel"`
 }
 
 // Default is the state of a fresh install: no AI.
@@ -60,9 +67,23 @@ func (c *Config) Normalize() {
 	c.Provider.Name = strings.TrimSpace(c.Provider.Name)
 	c.Provider.Endpoint = strings.TrimSpace(c.Provider.Endpoint)
 	c.Provider.Model = strings.TrimSpace(c.Provider.Model)
+	c.Messaging.TelegramToken = strings.TrimSpace(c.Messaging.TelegramToken)
+	c.Messaging.TranscriptionURL = strings.TrimSpace(c.Messaging.TranscriptionURL)
+	c.Messaging.TranscriptionModel = strings.TrimSpace(c.Messaging.TranscriptionModel)
 }
 
 func (c Config) Validate() error {
+	if len(c.Messaging.TelegramToken) > 256 || len(c.Messaging.TranscriptionModel) > 200 {
+		return errors.New("messaging configuration value is too long")
+	}
+	if c.Messaging.TelegramEnabled && (c.Mode == ModeDisabled || c.Messaging.TelegramToken == "") {
+		return errors.New("Telegram requires enabled AI and a bot token")
+	}
+	if c.Messaging.TranscriptionURL != "" {
+		if err := checkURL(c.Messaging.TranscriptionURL); err != nil {
+			return errors.New("transcription endpoint: " + err.Error())
+		}
+	}
 	switch c.Mode {
 	case ModeDisabled:
 		return nil
@@ -98,7 +119,7 @@ func (c Config) Validate() error {
 
 func checkURL(s string) error {
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("must be an http(s) URL")
 	}
 	return nil

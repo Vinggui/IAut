@@ -1,11 +1,18 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/store"
 )
 
-func TestAIConfigDefaultsValidationAndSecrets(t *testing.T) {
+func TestAIConfigDefaultsAndAuthorization(t *testing.T) {
 	e := newRulesEnv(t)
 	admin := e.adminToken()
 
@@ -19,7 +26,81 @@ func TestAIConfigDefaultsValidationAndSecrets(t *testing.T) {
 	if cfg["mode"] != "disabled" || cfg["localConfigured"] != false {
 		t.Fatalf("fresh install must have AI disabled: %v", cfg)
 	}
+}
 
+func TestMessagingSecretsAndAccountLinkAPI(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	e := testEnv(t, s)
+	admin := e.adminToken()
+	body := map[string]any{"mode": "local", "autonomy": "actuate", "local": map[string]string{"endpoint": "http://127.0.0.1:11434", "model": "test"}, "messaging": map[string]any{"telegramEnabled": true, "telegramToken": "test-token"}}
+	out := e.expect(200, "PUT", "/api/v1/ai/config", admin, body)
+	if m := out["messaging"].(map[string]any); m["hasTelegramToken"] != true || m["telegramToken"] != nil {
+		t.Fatalf("secret returned: %v", m)
+	}
+	body["messaging"] = map[string]any{"telegramEnabled": true}
+	out = e.expect(200, "PUT", "/api/v1/ai/config", admin, body)
+	if out["messaging"].(map[string]any)["hasTelegramToken"] != true {
+		t.Fatal("token not retained")
+	}
+	cfg, err := s.loadAI(context.Background())
+	if err != nil || cfg.Messaging.TelegramToken != "test-token" {
+		t.Fatal("stored token lost", err)
+	}
+	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "kid", "password": "password1", "role": "user"})
+	kid := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "kid", "password": "password1"})["token"].(string)
+	e.expect(403, "GET", "/api/v1/ai/config", kid, nil)
+	out = e.expect(201, "POST", "/api/v1/ai/telegram/link", kid, nil)
+	code := strings.TrimPrefix(out["command"].(string), "/link ")
+	if len(s.botLinks) != 1 {
+		t.Fatal("link missing")
+	}
+	e.expect(201, "POST", "/api/v1/ai/telegram/link", kid, nil)
+	if len(s.botLinks) != 1 {
+		t.Fatal("old code retained")
+	}
+	if _, ok := s.botLinks[auth.HashSecret(code)]; ok {
+		t.Fatal("old link still valid")
+	}
+	me := e.expect(200, "GET", "/api/v1/me", kid, nil)
+	id := me["user"].(map[string]any)["id"].(string)
+	s.workflow.pending = map[string]pendingAI{"x": {UserID: id, Scope: "telegram:test:123:"}}
+	// Revocation must clear pending commands even when no link code remains.
+	s.botLinks = nil
+	e.expect(204, "DELETE", "/api/v1/ai/telegram/link", kid, nil)
+	if len(s.workflow.pending) != 0 {
+		t.Fatal("pending commands survived revoke")
+	}
+	body["clearTelegramToken"] = true
+	body["messaging"] = map[string]any{"telegramEnabled": false}
+	out = e.expect(200, "PUT", "/api/v1/ai/config", admin, body)
+	if out["messaging"].(map[string]any)["hasTelegramToken"] != false {
+		t.Fatal("token not cleared")
+	}
+	e.expect(409, "POST", "/api/v1/ai/telegram/link", kid, nil)
+}
+
+func TestModelConnectionTestEndpoint(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"Connected","actions":[]}`}})
+	}))
+	defer model.Close()
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	e.expect(502, "POST", "/api/v1/ai/test", admin, nil)
+	e.expect(200, "PUT", "/api/v1/ai/config", admin, map[string]any{"mode": "local", "autonomy": "query", "local": map[string]string{"endpoint": model.URL, "model": "test"}})
+	if out := e.expect(200, "POST", "/api/v1/ai/test", admin, nil); out["connected"] != true {
+		t.Fatal(out)
+	}
+}
+
+func TestAIConfigValidationAndSecrets(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
 	put := func(code int, body map[string]any) map[string]any {
 		return e.expect(code, "PUT", "/api/v1/ai/config", admin, body)
 	}
@@ -57,12 +138,10 @@ func TestAIConfigDefaultsValidationAndSecrets(t *testing.T) {
 	}
 }
 
-func TestAIChatIsNoop(t *testing.T) {
+func TestAIChatDisabled(t *testing.T) {
 	e := newRulesEnv(t)
 	admin := e.adminToken()
 	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "  "})
 	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": strings.Repeat("x", 4001)})
-	if r := e.expect(200, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "hi"}); r["noop"] != true {
-		t.Fatalf("chat must be a no-op for now: %v", r)
-	}
+	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "hi"})
 }

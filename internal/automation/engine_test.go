@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -250,7 +251,7 @@ func TestIfElseBranchValidation(t *testing.T) {
 	}
 }
 
-func TestAIPromptIsNoopAndFlowContinues(t *testing.T) {
+func TestAIPromptDryRunAndLiveFlow(t *testing.T) {
 	const rule = `{"nodes":[
 	 {"id":"t","type":"trigger.state","data":{"device":"d/sensor","io":"motion","op":"any"}},
 	 {"id":"q","type":"action.ai","data":{"prompt":"Is it night time?"}},
@@ -267,11 +268,28 @@ func TestAIPromptIsNoopAndFlowContinues(t *testing.T) {
 	if err != nil || len(steps) != 4 {
 		t.Fatalf("the flow must continue after the AI block: %+v %v", steps, err)
 	}
-	if steps[1].Type != ActAI || steps[1].Status != "skipped" || !strings.Contains(steps[1].Detail, "no-op") {
+	if steps[1].Type != ActAI || steps[1].Status != "skipped" || !strings.Contains(steps[1].Detail, "would query") {
 		t.Fatalf("%+v", steps[1])
 	}
 	if len(h.sent()) != 0 {
 		t.Fatal("a no-op must not send anything")
+	}
+	called := false
+	e.SetAI(func(ctx context.Context, userID, prompt string) (string, error) {
+		called = true
+		if userID != "owner" || prompt != "Is it night time?" {
+			t.Fatalf("unexpected prompt: %s %s", userID, prompt)
+		}
+		return "It is night.", nil
+	})
+	live := e.walk(context.WithValue(context.Background(), ruleOwnerKey{}, "owner"), g, g.Nodes[0], false)
+	if !called || len(live) != 4 || live[1].Status != "ok" || live[1].Detail != "It is night." {
+		t.Fatalf("live prompt: %+v", live)
+	}
+	e.SetAI(func(context.Context, string, string) (string, error) { return "", fmt.Errorf("model unavailable") })
+	failed := e.walk(context.Background(), g, g.Nodes[0], false)
+	if len(failed) != 2 || failed[1].Status != "error" {
+		t.Fatalf("failed prompt must stop downstream: %+v", failed)
 	}
 }
 

@@ -117,6 +117,12 @@ export interface AiConfig {
   /** A local model is selected and has an address: enables the "AI prompt" rule block. */
   localConfigured: boolean;
   connected: boolean;
+  messaging?: {
+    telegramEnabled: boolean;
+    hasTelegramToken: boolean;
+    transcriptionUrl: string;
+    transcriptionModel: string;
+  };
 }
 
 export type RemoteProvider = 'none' | 'cloudflare';

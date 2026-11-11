@@ -1,0 +1,192 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+	"unicode/utf16"
+)
+
+type Telegram struct {
+	Token  string
+	Base   string
+	Client *http.Client
+}
+type TelegramMessage struct {
+	ID   int64  `json:"message_id"`
+	Date int64  `json:"date"`
+	Text string `json:"text"`
+	Chat struct {
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
+	} `json:"chat"`
+	From struct {
+		ID  int64 `json:"id"`
+		Bot bool  `json:"is_bot"`
+	} `json:"from"`
+	Voice *struct {
+		FileID   string `json:"file_id"`
+		Size     int64  `json:"file_size"`
+		Duration int    `json:"duration"`
+	} `json:"voice"`
+}
+type TelegramUpdate struct {
+	ID      int64            `json:"update_id"`
+	Message *TelegramMessage `json:"message"`
+}
+
+func (t Telegram) base() string {
+	if t.Base != "" {
+		return t.Base
+	}
+	return "https://api.telegram.org"
+}
+func (t Telegram) client() *http.Client {
+	if t.Client != nil {
+		return t.Client
+	}
+	return &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+}
+func (t Telegram) Call(ctx context.Context, method string, in, out any) error {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", t.base()+"/bot"+t.Token+"/"+method, bytes.NewReader(b))
+	if err != nil {
+		return errors.New("invalid Telegram configuration")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := t.client().Do(req)
+	if err != nil {
+		return errors.New("Telegram request failed or timed out")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return fmt.Errorf("Telegram returned HTTP %d", res.StatusCode)
+	}
+	var envelope struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&envelope); err != nil {
+		return errors.New("invalid Telegram response")
+	}
+	if !envelope.OK {
+		return errors.New("Telegram rejected the request")
+	}
+	if out != nil {
+		return json.Unmarshal(envelope.Result, out)
+	}
+	return nil
+}
+func (t Telegram) Send(ctx context.Context, chatID int64, text string) error {
+	runes := []rune(text)
+	for len(runes) > 0 {
+		units, end := 0, 0
+		for end < len(runes) {
+			size := utf16.RuneLen(runes[end])
+			if units+size > 3900 {
+				break
+			}
+			units += size
+			end++
+		}
+		if err := t.Call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": string(runes[:end])}, nil); err != nil {
+			return err
+		}
+		runes = runes[end:]
+	}
+	return nil
+}
+func (t Telegram) Voice(ctx context.Context, fileID string) ([]byte, error) {
+	var file struct {
+		Path string `json:"file_path"`
+		Size int64  `json:"file_size"`
+	}
+	if err := t.Call(ctx, "getFile", map[string]string{"file_id": fileID}, &file); err != nil {
+		return nil, err
+	}
+	if file.Size > 10<<20 || file.Path == "" || strings.Contains(file.Path, "..") || strings.HasPrefix(file.Path, "/") {
+		return nil, errors.New("voice file is too large or invalid")
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", t.base()+"/file/bot"+t.Token+"/"+file.Path, nil)
+	if err != nil {
+		return nil, errors.New("invalid voice download path")
+	}
+	res, err := t.client().Do(req)
+	if err != nil {
+		return nil, errors.New("voice download failed")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("voice download returned HTTP %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, (10<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > 10<<20 {
+		return nil, errors.New("voice file exceeds 10 MiB")
+	}
+	return b, nil
+}
+
+// Transcribe calls an administrator-configured local OpenAI-compatible transcription service.
+func Transcribe(ctx context.Context, endpoint, model string, audio []byte) (string, error) {
+	if endpoint == "" {
+		return "", errors.New("voice input is not configured; send text or configure a local transcription endpoint")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", errors.New("invalid transcription endpoint")
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", path.Base("voice.ogg"))
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(audio); err != nil {
+		return "", err
+	}
+	if err := writer.WriteField("model", model); err != nil {
+		return "", err
+	}
+	if err := writer.Close(); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", errors.New("transcription service is unreachable or timed out")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return "", fmt.Errorf("transcription returned HTTP %d", res.StatusCode)
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out); err != nil {
+		return "", errors.New("invalid transcription response")
+	}
+	if strings.TrimSpace(out.Text) == "" || len(out.Text) > 4000 {
+		return "", errors.New("transcription was empty or exceeds 4000 characters")
+	}
+	return out.Text, nil
+}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Vinggui/iaut/internal/api"
@@ -78,16 +79,18 @@ func LoadConfig(path string) (Config, error) {
 
 // Kernel is the running system.
 type Kernel struct {
-	cfg Config
-	log *slog.Logger
-	Sup *supervisor.Supervisor
-	Hub *devices.Hub
-	Eng *automation.Engine
-	api *api.Server
-	St  *store.Store
-	Au  *auth.Service
-	id  string
-	srv *http.Server
+	cfg             Config
+	log             *slog.Logger
+	Sup             *supervisor.Supervisor
+	Hub             *devices.Hub
+	Eng             *automation.Engine
+	api             *api.Server
+	St              *store.Store
+	Au              *auth.Service
+	id              string
+	messagingCancel context.CancelFunc
+	messagingWG     sync.WaitGroup
+	srv             *http.Server
 	// Remote keeps the optional tunnel to the outside; nil when the API is disabled.
 	Remote *remote.Manager
 	// Addr is the bound API address once Run has started listening.
@@ -150,7 +153,6 @@ func (k *Kernel) Run(ctx context.Context) error {
 		return err
 	}
 	go k.Hub.Run(ctx)
-	go k.Eng.Run(ctx)
 	if k.cfg.Listen != "" {
 		ln, err := net.Listen("tcp", k.cfg.Listen)
 		if err != nil {
@@ -197,6 +199,11 @@ func (k *Kernel) Run(ctx context.Context) error {
 		}
 		k.log.Info("local setup/recovery link available for 10 minutes", "file", filepath.Join(k.cfg.DataDir, "connection-link.txt"))
 		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
+		k.Eng.SetAI(k.api.RunRuleAI)
+		messagingCtx, messagingCancel := context.WithCancel(ctx)
+		k.messagingCancel = messagingCancel
+		k.messagingWG.Add(1)
+		go func() { defer k.messagingWG.Done(); k.api.RunMessaging(messagingCtx, k.log) }()
 		k.srv = &http.Server{Handler: k.api.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := k.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -206,6 +213,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 		k.Addr <- ln.Addr().String()
 		k.log.Info("api listening", "addr", ln.Addr().String())
 	}
+	go k.Eng.Run(ctx)
 	k.log.Info("kernel running")
 	<-ctx.Done()
 	return k.Shutdown("shutdown")
@@ -216,6 +224,10 @@ func (k *Kernel) Shutdown(reason string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	k.log.Info("kernel closing", "reason", reason)
+	if k.messagingCancel != nil {
+		k.messagingCancel()
+	}
+	k.messagingWG.Wait()
 	if k.Remote != nil {
 		k.Remote.Stop()
 	}

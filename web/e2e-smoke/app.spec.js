@@ -23,7 +23,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
-    aiSaved: [], chats: [],
+    aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], telegramLinks: 0, telegramUnlinks: 0,
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
     pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [],
@@ -115,6 +115,14 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.zones.push(z);
       return send(route, 201, z);
     }
+    if (path === '/ai/telegram/link' && m === 'POST') {
+      state.telegramLinks++;
+      return state.ai.messaging?.telegramEnabled ? send(route, 201, { command: '/link test-once', expiresAt: new Date(Date.now() + 600000).toISOString() }) : send(route, 409, { error: 'enable Telegram and AI first' });
+    }
+    if (path === '/ai/telegram/link' && m === 'DELETE') {
+      state.telegramUnlinks++;
+      return send(route, 204, null);
+    }
     if (user.role !== 'admin') return send(route, 403, { error: 'admin only' });
     if (path === '/users' && m === 'GET') return send(route, 200, state.users);
     if (path === '/users' && m === 'POST') {
@@ -133,6 +141,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       if (body.mode === 'local' && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
       state.ai = { mode: body.mode, autonomy: body.autonomy, local: body.local,
         provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
+        messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel },
         localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && !!body.local.endpoint, connected: false };
       return send(route, 200, state.ai);
     }
@@ -152,7 +161,13 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.remoteNext = on ? { provider: body.provider, state: 'online', url: body.mode === 'quick' ? 'https://random-words.trycloudflare.com' : 'https://' + host } : null;
       return send(route, 200, state.remote);
     }
-    if (path === '/ai/chat') { state.chats.push(body.message); return send(route, 200, { noop: true, reply: '' }); }
+    if (path === '/ai/test') return send(route, 200, { connected: true });
+    if (path === '/ai/chat') {
+      if (state.aiError) return send(route, 422, { error: state.aiError });
+      if (body.confirmation) { state.aiConfirms.push(body.confirmation); return send(route, 200, { reply: 'Confirmed device commands completed.' }); }
+      state.chats.push(body.message);
+      return send(route, 200, state.aiReply);
+    }
     if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
     if (path === '/rules' && m === 'POST') {
       const r = { id: 'r' + (state.rules.length + 1), updatedAt: 1, ...body };
@@ -1067,13 +1082,15 @@ test('rule editor: ports are vertical and phones get a bottom Save/Test bar', as
   }
 });
 
-test('AI tab: AI is optional, modes show the right fields, settings save and chat is a no-op', async ({ page }) => {
+test('AI tab: optional settings, write-only keys, connection test and actual replies', async ({ page }) => {
   const state = await mockKernel(page);
   await seedSession(page);
   await page.goto('/ai');
   await expect(page.getByTestId('ai-mode')).toContainText('Disabled');
   await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
   await expect(page.getByTestId('ai-log')).toContainText('disabled');
+  await page.getByTestId('ai-message').fill('hello');
+  await expect(page.getByTestId('ai-send')).toBeDisabled();
 
   await page.getByTestId('ai-mode').click();
   await page.getByRole('option', { name: 'Local AI + external provider' }).click();
@@ -1091,12 +1108,63 @@ test('AI tab: AI is optional, modes show the right fields, settings save and cha
   // The key is write-only: the field is emptied and only "stored" is hinted.
   await expect(page.getByTestId('ai-api-key')).toHaveValue('');
   await expect(page.getByTestId('ai-api-key')).toHaveAttribute('placeholder', /stored/);
+  await page.getByTestId('ai-test').click();
+  await expect(page.getByTestId('ai-status')).toContainText('Connected');
 
-  await page.getByTestId('ai-message').fill('turn on the lamp');
+  await page.getByTestId('ai-message').fill('is the lamp on?');
   await page.getByTestId('ai-send').click();
-  await expect(page.getByTestId('ai-log')).toContainText('turn on the lamp');
-  await expect(page.getByTestId('ai-log')).toContainText('not connected');
-  expect(state.chats).toEqual(['turn on the lamp']);
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chats).toEqual(['is the lamp on?']);
+});
+
+test('AI tab: proposals require explicit confirmation and inference failures are visible', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', autonomy: 'actuate', local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen3.5:9b' }, localConfigured: true };
+  state.aiReply = { reply: 'Proposed turning on the lamp.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'one-time-code' };
+  await seedSession(page);
+  await page.goto('/ai');
+  await page.getByTestId('ai-message').fill('turn on lamp');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-pending')).toContainText('dummy/lamp');
+  expect(state.aiConfirms).toEqual([]);
+  await page.getByTestId('ai-confirm').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Confirmed device commands completed.');
+  expect(state.aiConfirms).toEqual(['one-time-code']);
+  await expect(page.getByTestId('ai-pending')).toHaveCount(0);
+  state.aiError = 'model endpoint is unreachable or timed out';
+  await page.getByTestId('ai-message').fill('query');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText(state.aiError);
+});
+
+test('AI tab: Telegram settings redact token and account links can be revoked', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen3.5:9b' } };
+  await seedSession(page);
+  await page.goto('/ai');
+  await page.getByRole('checkbox', { name: 'Enable Telegram bot' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Enable Telegram bot' })).toBeChecked();
+  await page.getByTestId('ai-telegram-token').fill('test-bot-token');
+  await page.getByTestId('ai-transcription-url').fill('http://127.0.0.1:8000/v1/audio/transcriptions');
+  await page.getByTestId('ai-save').click();
+  await expect(page.getByTestId('ai-telegram-token')).toHaveValue('');
+  await expect(page.getByTestId('ai-telegram-token')).toHaveAttribute('placeholder', /stored/);
+  expect(state.aiSaved[0].messaging).toMatchObject({ telegramEnabled: true, telegramToken: 'test-bot-token' });
+  await page.getByTestId('ai-telegram-link-button').click();
+  await expect(page.getByTestId('ai-telegram-command')).toContainText('/link test-once');
+  await page.getByRole('button', { name: 'Revoke my Telegram connections' }).click();
+  await expect(page.getByTestId('ai-telegram-command')).toHaveCount(0);
+  expect(state.telegramUnlinks).toBe(1);
+});
+
+test('My account: ordinary users can link Telegram without admin settings access', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.ai.messaging = { telegramEnabled: true };
+  await login(page, 'kid');
+  await page.goto('/account');
+  await page.getByTestId('ai-telegram-link-button').click();
+  await expect(page.getByTestId('ai-telegram-command')).toContainText('/link test-once');
+  expect(state.telegramLinks).toBe(1);
 });
 
 test('AI tab: the kernel explains invalid settings', async ({ page }) => {

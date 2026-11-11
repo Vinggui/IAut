@@ -1,0 +1,103 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+var ErrDisabled = errors.New("AI is disabled")
+
+// Model only produces proposals. It never directly accesses devices or executes code.
+type Model struct {
+	Client *http.Client
+}
+
+func (m Model) client() *http.Client {
+	if m.Client != nil {
+		return m.Client
+	}
+	return &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (m Model) request(ctx context.Context, endpoint, key string, body any, out any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := m.client().Do(req)
+	if err != nil {
+		return errors.New("model endpoint is unreachable or timed out")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("model endpoint returned HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out); err != nil {
+		return errors.New("model returned an invalid response")
+	}
+	return nil
+}
+
+func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, error) {
+	if c.Mode == ModeDisabled {
+		return "", ErrDisabled
+	}
+	messages := []map[string]string{{"role": "user", "content": prompt}}
+	if c.UsesLocal() {
+		if c.Local.Model == "" {
+			return "", errors.New("select an installed Ollama model first")
+		}
+		var out struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		err := m.request(ctx, strings.TrimRight(c.Local.Endpoint, "/")+"/api/chat", "", map[string]any{
+			"model": c.Local.Model, "messages": messages, "stream": false, "think": false,
+			"format": "json", "options": map[string]any{"num_ctx": 8192, "temperature": 0.1},
+		}, &out)
+		// Local+proxy never silently sends a private conversation to an external provider.
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(out.Message.Content) == "" {
+			return "", errors.New("model returned an empty reply")
+		}
+		return out.Message.Content, nil
+	}
+	if c.Provider.Model == "" {
+		return "", errors.New("select a provider model first")
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := m.request(ctx, strings.TrimRight(c.Provider.Endpoint, "/")+"/chat/completions", c.Provider.APIKey, map[string]any{
+		"model": c.Provider.Model, "messages": messages, "temperature": 0.1,
+		"response_format": map[string]string{"type": "json_object"},
+	}, &out); err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
+		return "", errors.New("model returned an empty reply")
+	}
+	return out.Choices[0].Message.Content, nil
+}
