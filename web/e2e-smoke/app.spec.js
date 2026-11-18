@@ -24,7 +24,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
     aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], telegramLinks: 0, telegramUnlinks: 0,
-    aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, voiceTests: [], voiceError: '',
+    aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
     pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [], selfPairings: 0,
@@ -183,10 +183,17 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.voiceTests.push({ ...state.ai.messaging });
       return state.voiceError ? send(route, 502, { error: state.voiceError }) : send(route, 200, { connected: true });
     }
+    if (path === '/ai/sequences/job-1') {
+      if (m === 'DELETE') state.aiJob = { ...state.aiJob, status: 'cancelled', completed: 1 };
+      return send(route, 200, state.aiJob);
+    }
     if (path === '/ai/chat') {
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
-      if (body.confirmation) { state.aiConfirms.push(body.confirmation); return send(route, 200, { reply: 'Confirmed device commands completed.' }); }
+      if (body.confirmation) {
+        state.aiConfirms.push(body.confirmation);
+        return send(route, 200, state.aiJob ? { reply: 'Lighting sequence started.', job: state.aiJob } : { reply: 'Confirmed device commands completed.' });
+      }
       state.chats.push(body.message);
       return send(route, 200, state.aiReply);
     }
@@ -1323,6 +1330,34 @@ test('global AI chat: closing during inference preserves the response and confir
   await page.getByTestId('ai-confirm').click();
   await expect(page.getByTestId('ai-log')).toContainText('Confirmed device commands completed.');
   expect(state.aiConfirms).toEqual(['one-time-code']);
+});
+
+test('global AI chat: review timed steps and cancel a running sequence', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = {
+    reply: 'Proposed sequence.', confirmation: 'sequence-code',
+    sequence: [
+      { kind: 'set', device: 'dummy/lamp', io: 'switch', value: 'on' },
+      { kind: 'wait', ms: 500 },
+      { kind: 'set', device: 'dummy/lamp', io: 'switch', value: 'off' },
+    ],
+  };
+  state.aiJob = { id: 'job-1', status: 'running', completed: 0, total: 2 };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('blink the lamp once');
+  await page.getByTestId('ai-send').click();
+  const preview = page.getByTestId('ai-sequence-preview');
+  await expect(preview.locator('li')).toHaveText(['dummy/lamp · switch = on', 'Wait 500 ms', 'dummy/lamp · switch = off']);
+  expect(state.aiConfirms).toEqual([]);
+  await page.getByTestId('ai-confirm').click();
+  const job = page.getByTestId('ai-sequence-job');
+  await expect(job).toContainText('Running sequence');
+  await page.getByTestId('ai-sequence-cancel').click();
+  await expect(job).toContainText('Sequence stopped: 1 of 2');
+  expect(state.aiConfirms).toEqual(['sequence-code']);
 });
 
 test('global AI chat: system switch clears home replies and drafts', async ({ page }) => {

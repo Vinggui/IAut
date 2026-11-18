@@ -30,7 +30,7 @@ func (d *dummy) device() *driverv1.Device {
 	return &driverv1.Device{
 		Id: "dummy-1", Name: "Dummy lamp", Domain: "light", Icon: "lightbulb",
 		Inputs:  []*driverv1.IO{{Id: "switch", Name: "Power", Type: driverv1.IO_TYPE_TOGGLE, Value: d.state["switch"]}},
-		Outputs: []*driverv1.IO{{Id: "switch", Name: "Power", Type: driverv1.IO_TYPE_TOGGLE, Value: d.state["switch"], AiSecurityLevel: driverv1.IO_AI_SECURITY_LEVEL_LOW}},
+		Outputs: []*driverv1.IO{{Id: "switch", Name: "Power", Type: driverv1.IO_TYPE_TOGGLE, Value: d.state["switch"], AiSecurityLevel: driverv1.IO_AI_SECURITY_LEVEL_LOW, AiSequenceMinGapMs: 500}},
 	}
 }
 

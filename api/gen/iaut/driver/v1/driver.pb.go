@@ -909,8 +909,11 @@ type IO struct {
 	Value           string                 `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`
 	Ranges          []string               `protobuf:"bytes,5,rep,name=ranges,proto3" json:"ranges,omitempty"`
 	AiSecurityLevel IO_AiSecurityLevel     `protobuf:"varint,6,opt,name=ai_security_level,json=aiSecurityLevel,proto3,enum=iaut.driver.v1.IO_AiSecurityLevel" json:"ai_security_level,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Optional minimum gap for timed AI writes; zero uses the kernel's 500 ms minimum.
+	// Eligibility requires Low AI security. Commands must complete synchronously.
+	AiSequenceMinGapMs uint32 `protobuf:"varint,7,opt,name=ai_sequence_min_gap_ms,json=aiSequenceMinGapMs,proto3" json:"ai_sequence_min_gap_ms,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *IO) Reset() {
@@ -983,6 +986,13 @@ func (x *IO) GetAiSecurityLevel() IO_AiSecurityLevel {
 		return x.AiSecurityLevel
 	}
 	return IO_AI_SECURITY_LEVEL_UNSPECIFIED
+}
+
+func (x *IO) GetAiSequenceMinGapMs() uint32 {
+	if x != nil {
+		return x.AiSequenceMinGapMs
+	}
+	return 0
 }
 
 type CommandRequest struct {
@@ -1486,14 +1496,15 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x16\n" +
 	"\x06domain\x18\x05 \x01(\tR\x06domain\x12*\n" +
 	"\x06inputs\x18\x06 \x03(\v2\x12.iaut.driver.v1.IOR\x06inputs\x12,\n" +
-	"\aoutputs\x18\a \x03(\v2\x12.iaut.driver.v1.IOR\aoutputs\"\x90\x04\n" +
+	"\aoutputs\x18\a \x03(\v2\x12.iaut.driver.v1.IOR\aoutputs\"\xc4\x04\n" +
 	"\x02IO\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12+\n" +
 	"\x04type\x18\x03 \x01(\x0e2\x17.iaut.driver.v1.IO.TypeR\x04type\x12\x14\n" +
 	"\x05value\x18\x04 \x01(\tR\x05value\x12\x16\n" +
 	"\x06ranges\x18\x05 \x03(\tR\x06ranges\x12N\n" +
-	"\x11ai_security_level\x18\x06 \x01(\x0e2\".iaut.driver.v1.IO.AiSecurityLevelR\x0faiSecurityLevel\"\xae\x01\n" +
+	"\x11ai_security_level\x18\x06 \x01(\x0e2\".iaut.driver.v1.IO.AiSecurityLevelR\x0faiSecurityLevel\x122\n" +
+	"\x16ai_sequence_min_gap_ms\x18\a \x01(\rR\x12aiSequenceMinGapMs\"\xae\x01\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tTYPE_TEXT\x10\x01\x12\f\n" +

@@ -21,16 +21,19 @@ type aiAction struct {
 	Value  string `json:"value"`
 }
 type aiReply struct {
-	Reply        string     `json:"reply"`
-	Actions      []aiAction `json:"actions,omitempty"`
-	Confirmation string     `json:"confirmation,omitempty"`
+	Reply        string        `json:"reply"`
+	Actions      []aiAction    `json:"actions,omitempty"`
+	Confirmation string        `json:"confirmation,omitempty"`
+	Sequence     []aiStep      `json:"sequence,omitempty"`
+	Job          *sequenceView `json:"job,omitempty"`
 }
 type pendingAI struct {
-	UserID  string
-	Scope   string
-	Until   time.Time
-	Actions []aiAction
-	Mode    string
+	UserID   string
+	Scope    string
+	Until    time.Time
+	Actions  []aiAction
+	Sequence []aiStep
+	Mode     string
 }
 type aiWorkflow struct {
 	mu      sync.Mutex
@@ -115,7 +118,13 @@ func (s *Server) applyAIActions(ctx context.Context, userID, scope, mode string,
 		return false, aiReply{}, err
 	}
 	medium := false
+	seen := make(map[devices.InputTarget]bool, len(actions))
 	for _, action := range actions {
+		target := devices.InputTarget{Device: action.Device, IO: action.IO}
+		if seen[target] {
+			return false, aiReply{}, errors.New("repeated writes to the same input require a timed sequence")
+		}
+		seen[target] = true
 		level, err := s.validateAIAction(ctx, p, action)
 		if err != nil {
 			return false, aiReply{}, err
@@ -186,6 +195,9 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 		if cfg.Autonomy == ai.AutonomyQuery || cfg.Mode != pending.Mode {
 			return aiReply{}, errors.New("AI control is no longer enabled")
 		}
+		if len(pending.Sequence) != 0 {
+			return s.startSequence(ctx, pending)
+		}
 		_, result, err := s.applyAIActions(ctx, userID, scope, pending.Mode, pending.Actions, true)
 		return result, err
 	}
@@ -203,8 +215,14 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 	if err != nil {
 		return aiReply{}, err
 	}
-	if len(b) > 24000 {
+	if len(b) > 128000 {
 		return aiReply{}, errors.New("device catalogue is too large; select a smaller scope before using AI")
+	}
+	sequenceHelp := ""
+	if _, ok := ctx.Value(sequenceAuthKey{}).(sequenceAuth); ok {
+		sequenceHelp = `
+For one-shot timed device commands, use "sequence" INSTEAD of "actions". Example: [{"kind":"set","device":"exact key","io":"exact input id","value":"on"},{"kind":"wait","ms":500},{"kind":"set","device":"exact key","io":"exact input id","value":"off"}].
+Only use writable inputs with effective aiSecurityLevel exactly 1 (Low), of any device type. No separate driver opt-in is required. Respect each input's type and ranges. Use at most 100 writes across 50 devices and at most seven writes per input. Total waits must not exceed 12 seconds; execution has a 15-second deadline including driver calls. Wait at least 500 ms or aiSequenceMinGapMs (whichever is higher) between writes to the same input. Waits must be between writes. All sequences require confirmation. Ask about ambiguous devices, repeat count, or final state instead of guessing. Never substitute immediate actions for a timed request.`
 	}
 	prompt := fmt.Sprintf(`You are IAUT, a home automation assistant. Respond in the user's language.
 Return ONLY JSON {"reply":"answer","actions":[{"device":"exact key","io":"exact input id","value":"string"}]}.
@@ -215,10 +233,10 @@ For requested changes, propose at most 5 exact commands, only when autonomy perm
 Input aiSecurityLevel: 1 allows direct execution, 2 requires whole-proposal confirmation, 3 forbids AI control.
 If any requested change involves a level 3 input, explain the restriction and return no actions; never partially fulfil that request.
 Never include level 3 inputs. Never claim proposed commands have executed; the kernel applies the security policy.
-If ambiguous, ask for clarification with no actions. No shell, driver installation, or rule creation tools exist.
+If ambiguous, ask for clarification with no actions. No shell, driver installation, or rule creation tools exist.%s
 Autonomy: %s
 Authorized device catalogue: %s
-User message (JSON encoded): %s`, cfg.Autonomy, b, jsonString(message))
+User message (JSON encoded): %s`, sequenceHelp, cfg.Autonomy, b, jsonString(message))
 	raw, err := s.generateAI(ctx, cfg, prompt)
 	if err != nil {
 		return aiReply{}, err
@@ -228,8 +246,18 @@ User message (JSON encoded): %s`, cfg.Autonomy, b, jsonString(message))
 		return aiReply{}, errors.New("model did not return valid structured JSON")
 	}
 	result.Confirmation = ""
+	result.Job = nil
 	if strings.TrimSpace(result.Reply) == "" || len(result.Reply) > 12000 || len(result.Actions) > 5 {
 		return aiReply{}, errors.New("model reply exceeds workflow limits or is empty")
+	}
+	if len(result.Sequence) != 0 {
+		check, ok := ctx.Value(sequenceAuthKey{}).(sequenceAuth)
+		if !ok || len(result.Actions) != 0 || cfg.Autonomy == ai.AutonomyQuery {
+			return aiReply{}, errors.New("timed sequences require web chat in control mode and cannot include immediate actions")
+		}
+		if _, err := s.validateSequence(ctx, check, cfg.Mode, result.Sequence); err != nil {
+			return aiReply{}, err
+		}
 	}
 	if len(result.Actions) > 0 {
 		if cfg.Autonomy == ai.AutonomyQuery {
@@ -243,6 +271,8 @@ User message (JSON encoded): %s`, cfg.Autonomy, b, jsonString(message))
 			s.st.Audit(ctx, userID, "ai.chat", "", scope)
 			return applied, nil
 		}
+	}
+	if len(result.Actions) > 0 || len(result.Sequence) > 0 {
 		secret, hash, err := auth.NewSecret()
 		if err != nil {
 			return aiReply{}, err
@@ -260,7 +290,7 @@ User message (JSON encoded): %s`, cfg.Autonomy, b, jsonString(message))
 			s.workflow.mu.Unlock()
 			return aiReply{}, errors.New("too many pending confirmations")
 		}
-		s.workflow.pending[hash] = pendingAI{UserID: userID, Scope: scope, Until: time.Now().Add(2 * time.Minute), Actions: result.Actions, Mode: cfg.Mode}
+		s.workflow.pending[hash] = pendingAI{UserID: userID, Scope: scope, Until: time.Now().Add(2 * time.Minute), Actions: result.Actions, Sequence: result.Sequence, Mode: cfg.Mode}
 		s.workflow.mu.Unlock()
 		result.Confirmation = secret
 	}

@@ -33,6 +33,8 @@ func (s *Server) registerAI() {
 	s.mux.HandleFunc("POST /api/v1/ai/test", s.admin(s.testAI))
 	s.mux.HandleFunc("POST /api/v1/ai/voice/test", s.admin(s.testVoice))
 	s.mux.HandleFunc("GET /api/v1/ai/status", s.aiMember(s.aiStatus))
+	s.mux.HandleFunc("GET /api/v1/ai/sequences/{id}", s.aiMember(s.sequenceStatus))
+	s.mux.HandleFunc("DELETE /api/v1/ai/sequences/{id}", s.aiMember(s.sequenceStatus))
 	s.registerMessaging()
 }
 
@@ -183,7 +185,24 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		fail(w, 400, "message is required (max 4000 characters)")
 		return
 	}
-	result, err := s.runAI(r.Context(), p.User.ID, "web:"+p.TokenID, in.Message, in.Confirmation)
+	token, key, ip := bearer(r), r.Header.Get(DeviceHeader), clientIP(r)
+	check := sequenceAuth(func(ctx context.Context) (*auth.Principal, error) {
+		if key != "" {
+			if _, err := s.au.VerifyDevice(ctx, key, ip); err != nil {
+				return nil, err
+			}
+		}
+		current, err := s.au.Authenticate(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		if current.User.Role != store.RoleAdmin && current.User.Role != store.RoleUser {
+			return nil, auth.ErrUnauthenticated
+		}
+		return current, nil
+	})
+	ctx := context.WithValue(r.Context(), sequenceAuthKey{}, check)
+	result, err := s.runAI(ctx, p.User.ID, "web:"+p.TokenID, in.Message, in.Confirmation)
 	if err != nil {
 		fail(w, 422, err.Error())
 		return

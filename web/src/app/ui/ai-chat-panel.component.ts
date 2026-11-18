@@ -29,11 +29,29 @@ import { AiChatService } from '../core/ai-chat.service';
             <div class="line" [class.me]="line.from === 'me'" [class.note]="line.from === 'note'">{{ line.text }}</div>
           }
           @if (chat.sending()) { <div class="line note" role="status" [attr.aria-label]="'common.loading' | translate"><mat-spinner diameter="20" /></div> }
+          @if (chat.job(); as job) {
+            <div class="line note" role="status" data-testid="ai-sequence-job">
+              {{ ('ai.sequence_' + job.status) | translate: { completed: job.completed, total: job.total } }}
+              @if (job.error) { <p>{{ job.error }}</p> }
+              @if (job.status === 'running') {
+                <button mat-button (click)="chat.cancelJob()" [disabled]="chat.cancelling()" data-testid="ai-sequence-cancel">{{ 'common.cancel' | translate }}</button>
+              }
+            </div>
+          }
+          @if (chat.jobError()) { <div class="line note" role="status">{{ chat.jobError() }}</div> }
         </div>
         @if (chat.pending(); as proposal) {
           <div class="pending" data-testid="ai-pending">
-            <p>{{ 'ai.confirmHint' | translate }}</p>
+            <p>{{ (proposal.sequence ? 'ai.sequenceConfirm' : 'ai.confirmHint') | translate }}</p>
             @for (action of proposal.actions; track $index) { <p>{{ action.device }} · {{ action.io }} = {{ action.value }}</p> }
+            @if (proposal.sequence; as steps) {
+              <ol data-testid="ai-sequence-preview">
+                @for (step of steps; track $index) {
+                  @if (step.kind === 'wait') { <li>{{ 'ai.sequenceWait' | translate: { ms: step.ms } }}</li> }
+                  @else { <li>{{ step.device }} · {{ step.io }} = {{ step.value }}</li> }
+                }
+              </ol>
+            }
             <button mat-flat-button (click)="chat.confirm()" [disabled]="!chat.canSend()" data-testid="ai-confirm">{{ 'ai.confirm' | translate }}</button>
             <button mat-button (click)="chat.pending.set(null)">{{ 'common.cancel' | translate }}</button>
           </div>

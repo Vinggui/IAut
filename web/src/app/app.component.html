@@ -13,7 +13,7 @@
         <mat-icon>menu</mat-icon>
       </button>
 
-      @if (chat.available()) {
+      @if (chat.available() || chat.job()) {
         <button mat-icon-button (click)="chat.toggle()" data-testid="ai-chat-toggle"
           [attr.aria-label]="(chat.opened() ? 'ai.closeChat' : 'ai.openChat') | translate"
           [attr.aria-expanded]="chat.opened()" aria-controls="global-ai-chat"

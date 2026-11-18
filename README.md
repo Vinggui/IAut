@@ -132,6 +132,23 @@ External providers must support model listing for the global chat icon. The expl
 test still performs real inference. If availability is lost, the panel closes and confirmations
 are cleared; the icon returns after a successful check.
 
+**Short device sequences (web chat).** In a control-enabled AI mode, try “Turn the Dummy lamp
+on, wait 500 milliseconds, then turn it off.” Review the ordered steps and confirm before any
+write. The job runs in the background, shows progress, and can be cancelled in chat. Any writable
+input with effective **Low** AI security is eligible, regardless of device type, without driver
+opt-in. Medium and High inputs reject the whole sequence. Drivers must report synchronous completion
+and may request a longer delay via `ai_sequence_min_gap_ms`.
+
+Each job allows up to 100 writes across **50 distinct devices**, up to seven writes per input, with
+at least 500 ms between writes to the same input (or the driver's minimum if greater), up to 12
+seconds of waits, and a 15-second execution deadline. IAUT allows one active job per account, two
+system-wide, and three starts per account per minute. Only Low inputs may participate;
+all timed jobs require confirmation, even for Low inputs. Each write rechecks session authorization,
+device permissions, and input policy. A competing command on a reserved input stops the job, as does
+a failure or cancellation. Completed writes are not rolled back; check the device if a command was
+in flight. Requested delays are not precise physical timing guarantees. Jobs are not saved or
+replayed, and Telegram, conditional logic, and recurring schedules are not supported by this runner.
+
 The kernel sends the user's question and only their permitted device catalogue/current state.
 Queries return text. In control mode, each writable input has a driver-suggested AI security level:
 

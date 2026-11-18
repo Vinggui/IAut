@@ -36,6 +36,7 @@ type Info struct {
 
 type Server struct {
 	workflow         aiWorkflow
+	aiSequences      sequenceJobs
 	aiPolicyMu       sync.Mutex
 	botLinks         map[string]botLink
 	aiSlots          chan struct{}
@@ -94,8 +95,13 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	return s
 }
 
-// Stop ends long-lived streams so a graceful http shutdown is not held up by them.
-func (s *Server) Stop() { s.once.Do(func() { close(s.done) }) }
+// Stop ends long-lived streams and cancels in-memory command sequences.
+func (s *Server) Stop() {
+	s.once.Do(func() {
+		close(s.done)
+		s.stopSequences()
+	})
+}
 
 // SetInfo sets the identity returned by GET /api/v1/system.
 func (s *Server) SetInfo(i Info) *Server {

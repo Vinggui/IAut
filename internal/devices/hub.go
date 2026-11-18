@@ -38,6 +38,7 @@ type IO struct {
 	AISecurityLevel  int      `json:"aiSecurityLevel"`
 	AISuggestedLevel int      `json:"aiSuggestedLevel"`
 	AIOverrideLevel  *int     `json:"aiOverrideLevel,omitempty"`
+	AISequenceMinGap uint32   `json:"aiSequenceMinGapMs,omitempty"`
 }
 
 type Device struct {
@@ -72,6 +73,9 @@ type Hub struct {
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
+
+	commandsMu sync.Mutex
+	commands   map[InputTarget]*commandState
 }
 
 type conn struct {
@@ -262,6 +266,11 @@ func (h *Hub) Get(key string) (Device, bool) {
 
 // Command sends a value to a writable IO and waits for the driver's answer ("done" or "accepted").
 func (h *Hub) Command(ctx context.Context, key, ioID, value, user string) (string, error) {
+	end, err := h.beginCommand(ctx, InputTarget{Device: key, IO: ioID})
+	if err != nil {
+		return "", err
+	}
+	defer end()
 	d, ok := h.Get(key)
 	if !ok {
 		return "", ErrNotFound
@@ -302,6 +311,9 @@ func (h *Hub) Command(ctx context.Context, key, ioID, value, user string) (strin
 	case driverv1.CommandResponse_STATUS_ACCEPTED:
 		return "accepted", nil
 	default:
+		if ctx.Value(sequenceKey{}) != nil && resp.GetStatus() != driverv1.CommandResponse_STATUS_DONE {
+			return "", errors.New("driver did not confirm command completion")
+		}
 		return "done", nil
 	}
 }
@@ -344,6 +356,7 @@ func convert(driverID string, d *driverv1.Device) *Device {
 				dev.IOs[i].Value = io.GetValue()
 				dev.IOs[i].AISecurityLevel = NormalizeAISecurity(int(io.GetAiSecurityLevel()))
 				dev.IOs[i].AISuggestedLevel = dev.IOs[i].AISecurityLevel
+				dev.IOs[i].AISequenceMinGap = io.GetAiSequenceMinGapMs()
 			}
 			return
 		}
@@ -354,6 +367,9 @@ func convert(driverID string, d *driverv1.Device) *Device {
 			AISecurityLevel:  NormalizeAISecurity(int(io.GetAiSecurityLevel())),
 			AISuggestedLevel: NormalizeAISecurity(int(io.GetAiSecurityLevel())),
 		})
+		if writable {
+			dev.IOs[len(dev.IOs)-1].AISequenceMinGap = io.GetAiSequenceMinGapMs()
+		}
 	}
 	// Outputs are what the system can set; inputs are readings. An id present in both is one IO.
 	for _, io := range d.GetInputs() {
