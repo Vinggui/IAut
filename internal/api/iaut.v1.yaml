@@ -120,6 +120,8 @@ paths:
     post: { summary: "Test saved AI connection (admin). Sends a synthetic prompt, not device data", responses: { "200": { description: "connected true" }, "502": { description: "disabled or model connection/inference failure" } } }
   /ai/status:
     get: { summary: "Chat availability for admins and regular users, not guests. Checks the selected model in Ollama /api/tags or OpenAI-compatible /models (five-second timeout); no inference or device data. No secrets/settings returned", responses: { "200": { description: "enabled, connected, optional sanitized error; disabled means enabled false and connected false" }, "403": { description: guests forbidden }, "500": { description: settings unavailable } } }
+  /ai/voice/test:
+    post: { summary: "Admin-only saved transcription service health check. Checks the sibling /models endpoint and exact saved model with a five-second timeout; no audio upload or inference", responses: { "200": { description: "connected true; model listed" }, "409": { description: "AI or messaging bot disabled" }, "502": { description: "Missing settings, unsupported health URL, unavailable service or model, or invalid model listing" } } }
   /ai/telegram/link:
     post: { summary: "Create a single-use ten-minute Telegram /link command for the current authenticated account (including nonadmins). Requires enabled AI and bot. Replaces outstanding account link codes", responses: { "201": { description: "command, expiresAt" }, "409": { description: "Telegram or AI is disabled" }, "429": { description: "pending link limit reached" } } }
     delete: { summary: "Revoke all current account Telegram bindings, pending link codes and pending Telegram command confirmations", responses: { "204": { description: revoked } } }

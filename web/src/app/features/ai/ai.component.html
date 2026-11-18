@@ -66,15 +66,6 @@
             @if (config()?.messaging?.hasTelegramToken) {
               <mat-checkbox formControlName="clearTelegramToken">{{ 'ai.telegramRemoveToken' | translate }}</mat-checkbox>
             }
-            <mat-form-field>
-              <mat-label>{{ 'ai.transcriptionUrl' | translate }}</mat-label>
-              <input matInput formControlName="transcriptionUrl" placeholder="http://127.0.0.1:8000/v1/audio/transcriptions" data-testid="ai-transcription-url" />
-            </mat-form-field>
-            <mat-form-field>
-              <mat-label>{{ 'ai.transcriptionModel' | translate }}</mat-label>
-              <input matInput formControlName="transcriptionModel" />
-            </mat-form-field>
-            <p class="hint wide">{{ 'ai.workflowLimits' | translate }}</p>
           }
 
           @if (usesProvider()) {
@@ -121,6 +112,48 @@
         </button>
       </mat-card-actions>
     </mat-card>
+
+    @if (mode() !== 'disabled' && form.controls.telegramEnabled.value) {
+      <mat-card appearance="outlined" data-testid="ai-voice-setup">
+        <mat-card-header>
+          <mat-card-title>{{ 'ai.voiceSetup' | translate }}</mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <p class="hint">{{ 'ai.workflowLimits' | translate }}</p>
+          <p class="hint">{{ 'ai.voiceTestHint' | translate }}</p>
+          <div class="grid" [formGroup]="form">
+            <mat-form-field>
+              <mat-label>{{ 'ai.transcriptionUrl' | translate }}</mat-label>
+              <input matInput formControlName="transcriptionUrl" placeholder="http://127.0.0.1:8000/v1/audio/transcriptions" data-testid="ai-transcription-url" />
+            </mat-form-field>
+            <mat-form-field>
+              <mat-label>{{ 'ai.transcriptionModel' | translate }}</mat-label>
+              <input matInput formControlName="transcriptionModel" data-testid="ai-transcription-model" />
+              <mat-hint>{{ 'ai.transcriptionModelHint' | translate }}</mat-hint>
+            </mat-form-field>
+            @if (voiceResult(); as result) {
+              <p class="hint wide" role="status" data-testid="ai-voice-result">
+                {{ (result === 'ok' ? 'ai.voiceTestOk' : 'ai.voiceTestFailed') | translate }}
+                @if (result === 'error') { {{ voiceError() }} }
+              </p>
+            }
+          </div>
+        </mat-card-content>
+        <mat-card-actions>
+          <span class="spacer"></span>
+          <button mat-button type="button" (click)="testVoice()"
+            [disabled]="testingVoice() || saving() || config()?.mode === 'disabled' || !config()?.messaging?.telegramEnabled"
+            data-testid="ai-voice-test">
+            @if (testingVoice()) { <mat-spinner diameter="18" /> }
+            {{ 'ai.voiceTest' | translate }}
+          </button>
+          <button mat-flat-button type="button" (click)="save()" [disabled]="saving() || testingVoice()" data-testid="ai-voice-save">
+            @if (saving()) { <mat-spinner diameter="18" /> }
+            {{ 'common.save' | translate }}
+          </button>
+        </mat-card-actions>
+      </mat-card>
+    }
 
     @if (config()?.messaging?.telegramEnabled) {
       <app-telegram-link />

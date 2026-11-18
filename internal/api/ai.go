@@ -18,6 +18,7 @@ func (s *Server) registerAI() {
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
 	s.mux.HandleFunc("POST /api/v1/ai/chat", s.aiMember(s.aiChat))
 	s.mux.HandleFunc("POST /api/v1/ai/test", s.admin(s.testAI))
+	s.mux.HandleFunc("POST /api/v1/ai/voice/test", s.admin(s.testVoice))
 	s.mux.HandleFunc("GET /api/v1/ai/status", s.aiMember(s.aiStatus))
 	s.registerMessaging()
 }
@@ -175,6 +176,24 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		return
 	}
 	write(w, 200, result)
+}
+
+func (s *Server) testVoice(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	cfg, err := s.loadAI(r.Context())
+	if err != nil {
+		fail(w, 500, "could not load AI settings")
+		return
+	}
+	if cfg.Mode == ai.ModeDisabled || !cfg.Messaging.TelegramEnabled {
+		fail(w, 409, "save enabled AI and a messaging bot first")
+		return
+	}
+	if err := ai.CheckTranscription(r.Context(), cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel); err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	write(w, 200, map[string]bool{"connected": true})
 }
 
 func (s *Server) testAI(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {

@@ -141,6 +141,23 @@ func (t Telegram) Voice(ctx context.Context, fileID string) ([]byte, error) {
 	return b, nil
 }
 
+// CheckTranscription uses the service's model listing without uploading audio.
+func CheckTranscription(ctx context.Context, endpoint, model string) error {
+	if strings.TrimSpace(endpoint) == "" || strings.TrimSpace(model) == "" {
+		return errors.New("save a transcription endpoint and model first")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return errors.New("invalid transcription endpoint")
+	}
+	if !strings.HasSuffix(u.Path, "/audio/transcriptions") || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("health check requires an endpoint ending in /audio/transcriptions without query parameters")
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/audio/transcriptions")
+	u.RawPath = ""
+	return (Model{}).Check(ctx, Config{Mode: ModeExternal, Provider: Provider{Endpoint: u.String(), Model: model}})
+}
+
 // Transcribe calls an administrator-configured local OpenAI-compatible transcription service.
 func Transcribe(ctx context.Context, endpoint, model string, audio []byte) (string, error) {
 	if endpoint == "" {

@@ -178,7 +178,14 @@ generating automations are not implemented.
    count as confirmation. `/help` shows usage; `/unlink` removes that chat's binding.
    **Revoke my Telegram connections** in IAUT invalidates all Telegram bindings/link codes
    for that account. Disabled users and removed permissions are enforced on subsequent requests.
-5. Optional voice: separately run a trusted speech-to-text service supporting the OpenAI
+5. Optional voice: enable a messaging bot to reveal the separate **Voice setup** card in
+   **AI assistant**. Its model field accepts your service's exact model ID; there is no fixed
+   model allowlist. Save applies these fields together with the AI and bot settings.
+   **Test saved service** checks the corresponding `/models` endpoint for the saved model
+   (five-second timeout, no redirects or audio uploads). It verifies reachability and model listing,
+   not actual transcription. The full transcription URL must end in `/audio/transcriptions`;
+   services without compatible model listing cannot pass this check.
+   Separately run a trusted speech-to-text service supporting the OpenAI
    multipart transcription API. Configure its **full** URL, for example
    `http://127.0.0.1:8000/v1/audio/transcriptions`, and its model identifier. Ollama does not
    itself provide this transcription API. Audio is limited to two minutes/10 MiB and processed

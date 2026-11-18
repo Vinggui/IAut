@@ -24,7 +24,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
     aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], telegramLinks: 0, telegramUnlinks: 0,
-    aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0,
+    aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
     pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [], selfPairings: 0,
@@ -179,6 +179,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 200, state.remote);
     }
     if (path === '/ai/test') { state.ai.connected = true; return send(route, 200, { connected: true }); }
+    if (path === '/ai/voice/test') {
+      state.voiceTests.push({ ...state.ai.messaging });
+      return state.voiceError ? send(route, 502, { error: state.voiceError }) : send(route, 200, { connected: true });
+    }
     if (path === '/ai/chat') {
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
@@ -1375,14 +1379,33 @@ test('AI tab: Telegram settings redact token and account links can be revoked', 
   state.ai = { ...state.ai, mode: 'local', local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen3.5:9b' } };
   await seedSession(page);
   await page.goto('/ai');
+  await expect(page.getByRole('heading', { name: 'Telegram bot setup' })).toBeVisible();
+  await expect(page.getByTestId('ai-voice-setup')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Enable Telegram bot' }).check();
   await expect(page.getByRole('checkbox', { name: 'Enable Telegram bot' })).toBeChecked();
+  await expect(page.getByTestId('ai-voice-setup')).toContainText('Voice setup');
+  await expect(page.getByTestId('ai-voice-test')).toBeDisabled();
   await page.getByTestId('ai-telegram-token').fill('test-bot-token');
   await page.getByTestId('ai-transcription-url').fill('http://127.0.0.1:8000/v1/audio/transcriptions');
-  await page.getByTestId('ai-save').click();
+  await page.getByTestId('ai-transcription-model').fill('my-provider/custom-whisper');
+  await page.getByRole('checkbox', { name: 'Enable Telegram bot' }).uncheck();
+  await expect(page.getByTestId('ai-voice-setup')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Enable Telegram bot' }).check();
+  await expect(page.getByTestId('ai-transcription-model')).toHaveValue('my-provider/custom-whisper');
+  await page.getByTestId('ai-voice-save').click();
   await expect(page.getByTestId('ai-telegram-token')).toHaveValue('');
   await expect(page.getByTestId('ai-telegram-token')).toHaveAttribute('placeholder', /stored/);
-  expect(state.aiSaved[0].messaging).toMatchObject({ telegramEnabled: true, telegramToken: 'test-bot-token' });
+  expect(state.aiSaved[0].messaging).toMatchObject({
+    telegramEnabled: true, telegramToken: 'test-bot-token',
+    transcriptionUrl: 'http://127.0.0.1:8000/v1/audio/transcriptions', transcriptionModel: 'my-provider/custom-whisper',
+  });
+  await page.getByTestId('ai-transcription-model').fill('unsaved-model');
+  await page.getByTestId('ai-voice-test').click();
+  await expect(page.getByTestId('ai-voice-result')).toContainText('Service reachable');
+  expect(state.voiceTests[0].transcriptionModel).toBe('my-provider/custom-whisper');
+  state.voiceError = 'selected model is not available';
+  await page.getByTestId('ai-voice-test').click();
+  await expect(page.getByTestId('ai-voice-result')).toContainText(state.voiceError);
   await page.getByTestId('ai-telegram-link-button').click();
   await expect(page.getByTestId('ai-telegram-command')).toContainText('/link test-once');
   await page.getByRole('button', { name: 'Revoke my Telegram connections' }).click();

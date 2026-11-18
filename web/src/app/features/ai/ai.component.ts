@@ -56,6 +56,9 @@ export class AiComponent {
   protected readonly mode = signal<AiMode>('disabled');
   protected readonly autonomy = signal<AiAutonomy>('query');
   protected readonly testing = signal(false);
+  protected readonly testingVoice = signal(false);
+  protected readonly voiceResult = signal<'ok' | 'error' | null>(null);
+  protected readonly voiceError = signal('');
 
   protected readonly form = this.fb.group({
     localEndpoint: '',
@@ -97,6 +100,8 @@ export class AiComponent {
   }
 
   private apply(c: AiConfig): void {
+    this.voiceResult.set(null);
+    this.voiceError.set('');
     this.config.set(c);
     this.mode.set(c.mode);
     this.autonomy.set(c.autonomy);
@@ -146,6 +151,22 @@ export class AiComponent {
 
   private failure(e: unknown): string {
     return e instanceof HttpErrorResponse && typeof e.error?.error === 'string' ? e.error.error : this.t.instant(errorKey(e));
+  }
+
+  protected async testVoice(): Promise<void> {
+    if (this.testingVoice() || this.saving()) return;
+    this.testingVoice.set(true);
+    this.voiceResult.set(null);
+    this.voiceError.set('');
+    try {
+      await firstValueFrom(this.http.post('/api/v1/ai/voice/test', {}));
+      this.voiceResult.set('ok');
+    } catch (e) {
+      this.voiceResult.set('error');
+      this.voiceError.set(this.failure(e));
+    } finally {
+      this.testingVoice.set(false);
+    }
   }
 
   protected async testConnection(): Promise<void> {
