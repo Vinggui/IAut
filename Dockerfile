@@ -1,0 +1,30 @@
+FROM node:22.22.3-bookworm-slim@sha256:e21fc383b50d5347dc7a9f1cae45b8f4e2f0d39f7ade28e4eef7d2934522b752 AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --force
+COPY web/ ./
+RUN npm run test:i18n && npx ng build --configuration production
+
+FROM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS kernel
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY api/ api/
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY pkg/ pkg/
+COPY drivers/ drivers/
+RUN CGO_ENABLED=0 go build -trimpath -o /out/iaut ./cmd/iaut \
+    && CGO_ENABLED=0 go build -trimpath -o /out/dummy ./drivers/dummy
+
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/iaut && chown 10001:10001 /var/lib/iaut
+WORKDIR /opt/iaut
+COPY --from=kernel /out/iaut /out/dummy /usr/local/bin/
+COPY --from=web /src/web/dist/local-frontend/browser/ /opt/iaut/web/
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/iaut"]
+CMD ["-config", "/etc/iaut/iaut.json"]

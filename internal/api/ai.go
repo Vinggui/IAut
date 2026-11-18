@@ -13,6 +13,19 @@ import (
 
 const aiSettingKey = "ai.config"
 
+// InitAI seeds first-install defaults; subsequent changes belong to the settings API.
+func InitAI(ctx context.Context, st *store.Store, cfg ai.Config) error {
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return st.InitSetting(ctx, aiSettingKey, string(raw))
+}
+
 func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))

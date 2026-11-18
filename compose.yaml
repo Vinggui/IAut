@@ -1,0 +1,67 @@
+name: iaut
+
+services:
+  iaut:
+    image: iaut/local:${IAUT_IMAGE_TAG:-development}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${IAUT_BIND:-127.0.0.1}:${IAUT_PORT:-8080}:8080"
+    volumes:
+      - type: bind
+        source: ${IAUT_CONFIG:-./deploy/iaut.container.json}
+        target: /etc/iaut/iaut.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - iaut-data:/var/lib/iaut
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 90s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  ollama:
+    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    profiles: [ai]
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    stop_grace_period: 30s
+
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    profiles: [voice]
+    restart: unless-stopped
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      LOG_LEVEL: info
+      ENABLE_UI: "false"
+    volumes:
+      - whisper-models:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    stop_grace_period: 30s
+
+volumes:
+  iaut-data:
+  ollama-models:
+  whisper-models:

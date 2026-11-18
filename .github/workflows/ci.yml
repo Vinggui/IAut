@@ -2,6 +2,21 @@ name: ci
 on: [push, pull_request]
 
 jobs:
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n setup.sh && python3 deploy/test_setup.py -v
+      - run: docker compose --profile ai --profile voice -f compose.yaml -f deploy/compose.gpu.yaml config --quiet
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - name: Check pre-login gate
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/system)" = 401
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down
+
   go:
     runs-on: ubuntu-latest
     steps:

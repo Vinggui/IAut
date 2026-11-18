@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
 
@@ -38,6 +39,37 @@ func TestDisabledDriversAreNotStarted(t *testing.T) {
 	}
 	if n := len(k.Sup.Statuses()); n != 0 {
 		t.Fatalf("disabled driver registered: %d", n)
+	}
+}
+
+func TestInitialAIConfigSurvivesRestartWithoutOverwritingSettings(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(),
+		InitialAI: &ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery,
+			Local: ai.Endpoint{Endpoint: "http://ollama:11434", Model: "test"}}}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := k.St.Setting(context.Background(), "ai.config")
+	if err != nil || !strings.Contains(raw, `"model":"test"`) {
+		k.St.Close()
+		t.Fatalf("initial config missing: %s %v", raw, err)
+	}
+	if err := k.St.SetSetting(context.Background(), "ai.config", `{"mode":"disabled","autonomy":"query"}`); err != nil {
+		k.St.Close()
+		t.Fatal(err)
+	}
+	if err := k.St.Close(); err != nil {
+		t.Fatal(err)
+	}
+	k, err = New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.St.Close()
+	raw, err = k.St.Setting(context.Background(), "ai.config")
+	if err != nil || raw != `{"mode":"disabled","autonomy":"query"}` {
+		t.Fatalf("saved choice overwritten on restart: %s %v", raw, err)
 	}
 }
 

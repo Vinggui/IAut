@@ -1,0 +1,211 @@
+# Container installation
+
+## Requirements
+
+- Linux (Ubuntu, Raspberry Pi OS 64-bit, or WSL2), Docker Engine/Desktop and Docker
+  Compose v2 with `up --wait` support, Bash, and Python 3.
+- Access to Docker granted by the machine administrator. The wizard never installs
+  Docker, changes socket permissions, adds groups, or alters firewall rules.
+  Docker access is effectively host-root access.
+- Internet for the initial image, dependency, and selected model downloads.
+- For NVIDIA Ollama: a compatible NVIDIA driver and NVIDIA Container Toolkit, or
+  Docker Desktop's supported WSL GPU integration. The wizard configures GPU access;
+  it does not install drivers. Voice defaults to CPU.
+
+IAUT is built locally from this checkout; a published IAUT registry image/release
+pipeline is not provided yet. The multi-stage image includes the compiled UI,
+kernel, and dummy gRPC driver, and runs as UID/GID 10001, not root. The Go, Node,
+runtime, Ollama, and Speaches images are pinned by digest. Their manifests include
+Linux amd64 and arm64; actual Pi/GPU execution must be verified on the target.
+Large Ollama models are generally unsuitable for a Pi: choose a smaller model or
+an AI service running on a separate machine.
+
+The generated JSON is secrets-free and readable by the container's non-root UID.
+Its containing directory, environment file, and helper remain private. Do not add
+bot tokens or API keys to this JSON; configure credentials through IAUT instead.
+
+## Guided setup
+
+From the repository root:
+
+```bash
+./setup.sh
+```
+
+Choose the home name, local-only or trusted LAN access, browser port, and optional
+bundled or existing AI/voice services. The wizard creates private, ignored files in
+`deploy/generated/`. It does not modify native `iaut.json` or native `data/`.
+AI defaults to **query-only**; Telegram credentials are configured afterward in the UI.
+It validates selected models as well as container readiness and reports errors
+instead of claiming that a merely running container is ready.
+
+Existing service URLs must be reachable **from the IAUT container**. Container
+`localhost` is not the host. `host.docker.internal` maps to the host gateway, but
+a host service bound exclusively to host loopback may still be unreachable. Prefer
+bundled services, or a separately secured, container-reachable service. The wizard
+does not expose existing services or change their bind addresses automatically.
+
+```bash
+./setup.sh --defaults                  # port 8080, loopback-only, no AI
+./setup.sh --configure-only            # generate/validate without starting
+./setup.sh --defaults --configure-only # unattended configuration validation
+./setup.sh --help
+```
+
+Configuration is never overwritten on rerun. Use the generated helper for the
+installation's saved profiles, GPU override, and environment:
+
+```bash
+./deploy/generated/compose.sh ps
+./deploy/generated/compose.sh logs --tail 60
+./deploy/generated/compose.sh up -d --wait
+./deploy/generated/compose.sh stop
+```
+
+If setup fails after generating files, fix the reported problem and resume using
+the helper and the model-download steps below; do not delete data volumes to retry.
+
+## Direct Compose usage
+
+Minimal install:
+
+```bash
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 240
+```
+
+Optional services:
+
+```bash
+docker compose --profile ai --profile voice up -d --build --wait --wait-timeout 240
+docker compose exec -T ollama ollama pull qwen3.5:9b
+docker compose exec -T whisper python -c \
+  'import urllib.request; urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000/v1/models/Systran/faster-whisper-small",method="POST"),timeout=1800).close()'
+```
+
+The pinned Speaches version does not use `PRELOAD_MODELS`. Downloading explicitly
+through its API gives visible failures and persists the model in its cache volume.
+For NVIDIA Ollama, add `-f compose.yaml -f deploy/compose.gpu.yaml` to every Compose
+command, or use the wizard's generated helper.
+
+In **AI assistant**, configure:
+
+| Field | Bundled service value |
+|---|---|
+| Local model endpoint | `http://ollama:11434` |
+| Local model | `qwen3.5:9b` (or the model you downloaded) |
+| Transcription endpoint | `http://whisper:8000/v1/audio/transcriptions` |
+| Transcription model | `Systran/faster-whisper-small` |
+
+The wizard writes these as optional `initial_ai` settings, seeded atomically only
+when there is no saved AI configuration. Changing this file does not override UI
+settings on subsequent starts. Direct Compose uses the default no-AI config; enable
+AI explicitly in the UI. Model availability checks do not prove inference or
+transcription performance; test an actual query and voice note after linking Telegram.
+
+Ollama and Whisper have **no published host ports**. They communicate with IAUT by
+Compose service name, bypassing host-published AI port forwarding. These services
+need outbound internet for model downloads; the network is intentionally not an
+egress-blocked Docker `internal` network.
+
+## Initial browser access and LAN
+
+IAUT still requires an invitation before login. Obtain the private setup/recovery
+link yourself (do not post it in issues or logs):
+
+```bash
+docker compose exec iaut cat /var/lib/iaut/connection-link.txt
+```
+
+For guided installs, replace `docker compose` with `./deploy/generated/compose.sh`.
+The generated link uses internal port 8080; replace the port with your selected host
+port if different, keeping its fragment unchanged. Open the link locally on the
+kernel host. It expires in ten minutes; restart just IAUT for a new one:
+
+```bash
+docker compose restart iaut
+```
+
+LAN clients require both a reachable host bind and an account invitation from
+**Connections**. Set `IAUT_BIND=0.0.0.0` only on a trusted LAN; this is plain HTTP.
+If a host firewall blocks the chosen port, have its administrator review the rule.
+No automatic port-opening, router forwarding, or local HTTPS is installed.
+
+## WSL troubleshooting
+
+Docker must be available in the WSL distribution where you run setup. The Compose
+network avoids the earlier Whisper host-port issue, but IAUT's browser port still
+needs working host forwarding. First check `compose.sh ps` and logs. A healthy
+container with an unreachable host port is a Docker/WSL networking issue, not a model
+problem.
+
+For a native Linux Docker engine in WSL, an explicit host-network override can
+bypass broken forwarding. This is **not** the default and is not portable to every
+Docker Desktop installation:
+
+```yaml
+# Save outside the repository as a local override.
+services:
+  iaut:
+    network_mode: host
+    ports: !reset []
+```
+
+Use a private copy of the container JSON with `listen` set to `127.0.0.1:8080`
+(or another available port), set `IAUT_CONFIG` to it, and include the override last.
+Host-networked IAUT cannot resolve Compose service names: use existing AI services
+reachable on host loopback (for example the working host-networked Whisper at port
+8001), and update their URLs in IAUT's saved settings. Do not expose AI services on
+all interfaces merely to work around forwarding.
+
+## Data, backup, update, and rollback
+
+Named volumes retain IAUT's database, identity, driver data, and model caches.
+`stop`, `restart`, `up`, and `down` without `-v` preserve them. **Do not use
+`down -v` unless intentionally erasing the installation.**
+
+Before upgrading, keep the previous checkout, generated configuration, image, and
+a cold backup. These commands use the guided helper; substitute `docker compose`
+for a direct install:
+
+```bash
+mkdir -p backups
+chmod 700 backups
+./deploy/generated/compose.sh stop iaut
+./deploy/generated/compose.sh run --rm --no-deps -T --entrypoint tar iaut \
+  -C /var/lib/iaut -czf - . > backups/iaut-data.tar.gz
+chmod 600 backups/iaut-data.tar.gz
+./deploy/generated/compose.sh start iaut
+```
+
+Use a unique backup filename each time and copy your generated configuration
+privately as well. Model caches need not be backed up if you can redownload them.
+
+After backing up:
+
+```bash
+./deploy/generated/compose.sh build --pull iaut
+./deploy/generated/compose.sh up -d --wait --wait-timeout 240
+```
+
+External images stay pinned until this repository deliberately updates their
+digests. For rollback, stop IAUT, return to the previous checkout/image and restore
+the matching cold data snapshot into a **fresh** installation volume before
+starting. Do not run older binaries against a database migrated by a newer version.
+To restore a backup into a new, empty volume with the matching checkout/config:
+
+```bash
+./deploy/generated/compose.sh run --rm --no-deps -T --entrypoint tar iaut \
+  -C /var/lib/iaut -xzf - < backups/iaut-data.tar.gz
+./deploy/generated/compose.sh up -d --wait
+```
+
+## Hardware and remote access boundaries
+
+The default image includes the dummy driver, not third-party hardware drivers or
+the optional cloudflared executable. Build a reviewed derivative image for additional
+drivers/cloudflared and configure their executable paths. Device discovery,
+Bluetooth, USB, and camera integrations may need narrowly scoped device mounts or
+network changes; do not use blanket privileged containers or mount the Docker socket.
+The existing native install remains available for hardware-heavy Pi deployments.
+Telegram polling requires no inbound bot ports and can be configured through IAUT.

@@ -47,3 +47,10 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
 }
+
+// InitSetting seeds an installation default without replacing saved settings.
+func (s *Store) InitSetting(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO NOTHING`, key, value)
+	return err
+}

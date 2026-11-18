@@ -21,6 +21,7 @@ data/
 *.db-wal
 *.db-shm
 iaut.json
+deploy/generated/
 
 test-results/
 playwright-report/

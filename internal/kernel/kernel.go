@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/api"
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/automation"
@@ -48,6 +49,7 @@ type Config struct {
 	BackupOnShutdown bool           `json:"backup_on_shutdown"`
 	Cloudflared      string         `json:"cloudflared"` // cloudflared binary for remote access; "" looks it up in PATH
 	Drivers          []DriverConfig `json:"drivers"`
+	InitialAI        *ai.Config     `json:"initial_ai,omitempty"` // seeded only when no AI settings exist
 }
 
 // LoadConfig reads and validates a JSON config file.
@@ -110,6 +112,12 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 		return nil, err
 	}
 	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
+	if cfg.InitialAI != nil {
+		if err := api.InitAI(context.Background(), st, *cfg.InitialAI); err != nil {
+			st.Close()
+			return nil, fmt.Errorf("initialize AI settings: %w", err)
+		}
+	}
 	legacy, err := os.ReadFile(filepath.Join(cfg.DataDir, "system_id"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		st.Close()

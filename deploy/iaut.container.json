@@ -1,0 +1,11 @@
+{
+  "name": "My Home",
+  "listen": "0.0.0.0:8080",
+  "web_dir": "/opt/iaut/web",
+  "data_dir": "/var/lib/iaut",
+  "runtime_dir": "/tmp/iaut",
+  "backup_on_shutdown": true,
+  "drivers": [
+    { "id": "dummy", "cmd": "/usr/local/bin/dummy", "enabled": true, "source": "local" }
+  ]
+}

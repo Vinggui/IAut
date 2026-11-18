@@ -5,6 +5,20 @@ users and permissions, SQLite storage, and an Angular 22 responsive web UI.
 
 Runs on Raspberry Pi (arm64), Ubuntu and WSL.
 
+## Guided Docker installation
+
+Docker/Compose users can install IAUT with optional Ollama and Whisper services:
+
+```bash
+./setup.sh
+```
+
+The wizard checks prerequisites, generates separate container configuration, starts selected
+services, downloads models, and verifies readiness. AI/voice services stay off by default and
+are not exposed on host ports. Native installs and their data are left untouched.
+See [container installation](deploy/README.md) for direct Compose commands, NVIDIA GPU support,
+existing-service endpoints, WSL troubleshooting, backups, and updates.
+
 ## Requirements
 
 - Go 1.27+ (see `go.mod`)
