@@ -16,9 +16,10 @@ type Rule struct {
 	Graph     json.RawMessage `json:"graph"`
 	CreatedBy string          `json:"createdBy,omitempty"`
 	UpdatedAt int64           `json:"updatedAt"`
+	AIGuarded bool            `json:"aiGuarded,omitempty"`
 }
 
-const ruleCols = `id,name,enabled,graph,created_by,updated_at`
+const ruleCols = `id,name,enabled,graph,created_by,updated_at,ai_guarded`
 
 func (s *Store) ListRules(ctx context.Context) ([]Rule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+ruleCols+` FROM rules ORDER BY name`)
@@ -50,11 +51,12 @@ type scanner interface{ Scan(...any) error }
 func scanRule(sc scanner) (Rule, error) {
 	var r Rule
 	var g string
-	var en int
-	if err := sc.Scan(&r.ID, &r.Name, &en, &g, &r.CreatedBy, &r.UpdatedAt); err != nil {
+	var en, guarded int
+	if err := sc.Scan(&r.ID, &r.Name, &en, &g, &r.CreatedBy, &r.UpdatedAt, &guarded); err != nil {
 		return Rule{}, err
 	}
 	r.Enabled = en != 0
+	r.AIGuarded = guarded != 0
 	r.Graph = json.RawMessage(g)
 	return r, nil
 }
@@ -62,8 +64,8 @@ func scanRule(sc scanner) (Rule, error) {
 func (s *Store) CreateRule(ctx context.Context, r Rule) (Rule, error) {
 	r.ID = newID()
 	r.UpdatedAt = time.Now().Unix()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO rules(`+ruleCols+`) VALUES (?,?,?,?,?,?)`,
-		r.ID, r.Name, boolInt(r.Enabled), string(r.Graph), r.CreatedBy, r.UpdatedAt)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO rules(`+ruleCols+`) VALUES (?,?,?,?,?,?,?)`,
+		r.ID, r.Name, boolInt(r.Enabled), string(r.Graph), r.CreatedBy, r.UpdatedAt, boolInt(r.AIGuarded))
 	return r, err
 }
 

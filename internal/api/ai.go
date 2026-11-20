@@ -172,8 +172,9 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 }
 
 type chatIn struct {
-	Message      string `json:"message"`
-	Confirmation string `json:"confirmation,omitempty"`
+	Message          string `json:"message"`
+	Confirmation     string `json:"confirmation,omitempty"`
+	SaveConfirmation string `json:"saveConfirmation,omitempty"`
 }
 
 func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
@@ -181,7 +182,11 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 	if !decode(w, r, &in) {
 		return
 	}
-	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && (m == "" || len(m) > 4000) {
+	if in.Confirmation != "" && in.SaveConfirmation != "" {
+		fail(w, 400, "choose either activation or saving")
+		return
+	}
+	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && in.SaveConfirmation == "" && (m == "" || len(m) > 4000) {
 		fail(w, 400, "message is required (max 4000 characters)")
 		return
 	}
@@ -202,6 +207,10 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		return current, nil
 	})
 	ctx := context.WithValue(r.Context(), sequenceAuthKey{}, check)
+	if in.SaveConfirmation != "" {
+		ctx = context.WithValue(ctx, saveRuleKey{}, true)
+		in.Confirmation = in.SaveConfirmation
+	}
 	result, err := s.runAI(ctx, p.User.ID, "web:"+p.TokenID, in.Message, in.Confirmation)
 	if err != nil {
 		fail(w, 422, err.Error())

@@ -16,11 +16,13 @@ type RuleEngine interface {
 	Reload(ctx context.Context) error
 	DryRun(g automation.Graph, trigger string) ([]automation.Step, error)
 	History() []automation.Run
+	SetAIGuard(func(context.Context, store.Rule, automation.Graph, func() error) error)
 }
 
 // SetRules enables the /rules endpoints (admin only: rules act with the kernel's authority).
 func (s *Server) SetRules(e RuleEngine) *Server {
 	s.engine = e
+	e.SetAIGuard(s.guardAIRule)
 	m := s.mux
 	m.HandleFunc("GET /api/v1/rules", s.admin(s.listRules))
 	m.HandleFunc("POST /api/v1/rules", s.admin(s.createRule))
@@ -28,6 +30,7 @@ func (s *Server) SetRules(e RuleEngine) *Server {
 	m.HandleFunc("DELETE /api/v1/rules/{id}", s.admin(s.deleteRule))
 	m.HandleFunc("POST /api/v1/rules/dry-run", s.admin(s.dryRun))
 	m.HandleFunc("GET /api/v1/rules/runs", s.admin(s.ruleRuns))
+	m.HandleFunc("POST /api/v1/rules/draft", s.admin(s.draftRule))
 	return s
 }
 
@@ -74,6 +77,8 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		return
 	}
 	rule.CreatedBy = p.User.ID
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	rule, err := s.st.CreateRule(r.Context(), rule)
 	if err != nil {
 		fail(w, 500, "internal error")
@@ -90,6 +95,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		return
 	}
 	rule.ID = r.PathValue("id")
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if err := s.st.UpdateRule(r.Context(), rule); err != nil {
 		storeErr(w, err)
 		return
@@ -102,6 +109,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request, p *auth.Prin
 
 func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	id := r.PathValue("id")
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if err := s.st.DeleteRule(r.Context(), id); err != nil {
 		storeErr(w, err)
 		return

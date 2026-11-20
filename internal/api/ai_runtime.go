@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"sync"
 	"time"
@@ -21,11 +23,15 @@ type aiAction struct {
 	Value  string `json:"value"`
 }
 type aiReply struct {
-	Reply        string        `json:"reply"`
-	Actions      []aiAction    `json:"actions,omitempty"`
-	Confirmation string        `json:"confirmation,omitempty"`
-	Sequence     []aiStep      `json:"sequence,omitempty"`
-	Job          *sequenceView `json:"job,omitempty"`
+	Reply            string             `json:"reply"`
+	Actions          []aiAction         `json:"actions,omitempty"`
+	Confirmation     string             `json:"confirmation,omitempty"`
+	Sequence         []aiStep           `json:"sequence,omitempty"`
+	Job              *sequenceView      `json:"job,omitempty"`
+	RuleRequest      bool               `json:"ruleRequest,omitempty"`
+	RuleDraft        *ruleDraftResponse `json:"ruleDraft,omitempty"`
+	RuleBlocked      string             `json:"ruleBlocked,omitempty"`
+	SaveConfirmation string             `json:"saveConfirmation,omitempty"`
 }
 type pendingAI struct {
 	UserID   string
@@ -34,6 +40,8 @@ type pendingAI struct {
 	Actions  []aiAction
 	Sequence []aiStep
 	Mode     string
+	Rule     *ruleDraftResponse
+	Attempts int
 }
 type aiWorkflow struct {
 	mu      sync.Mutex
@@ -185,6 +193,23 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 	if confirmation != "" {
 		s.workflow.mu.Lock()
 		pending, ok := s.workflow.pending[auth.HashSecret(confirmation)]
+		if !ok {
+			for key, item := range s.workflow.pending {
+				if item.Rule != nil && item.UserID == userID && item.Scope == scope {
+					item.Attempts++
+					if item.Attempts >= 5 {
+						delete(s.workflow.pending, key)
+					} else {
+						s.workflow.pending[key] = item
+					}
+					break
+				}
+			}
+		}
+		if (ctx.Value(voiceRuleConfirmKey{}) == true || ctx.Value(saveRuleKey{}) == true) && (pending.Rule == nil || !ok) {
+			s.workflow.mu.Unlock()
+			return aiReply{}, errors.New("confirmation is only available for the current automation proposal")
+		}
 		if ok && pending.UserID == userID && pending.Scope == scope {
 			delete(s.workflow.pending, auth.HashSecret(confirmation))
 		}
@@ -192,8 +217,12 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 		if !ok || pending.UserID != userID || pending.Scope != scope || !time.Now().Before(pending.Until) {
 			return aiReply{}, errors.New("confirmation is invalid or expired")
 		}
-		if cfg.Autonomy == ai.AutonomyQuery || cfg.Mode != pending.Mode {
+		saving := ctx.Value(saveRuleKey{}) == true
+		if (!saving && cfg.Autonomy == ai.AutonomyQuery) || cfg.Mode != pending.Mode {
 			return aiReply{}, errors.New("AI control is no longer enabled")
+		}
+		if pending.Rule != nil {
+			return s.finishAIRule(ctx, pending, saving)
 		}
 		if len(pending.Sequence) != 0 {
 			return s.startSequence(ctx, pending)
@@ -224,6 +253,11 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 For one-shot timed device commands, use "sequence" INSTEAD of "actions". Example: [{"kind":"set","device":"exact key","io":"exact input id","value":"on"},{"kind":"wait","ms":500},{"kind":"set","device":"exact key","io":"exact input id","value":"off"}].
 Only use writable inputs with effective aiSecurityLevel exactly 1 (Low), of any device type. No separate driver opt-in is required. Respect each input's type and ranges. Use at most 100 writes across 50 devices and at most seven writes per input. Total waits must not exceed 12 seconds; execution has a 15-second deadline including driver calls. Wait at least 500 ms or aiSequenceMinGapMs (whichever is higher) between writes to the same input. Waits must be between writes. All sequences require confirmation. Ask about ambiguous devices, repeat count, or final state instead of guessing. Never substitute immediate actions for a timed request.`
 	}
+	ruleHelp := ""
+	if p.User.Role == store.RoleAdmin && scope != "rule" && s.engine != nil && cfg.LocalConfigured() && cfg.Local.Model != "" {
+		ruleHelp = `
+For a request to create a persistent automation rule (not an immediate command or short one-shot sequence), set "ruleRequest":true, leave "actions" and "sequence" empty, and explain that IAUT will prepare a reviewable draft. Never substitute immediate commands for a persistent rule, or invent or execute a rule yourself.`
+	}
 	prompt := fmt.Sprintf(`You are IAUT, a home automation assistant. Respond in the user's language.
 Return ONLY JSON {"reply":"answer","actions":[{"device":"exact key","io":"exact input id","value":"string"}]}.
 Use ONLY the supplied authorized device catalogue, never invent state or device identifiers.
@@ -233,10 +267,10 @@ For requested changes, propose at most 5 exact commands, only when autonomy perm
 Input aiSecurityLevel: 1 allows direct execution, 2 requires whole-proposal confirmation, 3 forbids AI control.
 If any requested change involves a level 3 input, explain the restriction and return no actions; never partially fulfil that request.
 Never include level 3 inputs. Never claim proposed commands have executed; the kernel applies the security policy.
-If ambiguous, ask for clarification with no actions. No shell, driver installation, or rule creation tools exist.%s
+If ambiguous, ask for clarification with no actions. No shell or driver installation tools exist.%s%s
 Autonomy: %s
 Authorized device catalogue: %s
-User message (JSON encoded): %s`, sequenceHelp, cfg.Autonomy, b, jsonString(message))
+User message (JSON encoded): %s`, sequenceHelp, ruleHelp, cfg.Autonomy, b, jsonString(message))
 	raw, err := s.generateAI(ctx, cfg, prompt)
 	if err != nil {
 		return aiReply{}, err
@@ -247,8 +281,43 @@ User message (JSON encoded): %s`, sequenceHelp, cfg.Autonomy, b, jsonString(mess
 	}
 	result.Confirmation = ""
 	result.Job = nil
+	result.RuleDraft = nil
+	result.RuleBlocked = ""
+	result.SaveConfirmation = ""
 	if strings.TrimSpace(result.Reply) == "" || len(result.Reply) > 12000 || len(result.Actions) > 5 {
 		return aiReply{}, errors.New("model reply exceeds workflow limits or is empty")
+	}
+	if result.RuleRequest {
+		result.RuleRequest = false
+		if ruleHelp == "" || len(result.Actions) != 0 || len(result.Sequence) != 0 {
+			return aiReply{}, errors.New("automation drafting is unavailable for this account or request")
+		}
+		draft, _, err := s.generateRuleDraft(ctx, p, message)
+		if err != nil {
+			return aiReply{}, err
+		}
+		if draft.Clarification != "" {
+			return aiReply{Reply: draft.Clarification}, nil
+		}
+		result.RuleDraft = &draft
+		result.Reply = "Automation draft prepared; nothing has been saved or activated."
+		s.aiPolicyMu.Lock()
+		policyErr := s.checkAIRulePolicy(ctx, p, *draft.Graph)
+		s.aiPolicyMu.Unlock()
+		code, err := s.pendingRuleCode(userID, scope, cfg.Mode, draft)
+		if err != nil {
+			return aiReply{}, err
+		}
+		result.SaveConfirmation = code
+		if cfg.Autonomy == ai.AutonomyQuery {
+			result.RuleBlocked = "AI control mode must be enabled before activating a rule."
+		} else if policyErr != nil {
+			result.RuleBlocked = policyErr.Error()
+		} else {
+			result.Confirmation = code
+		}
+		s.st.Audit(ctx, userID, "ai.chat", "", scope)
+		return result, nil
 	}
 	if len(result.Sequence) != 0 {
 		check, ok := ctx.Value(sequenceAuthKey{}).(sequenceAuth)
@@ -296,6 +365,99 @@ User message (JSON encoded): %s`, sequenceHelp, cfg.Autonomy, b, jsonString(mess
 	}
 	s.st.Audit(ctx, userID, "ai.chat", "", scope)
 	return result, nil
+}
+
+type voiceRuleConfirmKey struct{}
+type saveRuleKey struct{}
+
+func (s *Server) pendingRuleCode(userID, scope, mode string, draft ruleDraftResponse) (string, error) {
+	s.workflow.mu.Lock()
+	defer s.workflow.mu.Unlock()
+	if s.workflow.pending == nil {
+		s.workflow.pending = map[string]pendingAI{}
+	}
+	for k, v := range s.workflow.pending {
+		if time.Now().After(v.Until) || v.UserID == userID && v.Scope == scope {
+			delete(s.workflow.pending, k)
+		}
+	}
+	if len(s.workflow.pending) >= 1000 {
+		return "", errors.New("too many pending confirmations")
+	}
+	for i := 0; i < 10; i++ {
+		n, err := rand.Int(rand.Reader, big.NewInt(100000000))
+		if err != nil {
+			return "", err
+		}
+		code := fmt.Sprintf("%08d", n.Int64())
+		hash := auth.HashSecret(code)
+		if _, exists := s.workflow.pending[hash]; !exists {
+			s.workflow.pending[hash] = pendingAI{UserID: userID, Scope: scope, Until: time.Now().Add(2 * time.Minute), Mode: mode, Rule: &draft}
+			return code, nil
+		}
+	}
+	return "", errors.New("could not create a unique automation confirmation")
+}
+
+func (s *Server) finishAIRule(ctx context.Context, pending pendingAI, saving bool) (aiReply, error) {
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
+	if !time.Now().Before(pending.Until) {
+		return aiReply{}, errors.New("confirmation is invalid or expired")
+	}
+	p, err := s.principalFor(ctx, pending.UserID)
+	if err != nil || p.User.Role != store.RoleAdmin {
+		return aiReply{}, errors.New("administrator permission is required")
+	}
+	if strings.HasPrefix(pending.Scope, "web:") {
+		check, ok := ctx.Value(sequenceAuthKey{}).(sequenceAuth)
+		if !ok {
+			return aiReply{}, errors.New("web session authorization is unavailable")
+		}
+		current, err := check(ctx)
+		if err != nil || current.User.ID != pending.UserID || current.User.Role != store.RoleAdmin {
+			return aiReply{}, errors.New("web session authorization was lost")
+		}
+	}
+	cfg, err := s.loadAI(ctx)
+	if err != nil || cfg.Mode != pending.Mode || cfg.Mode == ai.ModeDisabled || (!saving && cfg.Autonomy == ai.AutonomyQuery) {
+		return aiReply{}, errors.New("AI control is no longer enabled")
+	}
+	if err := s.checkAIChannel(ctx, pending.UserID, pending.Scope, cfg); err != nil {
+		return aiReply{}, err
+	}
+	if pending.Rule == nil || pending.Rule.Graph == nil {
+		return aiReply{}, errors.New("automation proposal is invalid")
+	}
+	g := *pending.Rule.Graph
+	if !saving {
+		if err := s.checkAIRulePolicy(ctx, p, g); err != nil {
+			return aiReply{}, err
+		}
+	}
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return aiReply{}, err
+	}
+	rule, err := s.st.CreateRule(ctx, store.Rule{Name: pending.Rule.Name, Enabled: !saving, Graph: raw, CreatedBy: p.User.ID, AIGuarded: !saving})
+	if err != nil {
+		return aiReply{}, fmt.Errorf("could not save automation: %w", err)
+	}
+	if !saving {
+		if err := s.engine.Reload(ctx); err != nil {
+			rule.Enabled = false
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if disableErr := s.st.UpdateRule(rollbackCtx, rule); disableErr != nil {
+				return aiReply{}, fmt.Errorf("could not load automation and could not disable saved rule: %w", disableErr)
+			}
+			return aiReply{}, fmt.Errorf("could not activate automation; saved rule remains disabled: %w", err)
+		}
+		s.st.Audit(ctx, p.User.ID, "rule.ai.activate", rule.ID, rule.Name)
+		return aiReply{Reply: "Automation activated: " + rule.Name}, nil
+	}
+	s.st.Audit(ctx, p.User.ID, "rule.ai.save", rule.ID, rule.Name)
+	return aiReply{Reply: "Automation saved disabled for review in the editor: " + rule.Name}, nil
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }

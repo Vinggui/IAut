@@ -103,6 +103,42 @@ an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trig
 one second. Rules act with the kernel's authority, so only admins can manage them
 (`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
 
+With a configured local AI model, administrators can describe an automation in
+natural language and generate a **draft** in the editor. IAUT validates its graph
+and device references, then runs the existing dry-run simulator; it never sends
+commands during generation or preview. Review the proposed blocks and simulation,
+load the draft into the visual editor, make any corrections, and **Save** it
+yourself. Generated rules start disabled and are not persisted until you save;
+enable one only after reviewing and testing it. If the description is ambiguous,
+the model can ask for clarification instead of guessing.
+
+Drafting sends the request and the currently online device catalogue (identifiers,
+labels, IO types, values, and ranges) to the configured **local** model. External-only
+AI is not used. Supported generated blocks are state/time triggers, state/if-else
+conditions, command actions, and delays. Button actions and AI prompt blocks are
+not generated. Rules saved manually in the editor execute with kernel authority
+when enabled; a generated draft is not itself a permission boundary.
+
+Administrators can also ask web chat or a linked Telegram bot (including a voice
+message) to create a persistent automation. The assistant shows every block and link,
+plus a current-state simulation in web chat; Telegram shows a structured text graph,
+not an image. Review all branches: a simulation may not follow every branch. Drafting
+does not save or run the rule. Use **Save disabled for editor review**, or Telegram
+`/save CODE`, to save the exact draft disabled. If an admin later enables that rule
+manually, it is an ordinary kernel-authority rule.
+
+In AI control mode, a draft may instead be activated directly after explicit
+confirmation only when every read is Low or Medium and every write is Low. The
+confirmation is bound to the account and channel/session, expires in two minutes,
+and is single-use. AI-activated rules retain a persistent safety guard even after
+editing or restarting: each run and device write rechecks the owner is an active
+admin, AI control is enabled, the rule is still enabled and unchanged, and its
+devices, permissions, graph and input levels remain eligible. If a check fails,
+the affected run stops; prior writes are not undone. Ordinary manually authored
+rules are unaffected. Query-only mode permits drafting and saving disabled, not
+AI activation or guarded execution. The Low/Medium read limit is specific to
+AI-activated rules; input AI levels otherwise remain an actuation policy.
+
 ### AI assistant (optional)
 
 Language and light/dark/system theme preferences live in **App settings** at the bottom of the
@@ -191,8 +227,8 @@ command blocks retain the existing kernel-authority behavior described above.
 External mode supports **OpenAI-compatible** chat-completions endpoints, not the native
 Anthropic Claude API. *Local + external provider* currently stays local: automatic escalation
 is deliberately unavailable, with no silent cloud fallback. *Full control* currently has the
-same input-policy-controlled capabilities as control mode; generating/installing drivers and
-generating automations are not implemented.
+same input-policy-controlled capabilities as control mode; generating/installing drivers is
+not implemented.
 
 #### Telegram text and voice
 
@@ -205,8 +241,13 @@ generating automations are not implemented.
    and can be used once. Normal users do not need access to administrator settings.
 4. Ask a question or request a change. All-Low actions execute directly, including voice requests.
    If any input is Medium, inspect the **whole** proposed action and send the
-   exact `/confirm CODE` as text within two minutes. High blocks the whole action. Voice can request changes, but never
-   count as confirmation. `/help` shows usage; `/unlink` removes that chat's binding.
+   exact `/confirm CODE` as text within two minutes. High blocks the whole action. Voice
+   confirmation is not supported for ordinary device commands. For an eligible automation
+   draft only, send `/confirm CODE` or say `confirm automation CODE` (or
+   `confirmar automação CODE`); speak the eight digits individually if needed. Wrong codes
+   are limited to five attempts. A linked Telegram account authenticates the chat, not the
+   speaker, so anyone able to send from that account can approve. `/help` shows usage;
+   `/unlink` removes that chat's binding.
    **Revoke my Telegram connections** in IAUT invalidates all Telegram bindings/link codes
    for that account. Disabled users and removed permissions are enforced on subsequent requests.
 5. Optional voice: enable a messaging bot to reveal the separate **Voice setup** card in
@@ -235,7 +276,7 @@ Telegram still transports messages/audio through its cloud; this is not fully lo
 Bot tokens and provider keys are write-only through the API, but currently stored in the local
 database, not encrypted at rest; protect the database and backups. Never share link/confirmation
 codes. WhatsApp Business webhooks, spoken replies, conversation history and agent-driven
-driver/automation authoring are future work, not supported by this connector.
+driver authoring are future work, not supported by this connector.
 
 Tests use fake model/Telegram/transcription services. An optional localhost-only integration test
 verifies a query, Medium confirmation and direct Low **synthetic** device commands:

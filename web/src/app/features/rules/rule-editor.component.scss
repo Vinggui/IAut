@@ -6,11 +6,40 @@
   margin-bottom: var(--iaut-space-2);
 }
 
+.ai-draft, .draft-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--iaut-space-2);
+  margin-bottom: var(--iaut-space-2);
+  padding: var(--iaut-space-2);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container);
+  label, h2 { font: var(--mat-sys-title-small); margin: 0; }
+  textarea { width: 100%; }
+  mat-spinner { display: inline-block; vertical-align: middle; margin-right: 0.4rem; }
+}
+
+.ai-draft label { grid-column: 1 / -1; }
+.draft-error { grid-column: 1 / -1; color: var(--mat-sys-error); margin: 0; }
+.draft-result {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  h2 { margin: 0; }
+  p { color: var(--mat-sys-on-surface-variant); margin: 0.25rem 0; }
+  ol { margin: 0.5rem 0 0; padding-left: 1.25rem; }
+}
+.draft-actions { display: flex; gap: var(--iaut-space-1); }
+
 .spacer { flex: 1; }
 .actions { display: flex; gap: var(--iaut-space-2); }
 
 // On phones Test and Save live in a bar at the bottom, apart from the block buttons.
 @media (max-width: 599px) {
+  .ai-draft { grid-template-columns: minmax(0, 1fr); }
+  .draft-result { grid-template-columns: auto minmax(0, 1fr); }
+  .draft-actions { grid-column: 2; justify-content: flex-end; flex-wrap: wrap; }
   .editor { padding-bottom: 4.5rem; }
   .spacer { display: none; }
   .actions {

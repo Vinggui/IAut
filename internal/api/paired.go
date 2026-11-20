@@ -227,6 +227,8 @@ func (s *Server) listPaired(w http.ResponseWriter, r *http.Request, userID strin
 }
 
 func (s *Server) unpair(w http.ResponseWriter, r *http.Request, p *auth.Principal, owner string) {
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	id := r.PathValue("id")
 	if err := s.st.DeletePairedDevice(r.Context(), id, owner); err != nil {
 		storeErr(w, err)

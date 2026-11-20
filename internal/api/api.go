@@ -333,6 +333,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	s.au.Logout(r.Context(), p)
 	write(w, 204, nil)
 }
@@ -408,6 +410,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		fail(w, 400, "invalid role")
 		return
 	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if (in.Role != nil && *in.Role != store.RoleAdmin) || (in.Disabled != nil && *in.Disabled) {
 		last, err := s.wouldLoseLastAdmin(r.Context(), id)
 		if err != nil {
@@ -438,6 +442,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, p *auth.Prin
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	id := r.PathValue("id")
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	last, err := s.wouldLoseLastAdmin(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
@@ -478,6 +484,8 @@ func (s *Server) putGrants(w http.ResponseWriter, r *http.Request, p *auth.Princ
 			fail(w, 400, "invalid grant")
 			return
 		}
+		s.aiPolicyMu.Lock()
+		defer s.aiPolicyMu.Unlock()
 	}
 	if _, err := s.st.GetUser(r.Context(), id); err != nil {
 		storeErr(w, err)
@@ -523,6 +531,8 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p *auth.Pri
 }
 
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if err := s.st.RevokeToken(r.Context(), r.PathValue("id"), p.User.ID, time.Now()); err != nil {
 		storeErr(w, err)
 		return

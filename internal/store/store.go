@@ -141,6 +141,7 @@ var migrations = []string{
 		level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 3),
 		PRIMARY KEY(device_key, io_id)
 	);`,
+	`ALTER TABLE rules ADD COLUMN ai_guarded INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

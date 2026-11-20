@@ -4,6 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { Subject, catchError, exhaustMap, firstValueFrom, merge, of, switchMap, timeout, timer } from 'rxjs';
 import { AuthService } from '../service/auth.service';
 import { errorKey } from './api.interceptor';
+import { RuleDraft } from './models';
 import { apiBase } from './systems';
 
 interface AiReply {
@@ -12,6 +13,9 @@ interface AiReply {
   actions?: { device: string; io: string; value: string }[];
   sequence?: ({ kind: 'wait'; ms: number } | { kind: 'set'; device: string; io: string; value: string })[];
   job?: SequenceJob;
+  ruleDraft?: RuleDraft;
+  ruleBlocked?: string;
+  saveConfirmation?: string;
 }
 interface SequenceJob {
   id: string;
@@ -36,6 +40,7 @@ export class AiChatService {
   readonly draft = signal('');
   readonly sending = signal(false);
   readonly pending = signal<AiReply | null>(null);
+  readonly ruleProposal = signal<AiReply | null>(null);
   readonly job = signal<SequenceJob | null>(null);
   readonly cancelling = signal(false);
   readonly jobError = signal('');
@@ -54,6 +59,7 @@ export class AiChatService {
       this.lines.set([]);
       this.draft.set('');
       this.pending.set(null);
+      this.ruleProposal.set(null);
       this.job.set(null);
       this.jobError.set('');
       this.cancelling.set(false);
@@ -70,6 +76,7 @@ export class AiChatService {
         if (!status.enabled || !status.connected) {
           if (!this.runningId()) this.opened.set(false);
           this.pending.set(null);
+          this.ruleProposal.set(null);
         }
       });
       onCleanup(() => sub.unsubscribe());
@@ -99,6 +106,7 @@ export class AiChatService {
 
   refresh(): void {
     this.pending.set(null);
+    this.ruleProposal.set(null);
     this.refreshStatus.next();
   }
 
@@ -120,6 +128,12 @@ export class AiChatService {
     await this.request({ confirmation });
   }
 
+  async saveRule(): Promise<void> {
+    const saveConfirmation = this.ruleProposal()?.saveConfirmation;
+    if (!saveConfirmation || !this.canSend()) return;
+    await this.request({ saveConfirmation });
+  }
+
   async cancelJob(): Promise<void> {
     const id = this.runningId();
     if (!id || this.cancelling()) return;
@@ -138,15 +152,17 @@ export class AiChatService {
     return `/api/v1/ai/sequences/${encodeURIComponent(id)}`;
   }
 
-  private async request(body: { message: string } | { confirmation: string }): Promise<void> {
+  private async request(body: { message: string } | { confirmation: string } | { saveConfirmation: string }): Promise<void> {
     const generation = this.generation;
     this.sending.set(true);
     this.pending.set(null);
+    this.ruleProposal.set(null);
     try {
       const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', body));
       if (generation !== this.generation) return;
       this.lines.update((lines) => [...lines, { from: 'ai', text: reply.reply }]);
       this.pending.set(reply.confirmation ? reply : null);
+      this.ruleProposal.set(reply.ruleDraft ? reply : null);
       if (reply.job) {
         this.jobError.set('');
         this.job.set(reply.job);

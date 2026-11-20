@@ -146,6 +146,8 @@ func (s *Server) setDeviceZone(w http.ResponseWriter, r *http.Request, p *auth.P
 	if !decode(w, r, &in) {
 		return
 	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if err := s.st.SetDeviceZone(r.Context(), key, in.ZoneID); err != nil {
 		storeErr(w, err)
 		return

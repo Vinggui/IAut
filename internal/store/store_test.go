@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -258,5 +259,68 @@ func TestRulesCRUD(t *testing.T) {
 	}
 	if err := s.UpdateRule(ctx, Rule{ID: "x", Name: "n", Graph: []byte("{}")}); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestGuardedRulePersistsAcrossReopenAndEdit(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "rules.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rule, err := s.CreateRule(ctx, Rule{Name: "Guarded", Enabled: true, AIGuarded: true, Graph: []byte(`{"nodes":[]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.GetRule(ctx, rule.ID)
+	if err != nil || !got.AIGuarded {
+		t.Fatalf("guard missing after reopen: %+v %v", got, err)
+	}
+	got.Name = "Edited"
+	got.AIGuarded = false
+	if err := s.UpdateRule(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetRule(ctx, rule.ID)
+	if err != nil || !got.AIGuarded {
+		t.Fatalf("guard missing after edit: %+v %v", got, err)
+	}
+}
+
+func TestRuleGuardMigrationPreservesExistingRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
+		INSERT INTO schema_migrations VALUES (6);
+		CREATE TABLE rules (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+			graph TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
+		INSERT INTO rules VALUES ('old', 'Existing', 1, '{}', 'owner', 1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.GetRule(context.Background(), "old")
+	if err != nil || !got.Enabled || got.AIGuarded {
+		t.Fatalf("existing rule changed by migration: %+v %v", got, err)
 	}
 }

@@ -127,6 +127,19 @@ func TestEngineRunsRuleOnStateEvent(t *testing.T) {
 	<-done
 }
 
+func TestGuardedRuleFailsClosedWithoutGuard(t *testing.T) {
+	h := newFakeHub()
+	e := NewEngine(h, fakeRules{{ID: "guarded", Name: "Guarded", Enabled: true, AIGuarded: true, Graph: []byte(motionRule)}}, nil)
+	if err := e.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.onState(context.Background(), devices.Event{Kind: "state", Device: "d/sensor", IO: "motion", Value: "on"})
+	waitFor(t, func() bool { return len(e.History()) == 1 })
+	if len(h.sent()) != 0 || e.History()[0].Steps[0].Status != "error" {
+		t.Fatal("guarded rule ran without a safety guard")
+	}
+}
+
 func TestConditionFalseStopsBranch(t *testing.T) {
 	h := newFakeHub()
 	h.devs["d/sensor"] = devices.Device{Key: "d/sensor", IOs: []devices.IO{{ID: "lux", Value: "500"}, {ID: "motion", Value: "off"}}}

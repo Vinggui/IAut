@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +68,8 @@ func (s *Server) registerMessaging() {
 		write(w, 201, map[string]string{"command": "/link " + code, "expiresAt": time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)})
 	}))
 	s.mux.HandleFunc("DELETE /api/v1/ai/telegram/link", s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+		s.aiPolicyMu.Lock()
+		defer s.aiPolicyMu.Unlock()
 		// Generation revokes every existing Telegram binding for this account.
 		secret, _, err := auth.NewSecret()
 		if err == nil {
@@ -95,6 +99,39 @@ func (s *Server) registerMessaging() {
 type savedBotBinding struct {
 	botBinding
 	Generation string `json:"generation"`
+}
+
+var spokenRuleConfirm = regexp.MustCompile(`(?i)^(?:confirm automation|confirmar automação|confirmar automacao)\s+(.+)$`)
+
+func spokenRuleCode(text string) (string, bool, error) {
+	match := spokenRuleConfirm.FindStringSubmatch(strings.TrimSpace(text))
+	if match == nil {
+		return "", false, nil
+	}
+	digits := map[string]string{
+		"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+		"um": "1", "dois": "2", "três": "3", "tres": "3", "quatro": "4", "cinco": "5", "seis": "6", "sete": "7", "oito": "8", "nove": "9",
+	}
+	var code strings.Builder
+	parts := strings.FieldsFunc(strings.TrimRight(strings.ToLower(match[1]), ".!? "), func(r rune) bool {
+		return r == ' ' || r == ',' || r == '-'
+	})
+	for _, part := range parts {
+		if digit, ok := digits[part]; ok {
+			code.WriteString(digit)
+			continue
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return "", true, errors.New("speak the eight-digit automation confirmation code")
+			}
+			code.WriteRune(r)
+		}
+	}
+	if code.Len() != 8 {
+		return "", true, errors.New("speak the eight-digit automation confirmation code")
+	}
+	return code.String(), true, nil
 }
 
 // RunMessaging polls Telegram with outbound requests. Persist-before-handle gives at-most-once
@@ -192,6 +229,8 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		if !ok || link.Bot != bot || !time.Now().Before(link.Until) {
 			return "", errors.New("link code is invalid or expired; create another in IAUT")
 		}
+		s.aiPolicyMu.Lock()
+		defer s.aiPolicyMu.Unlock()
 		if _, err := s.principalFor(ctx, link.UserID); err != nil {
 			return "", errors.New("account is unavailable")
 		}
@@ -231,6 +270,8 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		return "", errors.New("account is unavailable")
 	}
 	if text == "/unlink" {
+		s.aiPolicyMu.Lock()
+		defer s.aiPolicyMu.Unlock()
 		if err := s.st.SetSetting(ctx, key, ""); err != nil {
 			return "", err
 		}
@@ -245,7 +286,7 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		return "Account unlinked.", nil
 	}
 	if text == "/start" || text == "/help" {
-		return "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm the whole action with /confirm CODE within 2 minutes. High-security inputs block the whole action. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.", nil
+		return "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm the whole action with /confirm CODE within 2 minutes. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.", nil
 	}
 	if m.Voice != nil {
 		if m.Voice.Size > 10<<20 || m.Voice.Duration > 120 {
@@ -262,24 +303,73 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		if err != nil {
 			return "", err
 		}
-		// Transcribed speech never counts as explicit action confirmation.
 		if strings.HasPrefix(strings.TrimSpace(text), "/") {
 			return "", errors.New("send confirmation commands as text, not audio")
 		}
 	}
 	confirm := ""
+	scope := "telegram:" + bot + ":" + strconv.FormatInt(m.From.ID, 10) + ":" + binding.Generation
+	if m.Voice != nil {
+		code, matched, err := spokenRuleCode(text)
+		if err != nil {
+			return "", err
+		}
+		if matched {
+			confirm = code
+			text = ""
+			ctx = context.WithValue(ctx, voiceRuleConfirmKey{}, true)
+		}
+	}
 	if strings.HasPrefix(text, "/confirm ") {
 		confirm = strings.TrimSpace(strings.TrimPrefix(text, "/confirm "))
 		text = ""
 	}
-	result, err := s.runAI(ctx, binding.UserID, "telegram:"+bot+":"+strconv.FormatInt(m.From.ID, 10)+":"+binding.Generation, text, confirm)
+	if m.Voice == nil && strings.HasPrefix(text, "/save ") {
+		confirm = strings.TrimSpace(strings.TrimPrefix(text, "/save "))
+		text = ""
+		ctx = context.WithValue(ctx, saveRuleKey{}, true)
+	}
+	result, err := s.runAI(ctx, binding.UserID, scope, text, confirm)
 	if err != nil {
 		return "", err
 	}
 	reply := result.Reply
+	if result.RuleDraft != nil {
+		reply += "\n\n" + describeRuleDraft(*result.RuleDraft)
+		if result.RuleBlocked != "" {
+			reply += "\nCannot activate from chat: " + result.RuleBlocked
+		}
+		reply += "\nTo save disabled for review in the automation editor, send /save " + result.SaveConfirmation + " within 2 minutes. If later enabled manually, it becomes a normal rule with kernel authority."
+	}
 	if result.Confirmation != "" {
-		b, _ := json.Marshal(result.Actions)
-		reply += "\nProposed commands: " + string(b) + "\nTo execute within 2 minutes, send:\n/confirm " + result.Confirmation
+		if result.RuleDraft != nil {
+			reply += "\nTo activate within 2 minutes, send /confirm " + result.Confirmation +
+				" or say: confirm automation " + result.Confirmation
+		} else {
+			b, _ := json.Marshal(result.Actions)
+			reply += "\nProposed commands: " + string(b) + "\nTo execute within 2 minutes, send:\n/confirm " + result.Confirmation
+		}
 	}
 	return reply, nil
+}
+
+func describeRuleDraft(d ruleDraftResponse) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Automation draft: %s\n", d.Name)
+	if d.Graph == nil {
+		return out.String()
+	}
+	for _, n := range d.Graph.Nodes {
+		b, _ := json.Marshal(n.Data)
+		fmt.Fprintf(&out, "%s — %s %s\n", n.ID, n.Type, b)
+	}
+	for _, edge := range d.Graph.Edges {
+		fmt.Fprintf(&out, "%s → %s", edge.From, edge.To)
+		if edge.Branch != "" {
+			fmt.Fprintf(&out, " (%s)", edge.Branch)
+		}
+		out.WriteByte('\n')
+	}
+	out.WriteString("Preview only; nothing is saved or enabled yet.")
+	return out.String()
 }

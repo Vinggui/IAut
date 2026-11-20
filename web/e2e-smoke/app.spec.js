@@ -23,7 +23,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
-    aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], telegramLinks: 0, telegramUnlinks: 0,
+    aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0,
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
@@ -34,7 +34,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     pairedDevices: [
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
-    rules: [], saved: [], dry: null, commands: [], commandStatus: 200, commandDelay: 0, events: '' };
+    rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
+    commands: [], commandStatus: 200, commandDelay: 0, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -190,6 +191,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/ai/chat') {
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
+      if (body.saveConfirmation) {
+        state.aiRuleSaves.push(body.saveConfirmation);
+        return send(route, 200, { reply: 'Automation saved disabled for review in the editor.' });
+      }
       if (body.confirmation) {
         state.aiConfirms.push(body.confirmation);
         return send(route, 200, state.aiJob ? { reply: 'Lighting sequence started.', job: state.aiJob } : { reply: 'Confirmed device commands completed.' });
@@ -198,6 +203,12 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 200, state.aiReply);
     }
     if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
+    if (path === '/rules/draft' && m === 'POST') {
+      state.draftRequests.push(body);
+      return state.ruleDraftError
+        ? send(route, 502, { error: state.ruleDraftError })
+        : send(route, 200, state.ruleDraft);
+    }
     if (path === '/rules' && m === 'POST') {
       const r = { id: 'r' + (state.rules.length + 1), updatedAt: 1, ...body };
       state.saved.push(body);
@@ -953,6 +964,43 @@ test('rule editor: build blocks, connect, edit, test (dry run) and save', async 
   await expect(page).toHaveURL(/\/rules\/r1$/);
 });
 
+test('rule editor: generate an AI draft, inspect its simulation, then save disabled', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };
+  state.ruleDraft = {
+    name: 'Turn on the lamp',
+    graph: {
+      nodes: [
+        { id: 'n1', type: 'trigger.state', x: 30, y: 30, data: { device: 'dummy/lamp', io: 'lux', op: 'gt', value: '40' } },
+        { id: 'n2', type: 'action.command', x: 270, y: 30, data: { device: 'dummy/lamp', io: 'switch', value: 'on' } },
+      ],
+      edges: [{ from: 'n1', to: 'n2' }],
+    },
+    preview: [
+      { node: 'n1', type: 'trigger.state', status: 'ok' },
+      { node: 'n2', type: 'action.command', status: 'skipped', detail: 'would set dummy/lamp.switch=on' },
+    ],
+  };
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await expect(page.getByTestId('rule-generate-draft')).toBeVisible();
+  await page.getByTestId('rule-draft-prompt').fill('When brightness is above 40, turn on the lamp.');
+  await page.getByTestId('rule-generate-draft').click();
+  await expect(page.getByTestId('rule-draft-result')).toContainText('Turn on the lamp');
+  await expect(page.getByTestId('rule-draft-result')).toContainText('would set dummy/lamp.switch=on');
+  expect(state.draftRequests).toEqual([{ description: 'When brightness is above 40, turn on the lamp.' }]);
+  await page.getByTestId('rule-use-draft').click();
+  await expect(page.getByTestId('rule-name')).toHaveValue('Turn on the lamp');
+  await expect(page.getByTestId('node-n1')).toBeVisible();
+  await expect(page.getByTestId('node-n2')).toBeVisible();
+  await page.getByTestId('rule-test').click();
+  await expect(page.getByTestId('steps')).toContainText('would set dummy/lamp.switch=on');
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0]).toMatchObject({ name: 'Turn on the lamp', enabled: false });
+  expect(state.saved[0].graph.edges).toEqual([{ from: 'n1', to: 'n2' }]);
+});
+
 test('rule editor: loads an existing rule, drags a block and removes a link', async ({ page }) => {
   const state = await mockKernel(page);
   state.rules = [structuredClone(demoRule)];
@@ -1360,6 +1408,43 @@ test('global AI chat: review timed steps and cancel a running sequence', async (
   expect(state.aiConfirms).toEqual(['sequence-code']);
 });
 
+test('global AI chat: review automation branches and save or activate explicitly', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  const ruleDraft = { name: 'Lamp rule', graph: { nodes: [
+    { id: 'trigger', type: 'trigger.time', x: 30, y: 30, data: { time: '07:00' } },
+    { id: 'if', type: 'condition.ifelse', x: 270, y: 30, data: { device: 'dummy/lamp', io: 'lux', op: 'gt', value: '40' } },
+    { id: 'on', type: 'action.command', x: 510, y: 30, data: { device: 'dummy/lamp', io: 'switch', value: 'on' } },
+    { id: 'off', type: 'action.command', x: 30, y: 160, data: { device: 'dummy/lamp', io: 'switch', value: 'off' } },
+  ], edges: [{ from: 'trigger', to: 'if' }, { from: 'if', to: 'on', branch: 'true' }, { from: 'if', to: 'off', branch: 'false' }] },
+  preview: [{ node: 'on', type: 'action.command', status: 'skipped', detail: 'would set switch=on' }] };
+  state.aiReply = { reply: 'Draft ready.', ruleDraft, confirmation: '12345678', saveConfirmation: '12345678' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('create a lamp rule');
+  await page.getByTestId('ai-send').click();
+  const preview = page.getByTestId('ai-rule-preview');
+  await expect(preview).toContainText('Lamp rule');
+  await expect(preview).toContainText('on · action.command');
+  await expect(preview).toContainText('off · action.command');
+  await expect(preview).toContainText('if → off (false)');
+  await expect(preview).toContainText('would set switch=on');
+  expect(state.aiConfirms).toEqual([]);
+  await page.getByTestId('ai-confirm').click();
+  await expect(page.getByTestId('ai-rule-preview')).toHaveCount(0);
+  expect(state.aiConfirms).toEqual(['12345678']);
+
+  state.aiReply = { reply: 'Draft ready.', ruleDraft, ruleBlocked: 'Medium write', saveConfirmation: '87654321' };
+  await page.getByTestId('ai-message').fill('create a different rule');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-rule-preview')).toContainText('Medium write');
+  await expect(page.getByTestId('ai-confirm')).toHaveCount(0);
+  await page.getByTestId('ai-rule-save').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Automation saved disabled');
+  expect(state.aiRuleSaves).toEqual(['87654321']);
+});
+
 test('global AI chat: system switch clears home replies and drafts', async ({ page }) => {
   const state = await mockKernel(page, { standalone: true });
   state.ai = { ...state.ai, mode: 'local', connected: true };
@@ -1514,15 +1599,20 @@ test('global AI chat: guests cannot see chat or poll availability', async ({ pag
   expect(state.aiStatusRequests).toBe(0);
 });
 
-test('rule editor: the AI prompt block appears only with a configured local AI', async ({ page }) => {
+test('rule editor: AI authoring appears only with a configured local model', async ({ page }) => {
   const state = await mockKernel(page);
   await seedSession(page);
   await page.goto('/rules/new');
   await expect(page.getByTestId('add-trigger.time')).toBeVisible();
   await expect(page.getByTestId('add-action.ai')).toHaveCount(0);
+  await expect(page.getByTestId('rule-generate-draft')).toHaveCount(0);
 
   state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://127.0.0.1:11434', model: '' } };
   await page.goto('/rules/new');
+  await expect(page.getByTestId('rule-generate-draft')).toHaveCount(0);
+  state.ai.local.model = 'qwen';
+  await page.goto('/rules/new');
+  await expect(page.getByTestId('rule-generate-draft')).toBeVisible();
   await page.getByTestId('rule-name').fill('Ask AI');
   await page.getByTestId('add-trigger.time').click();
   await page.getByTestId('add-action.ai').click();

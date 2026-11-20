@@ -1,4 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
+import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -12,7 +13,7 @@ import { AiChatService } from '../core/ai-chat.service';
 @Component({
   selector: 'app-ai-chat-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [A11yModule, FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatProgressSpinnerModule, TranslateModule],
+  imports: [A11yModule, JsonPipe, FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatProgressSpinnerModule, TranslateModule],
   template: `
     @if (chat.opened()) {
       <section id="global-ai-chat" class="panel" role="dialog" aria-labelledby="ai-chat-title"
@@ -40,9 +41,35 @@ import { AiChatService } from '../core/ai-chat.service';
           }
           @if (chat.jobError()) { <div class="line note" role="status">{{ chat.jobError() }}</div> }
         </div>
+        @if (chat.ruleProposal(); as proposal) {
+          @if (proposal.ruleDraft; as rule) {
+            <div class="rule-preview" data-testid="ai-rule-preview">
+              <strong>{{ 'ai.ruleDraft' | translate }}: {{ rule.name }}</strong>
+              <p>{{ 'ai.rulePreviewHint' | translate }}</p>
+              @for (node of rule.graph?.nodes; track node.id) {
+                <div class="rule-node"><strong>{{ node.id }} · {{ node.type }}</strong><pre>{{ node.data | json }}</pre></div>
+              }
+              <strong>{{ 'ai.ruleLinks' | translate }}</strong>
+              @for (edge of rule.graph?.edges; track $index) {
+                <div>{{ edge.from }} → {{ edge.to }} @if (edge.branch) { ({{ edge.branch }}) }</div>
+              }
+              @if (rule.preview?.length) {
+                <strong>{{ 'ai.ruleSimulation' | translate }}</strong>
+                @for (step of rule.preview; track $index) { <div>{{ step.node }} · {{ step.status }} · {{ step.detail }}</div> }
+              }
+              @if (proposal.ruleBlocked) { <p role="status">{{ 'ai.ruleBlocked' | translate }} {{ proposal.ruleBlocked }}</p> }
+              @if (proposal.saveConfirmation) {
+                <button mat-button (click)="chat.saveRule()" [disabled]="!chat.canSend()" data-testid="ai-rule-save">{{ 'ai.ruleSave' | translate }}</button>
+              }
+              @if (!proposal.confirmation) {
+                <button mat-button (click)="chat.ruleProposal.set(null)">{{ 'common.close' | translate }}</button>
+              }
+            </div>
+          }
+        }
         @if (chat.pending(); as proposal) {
           <div class="pending" data-testid="ai-pending">
-            <p>{{ (proposal.sequence ? 'ai.sequenceConfirm' : 'ai.confirmHint') | translate }}</p>
+            <p>{{ (proposal.ruleDraft ? 'ai.ruleConfirm' : proposal.sequence ? 'ai.sequenceConfirm' : 'ai.confirmHint') | translate }}</p>
             @for (action of proposal.actions; track $index) { <p>{{ action.device }} · {{ action.io }} = {{ action.value }}</p> }
             @if (proposal.sequence; as steps) {
               <ol data-testid="ai-sequence-preview">
@@ -52,8 +79,8 @@ import { AiChatService } from '../core/ai-chat.service';
                 }
               </ol>
             }
-            <button mat-flat-button (click)="chat.confirm()" [disabled]="!chat.canSend()" data-testid="ai-confirm">{{ 'ai.confirm' | translate }}</button>
-            <button mat-button (click)="chat.pending.set(null)">{{ 'common.cancel' | translate }}</button>
+            <button mat-flat-button (click)="chat.confirm()" [disabled]="!chat.canSend()" data-testid="ai-confirm">{{ (proposal.ruleDraft ? 'ai.ruleActivate' : 'ai.confirm') | translate }}</button>
+            <button mat-button (click)="chat.pending.set(null); chat.ruleProposal.set(null)">{{ 'common.cancel' | translate }}</button>
           </div>
         }
         <form class="compose" (submit)="$event.preventDefault(); chat.send()">
@@ -83,6 +110,10 @@ import { AiChatService } from '../core/ai-chat.service';
     .line.note, .hint { color: var(--mat-sys-on-surface-variant); }
     .pending { flex-shrink: 0; max-height: 35%; overflow-y: auto; padding: 0.75rem;
       border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
+    .rule-preview { flex-shrink: 0; max-height: 35%; overflow-y: auto; padding: 0.75rem;
+      border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
+    .rule-node { margin: 0.5rem 0; padding: 0.5rem; border-radius: 8px; background: var(--mat-sys-surface-container-high); }
+    .rule-node pre { white-space: pre-wrap; margin: 0.25rem 0 0; }
     .compose { display: flex; gap: 0.5rem; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
     .message { flex: 1; min-width: 0; }
     @media (max-width: 599px) { .panel { border-left: 0; } }

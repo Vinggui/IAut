@@ -55,6 +55,7 @@ type compiled struct {
 
 type Engine struct {
 	aiPrompt func(context.Context, string, string) (string, error)
+	aiGuard  func(context.Context, store.Rule, Graph, func() error) error
 	hub      Hub
 	rules    Rules
 	log      *slog.Logger
@@ -72,7 +73,18 @@ type Engine struct {
 // SetAI wires the optional read-only prompt runner before the engine starts.
 func (e *Engine) SetAI(f func(context.Context, string, string) (string, error)) { e.aiPrompt = f }
 
+// SetAIGuard checks AI-activated rules immediately before execution and each device write.
+func (e *Engine) SetAIGuard(f func(context.Context, store.Rule, Graph, func() error) error) {
+	e.aiGuard = f
+}
+
 type ruleOwnerKey struct{}
+type ruleGuardKey struct{}
+
+type guardedRule struct {
+	rule  store.Rule
+	graph Graph
+}
 
 func NewEngine(hub Hub, rules Rules, log *slog.Logger) *Engine {
 	if log == nil {
@@ -204,7 +216,20 @@ func (e *Engine) start(ctx context.Context, c compiled, trig Node, why string) {
 	e.mu.Unlock()
 	go func() {
 		defer e.wg.Done()
-		steps := e.walk(context.WithValue(ctx, ruleOwnerKey{}, c.rule.CreatedBy), c.graph, trig, false)
+		runCtx := context.WithValue(ctx, ruleOwnerKey{}, c.rule.CreatedBy)
+		var steps []Step
+		if c.rule.AIGuarded {
+			guard := guardedRule{rule: c.rule, graph: c.graph}
+			runCtx = context.WithValue(runCtx, ruleGuardKey{}, guard)
+			if e.aiGuard == nil {
+				steps = []Step{{Node: trig.ID, Type: trig.Type, Status: "error", Detail: "AI rule safety guard is unavailable"}}
+			} else if err := e.aiGuard(runCtx, c.rule, c.graph, nil); err != nil {
+				steps = []Step{{Node: trig.ID, Type: trig.Type, Status: "error", Detail: err.Error()}}
+			}
+		}
+		if steps == nil {
+			steps = e.walk(runCtx, c.graph, trig, false)
+		}
 		e.mu.Lock()
 		delete(e.running, c.rule.ID)
 		e.history = append(e.history, Run{RuleID: c.rule.ID, Rule: c.rule.Name, At: e.now().Unix(), Trigger: why, Steps: steps})
@@ -311,7 +336,21 @@ func (e *Engine) exec(ctx context.Context, n Node, dry bool) Step {
 			st.Status, st.Detail = "skipped", fmt.Sprintf("would set %s.%s=%s", d["device"], d["io"], d["value"])
 			break
 		}
-		if _, err := e.hub.Command(ctx, d["device"], d["io"], d["value"], "rule"); err != nil {
+		command := func() error {
+			_, err := e.hub.Command(ctx, d["device"], d["io"], d["value"], "rule")
+			return err
+		}
+		var err error
+		if guarded, ok := ctx.Value(ruleGuardKey{}).(guardedRule); ok {
+			if e.aiGuard == nil {
+				err = fmt.Errorf("AI rule safety guard is unavailable")
+			} else {
+				err = e.aiGuard(ctx, guarded.rule, guarded.graph, command)
+			}
+		} else {
+			err = command()
+		}
+		if err != nil {
 			st.Status, st.Detail = "error", err.Error()
 			e.log.Warn("rule action failed", "device", d["device"], "err", err)
 		}

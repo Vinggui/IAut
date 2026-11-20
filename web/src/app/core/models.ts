@@ -102,6 +102,13 @@ export interface RuleStep {
   branch?: 'true' | 'false';
 }
 
+export interface RuleDraft {
+  name?: string;
+  graph?: RuleGraph;
+  preview?: RuleStep[];
+  clarification?: string;
+}
+
 export interface RuleRun {
   ruleId: string;
   rule: string;

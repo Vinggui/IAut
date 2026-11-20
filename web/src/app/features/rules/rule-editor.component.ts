@@ -2,7 +2,9 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -10,7 +12,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { AiConfig, BlockType, Device, Rule, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
+import { AiConfig, BlockType, Device, Rule, RuleDraft, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
+import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 export const NODE_W = 200;
@@ -41,7 +44,7 @@ const DEFAULTS: Record<BlockType, Record<string, string>> = {
 @Component({
   selector: 'app-rule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MatButtonModule, MatIconModule, MatSlideToggleModule, TranslateModule, SkeletonComponent],
+  imports: [RouterLink, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatSlideToggleModule, TranslateModule, SkeletonComponent],
   templateUrl: './rule-editor.component.html',
   styleUrl: './rule-editor.component.scss',
 })
@@ -51,12 +54,13 @@ export class RuleEditorComponent implements OnInit {
 
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
 
   protected readonly NODE_W = NODE_W;
   protected readonly NODE_H = NODE_H;
-  // The AI block is offered only when a local AI is configured (Automations > AI settings).
+  // AI authoring blocks are offered only when a local model and model ID are configured.
   protected readonly aiReady = signal(false);
   protected readonly blocks = computed(() => BLOCKS.filter((b) => b.type !== 'action.ai' || this.aiReady()));
   protected readonly days = DAYS;
@@ -66,7 +70,11 @@ export class RuleEditorComponent implements OnInit {
   protected readonly failed = signal(false);
   protected readonly saving = signal(false);
   protected readonly testing = signal(false);
+  protected readonly drafting = signal(false);
   protected readonly dirty = signal(false);
+  protected readonly draftPrompt = signal('');
+  protected readonly draft = signal<RuleDraft | null>(null);
+  protected readonly draftError = signal('');
 
   protected readonly name = signal('');
   protected readonly enabled = signal(false);
@@ -110,7 +118,7 @@ export class RuleEditorComponent implements OnInit {
     try {
       const devs = firstValueFrom(this.http.get<Device[]>('/api/v1/devices'));
       // Not essential: without it the AI block is simply not offered.
-      const ai = firstValueFrom(this.http.get<AiConfig>('/api/v1/ai/config')).then((c) => c.localConfigured, () => false);
+      const ai = firstValueFrom(this.http.get<AiConfig>('/api/v1/ai/config')).then((c) => c.localConfigured && !!c.local.model, () => false);
       if (this.id() !== 'new') {
         const rules = await firstValueFrom(this.http.get<Rule[]>('/api/v1/rules'));
         const r = rules.find((x) => x.id === this.id());
@@ -447,6 +455,52 @@ export class RuleEditorComponent implements OnInit {
     }
   }
 
+  protected async generateDraft(): Promise<void> {
+    const description = this.draftPrompt().trim();
+    if (!description || this.drafting()) return;
+    this.drafting.set(true);
+    this.draft.set(null);
+    this.draftError.set('');
+    try {
+      this.draft.set(await firstValueFrom(
+        this.http.post<RuleDraft>('/api/v1/rules/draft', { description }),
+      ));
+    } catch (e) {
+      this.draftError.set(this.apiMessage(e));
+    } finally {
+      this.drafting.set(false);
+    }
+  }
+
+  protected async useDraft(): Promise<void> {
+    const draft = this.draft();
+    if (!draft?.graph || !draft.name) return;
+    if (this.nodes().length > 0) {
+      const confirmed = await firstValueFrom(this.dialog.open(ConfirmDialogComponent, {
+        data: {
+          title: this.t.instant('rules.draftReplaceTitle'),
+          message: this.t.instant('rules.draftReplaceMessage'),
+          confirm: this.t.instant('rules.draftUse'),
+        },
+      }).afterClosed());
+      if (!confirmed) return;
+    }
+    this.name.set(draft.name);
+    this.enabled.set(false);
+    this.nodes.set(draft.graph.nodes);
+    this.edges.set(draft.graph.edges);
+    this.selected.set(null);
+    this.selectedEdge.set(null);
+    this.connecting.set(null);
+    this.steps.set(draft.preview ?? null);
+    this.dirty.set(true);
+    this.draft.set(null);
+  }
+
+  protected dismissDraft(): void {
+    this.draft.set(null);
+  }
+
   protected async save(): Promise<void> {
     if (!this.name().trim()) {
       this.notify(this.t.instant('rules.nameRequired'));
@@ -473,7 +527,7 @@ export class RuleEditorComponent implements OnInit {
   }
 
   private apiMessage(e: unknown): string {
-    const msg = e instanceof HttpErrorResponse && e.status === 400 ? (e.error as { error?: string })?.error : undefined;
+    const msg = e instanceof HttpErrorResponse && [400, 409, 422, 502].includes(e.status) ? (e.error as { error?: string })?.error : undefined;
     return msg ?? this.t.instant(errorKey(e));
   }
 
