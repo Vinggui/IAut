@@ -103,6 +103,25 @@ an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trig
 one second. Rules act with the kernel's authority, so only admins can manage them
 (`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
 
+The **At a time** block also supports **Sunrise** and **Sunset**. The editor can
+request the current browser device's location; use that option while at home and
+confirm the home's time zone, or enter the home's latitude, longitude and IANA
+time zone manually. Browser location access requires permission and a secure
+context; the browser or operating system may use its own location services.
+IAUT stores the coordinates in the rule and calculates solar times locally, so it
+works offline and does not send coordinates to a solar API. Sunrise/sunset depend
+on standard atmospheric assumptions, not local terrain or weather.
+
+If coordinates are unavailable, the rule uses an explicitly approximate 06:00
+sunrise or 18:00 sunset in the selected time zone and logs a warning when it
+fires. If only one coordinate is provided, the rule is invalid. With valid
+coordinates, days on which the selected event does not occur (such as polar
+night) do not trigger. Weekday selection uses the rule's home time zone, including
+daylight-saving changes; an empty time zone uses the kernel's local time zone.
+Fixed-time rules retain their
+existing kernel-time-zone behavior. Verify your clock, location, and time zone
+before enabling a solar rule; do not rely on it for safety-critical control.
+
 With a configured local AI model, administrators can describe an automation in
 natural language and generate a **draft** in the editor. IAUT validates its graph
 and device references, then runs the existing dry-run simulator; it never sends

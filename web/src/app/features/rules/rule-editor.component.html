@@ -151,9 +151,38 @@
           <h2>{{ label(n.type) | translate }}</h2>
           @switch (n.type) {
             @case ('trigger.time') {
-              <label>{{ 'rules.time' | translate }}
-                <input type="time" [value]="n.data['time']" (input)="setData('time', $any($event.target).value)" data-testid="f-time" />
+              <label>{{ 'rules.timeKind' | translate }}
+                <select [value]="n.data['time'] === 'sunrise' || n.data['time'] === 'sunset' ? n.data['time'] : 'fixed'"
+                  (change)="setTimeKind($any($event.target).value)" data-testid="f-time-kind">
+                  <option value="fixed">{{ 'rules.fixedTime' | translate }}</option>
+                  <option value="sunrise">{{ 'rules.sunrise' | translate }}</option>
+                  <option value="sunset">{{ 'rules.sunset' | translate }}</option>
+                </select>
               </label>
+              @if (n.data['time'] !== 'sunrise' && n.data['time'] !== 'sunset') {
+                <label>{{ 'rules.time' | translate }}
+                  <input type="time" [value]="n.data['time']" (input)="setData('time', $any($event.target).value)" data-testid="f-time" />
+                </label>
+              } @else {
+                <p class="hint">{{ 'rules.locationHint' | translate }}</p>
+                <button mat-stroked-button type="button" (click)="detectLocation()" [disabled]="locating()" data-testid="detect-location">
+                  @if (locating()) { <mat-spinner diameter="18" /> }
+                  {{ (locating() ? 'rules.locating' : 'rules.detectLocation') | translate }}
+                </button>
+                @if (locationError()) { <p class="draft-error" role="alert">{{ locationError() }}</p> }
+                <label>{{ 'rules.latitude' | translate }}
+                  <input type="number" min="-90" max="90" step="any" [value]="n.data['latitude'] ?? ''" (input)="setData('latitude', $any($event.target).value)" data-testid="f-latitude" />
+                </label>
+                <label>{{ 'rules.longitude' | translate }}
+                  <input type="number" min="-180" max="180" step="any" [value]="n.data['longitude'] ?? ''" (input)="setData('longitude', $any($event.target).value)" data-testid="f-longitude" />
+                </label>
+                <label>{{ 'rules.timezone' | translate }}
+                  <input type="text" [value]="n.data['timezone'] ?? ''" (input)="setData('timezone', $any($event.target).value)" placeholder="America/New_York" data-testid="f-timezone" />
+                </label>
+                @if (!n.data['latitude'] && !n.data['longitude']) {
+                  <p class="hint" role="status" data-testid="solar-fallback">{{ 'rules.solarFallback' | translate }}</p>
+                }
+              }
               <div class="days" role="group" [attr.aria-label]="'rules.days' | translate">
                 @for (d of days; track d) {
                   <button type="button" class="day" [class.on]="hasDay(n, d)" [attr.aria-pressed]="hasDay(n, d)" (click)="toggleDay(d)">{{ 'rules.day_' + d | translate }}</button>

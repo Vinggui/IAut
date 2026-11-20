@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -159,8 +160,22 @@ func (n Node) validate() error {
 			return need("value")
 		}
 	case TriggerTime:
-		if _, err := time.Parse("15:04", d["time"]); err != nil {
-			return errors.New("time must be HH:MM")
+		if d["time"] != "sunrise" && d["time"] != "sunset" {
+			if _, err := time.Parse("15:04", d["time"]); err != nil {
+				return errors.New("time must be HH:MM, sunrise, or sunset")
+			}
+		} else if d["latitude"] != "" || d["longitude"] != "" {
+			lat, errLat := strconv.ParseFloat(d["latitude"], 64)
+			lon, errLon := strconv.ParseFloat(d["longitude"], 64)
+			if errLat != nil || errLon != nil || math.IsNaN(lat) || math.IsNaN(lon) ||
+				math.IsInf(lat, 0) || math.IsInf(lon, 0) || math.Abs(lat) > 90 || math.Abs(lon) > 180 {
+				return errors.New("sunrise and sunset need valid latitude and longitude")
+			}
+		}
+		if (d["time"] == "sunrise" || d["time"] == "sunset") && d["timezone"] != "" {
+			if _, err := time.LoadLocation(d["timezone"]); err != nil {
+				return errors.New("sunrise and sunset need a valid IANA time zone")
+			}
 		}
 		for _, day := range splitList(d["days"]) {
 			if _, ok := weekdays[day]; !ok {

@@ -160,7 +160,7 @@ func validateRuleDraftGraph(g automation.Graph, catalogue []draftDevice) error {
 	}
 	allowedData := map[string]map[string]bool{
 		automation.TriggerState: {"device": true, "io": true, "op": true, "value": true},
-		automation.TriggerTime:  {"time": true, "days": true},
+		automation.TriggerTime:  {"time": true, "days": true, "latitude": true, "longitude": true, "timezone": true},
 		automation.CondState:    {"device": true, "io": true, "op": true, "value": true},
 		automation.CondIf:       {"device": true, "io": true, "op": true, "value": true},
 		automation.ActCommand:   {"device": true, "io": true, "value": true},

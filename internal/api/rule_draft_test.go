@@ -111,6 +111,23 @@ func TestChatRuleDraftConfirmationAndGuard(t *testing.T) {
 	if err := s.guardAIRule(ctx, rules[0], g, command); err != nil || !called {
 		t.Fatalf("eligible rule blocked: %v", err)
 	}
+	p, err := s.principalFor(ctx, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	solar := g
+	solar.Nodes = append([]automation.Node(nil), g.Nodes...)
+	solar.Nodes[0].Type = automation.TriggerTime
+	solar.Nodes[0].Data = map[string]string{"time": "sunrise"}
+	if err := s.checkAIRulePolicy(ctx, p, solar); err == nil {
+		t.Fatal("AI activation accepted an approximate solar fallback")
+	}
+	solar.Nodes[0].Data["latitude"] = "51.4779"
+	solar.Nodes[0].Data["longitude"] = "0"
+	solar.Nodes[0].Data["timezone"] = "Europe/London"
+	if err := s.checkAIRulePolicy(ctx, p, solar); err != nil {
+		t.Fatalf("AI activation rejected a located solar rule: %v", err)
+	}
 	if err := st.SetInputAISecurity(ctx, "d/lamp", map[string]int{"power": 2}); err != nil {
 		t.Fatal(err)
 	}

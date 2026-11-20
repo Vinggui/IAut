@@ -171,18 +171,37 @@ func (e *Engine) onState(ctx context.Context, ev devices.Event) {
 }
 
 func (e *Engine) onTick(ctx context.Context, now time.Time) {
-	minute := now.Format("2006-01-02T15:04")
 	for _, c := range e.snapshot() {
 		for _, n := range c.graph.Nodes {
-			if n.Type != TriggerTime || n.Data["time"] != now.Format("15:04") || !dayMatches(n.Data["days"], now) {
+			if n.Type != TriggerTime {
+				continue
+			}
+			local := now
+			if (n.Data["time"] == "sunrise" || n.Data["time"] == "sunset") && n.Data["timezone"] != "" {
+				loc, err := time.LoadLocation(n.Data["timezone"])
+				if err != nil {
+					e.log.Warn("solar rule has an invalid time zone", "rule", c.rule.Name, "trigger", n.ID, "err", err)
+					continue
+				}
+				local = now.In(loc)
+			}
+			if !dayMatches(n.Data["days"], local) {
+				continue
+			}
+			at, fallback, ok := triggerTime(n.Data, local)
+			if !ok || at != local.Format("15:04") {
 				continue
 			}
 			key := c.rule.ID + "|" + n.ID
+			minute := local.Format("2006-01-02T15:04")
 			e.mu.Lock()
 			already := e.fired[key] == minute
 			e.fired[key] = minute
 			e.mu.Unlock()
 			if !already {
+				if fallback {
+					e.log.Warn("solar rule has no location; using approximate fallback", "rule", c.rule.Name, "trigger", n.ID, "time", at)
+				}
 				e.start(ctx, c, n, "time "+n.Data["time"])
 			}
 		}

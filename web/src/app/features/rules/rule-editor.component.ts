@@ -75,6 +75,8 @@ export class RuleEditorComponent implements OnInit {
   protected readonly draftPrompt = signal('');
   protected readonly draft = signal<RuleDraft | null>(null);
   protected readonly draftError = signal('');
+  protected readonly locating = signal(false);
+  protected readonly locationError = signal('');
 
   protected readonly name = signal('');
   protected readonly enabled = signal(false);
@@ -168,7 +170,7 @@ export class RuleEditorComponent implements OnInit {
         return `${this.deviceName(d['device'])} · ${d['io']} ${sym[d['op']] ?? ''} ${d['value'] ?? ''}`.trim();
       }
       case 'trigger.time':
-        return `${d['time']} ${d['days'] || this.t.instant('rules.daily')}`;
+        return `${d['time'] === 'sunrise' || d['time'] === 'sunset' ? this.t.instant('rules.' + d['time']) : d['time']} ${d['days'] || this.t.instant('rules.daily')}`;
       case 'action.command':
         return d['device'] ? `${this.deviceName(d['device'])} · ${d['io']} → ${d['value']}` : '…';
       case 'action.ai':
@@ -209,6 +211,7 @@ export class RuleEditorComponent implements OnInit {
   }
 
   protected select(id: string | null): void {
+    if (this.selected() !== id) this.locationError.set('');
     this.selected.set(id);
     this.selectedEdge.set(null);
   }
@@ -256,6 +259,46 @@ export class RuleEditorComponent implements OnInit {
       }),
     );
     this.touch();
+  }
+
+  protected setTimeKind(kind: string): void {
+    const node = this.node();
+    if (!node) return;
+    this.locationError.set('');
+    this.setData('time', kind === 'fixed' ? '07:00' : kind);
+    if (kind !== 'fixed' && !node.data['timezone']) {
+      this.setData('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+    }
+    if (kind !== 'fixed' && !node.data['latitude'] && !node.data['longitude']) {
+      this.detectLocation();
+    }
+  }
+
+  protected detectLocation(): void {
+    const node = this.node();
+    if (!node || this.locating()) return;
+    this.locationError.set('');
+    if (!navigator.geolocation) {
+      this.locationError.set(this.t.instant('rules.locationUnavailable'));
+      return;
+    }
+    this.locating.set(true);
+    const id = node.id;
+    const latitude = node.data['latitude'];
+    const longitude = node.data['longitude'];
+    navigator.geolocation.getCurrentPosition((position) => {
+      this.locating.set(false);
+      const current = this.nodes().find((n) => n.id === id);
+      if (!current || current.data['latitude'] !== latitude || current.data['longitude'] !== longitude ||
+        (current.data['time'] !== 'sunrise' && current.data['time'] !== 'sunset')) return;
+      this.nodes.update((nodes) => nodes.map((n) => n.id === id ? {
+        ...n, data: { ...n.data, latitude: position.coords.latitude.toFixed(4), longitude: position.coords.longitude.toFixed(4) },
+      } : n));
+      this.touch();
+    }, () => {
+      this.locating.set(false);
+      if (this.selected() === id) this.locationError.set(this.t.instant('rules.locationUnavailable'));
+    }, { timeout: 10000, maximumAge: 600000 });
   }
 
   protected toggleDay(day: string): void {

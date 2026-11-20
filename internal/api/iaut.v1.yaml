@@ -102,7 +102,7 @@ paths:
   /events:
     get: { summary: "Server-Sent Events: 'state' {device,io,value} and 'catalog' (refetch /devices)", responses: { "200": { description: event stream } } }
   /rules:
-    get: { summary: "List automation rules (admin)", responses: { "200": { description: ok } } }
+    get: { summary: "List automation rules (admin). Time triggers accept HH:MM, sunrise, or sunset; solar triggers accept optional latitude and longitude and IANA timezone. Without coordinates they use a logged 06:00/18:00 approximation; polar dates without an event do not fire.", responses: { "200": { description: ok } } }
     post: { summary: "Create rule {name,enabled,graph} (admin; graph is validated)", responses: { "201": { description: created }, "400": { description: invalid graph } } }
   /rules/{id}:
     put: { summary: "Replace a rule (admin)", responses: { "200": { description: ok } } }

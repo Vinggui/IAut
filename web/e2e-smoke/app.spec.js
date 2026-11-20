@@ -964,6 +964,51 @@ test('rule editor: build blocks, connect, edit, test (dry run) and save', async 
   await expect(page).toHaveURL(/\/rules\/r1$/);
 });
 
+test('rule editor: sunrise and sunset use the detected home location', async ({ page, context }) => {
+  const state = await mockKernel(page);
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 51.4779, longitude: 0 });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-name').fill('Evening light');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await expect(page.getByTestId('f-latitude')).toHaveValue('51.4779');
+  await expect(page.getByTestId('f-longitude')).toHaveValue('0.0000');
+  await page.getByTestId('f-timezone').fill('Europe/London');
+  await page.getByTestId('f-time-kind').selectOption('sunset');
+  await expect(page.getByTestId('node-n1')).toContainText('Sunset');
+  await page.getByTestId('add-action.command').click();
+  await page.getByTestId('f-device').selectOption('dummy/lamp');
+  await page.getByTestId('f-io').selectOption('switch');
+  await page.getByTestId('f-value').selectOption('on');
+  await page.getByTestId('out-n1').click();
+  await page.getByTestId('in-n2').click();
+  await page.getByTestId('rule-save').click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0].graph.nodes[0].data).toMatchObject({
+    time: 'sunset', latitude: '51.4779', longitude: '0.0000', timezone: 'Europe/London',
+  });
+});
+
+test('rule editor: solar location denial shows the fallback and allows manual coordinates', async ({ page }) => {
+  await mockKernel(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition: (_success, error) => error({ code: 1 }),
+    } });
+  });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await expect(page.getByRole('alert')).toContainText('Location unavailable');
+  await expect(page.getByTestId('solar-fallback')).toContainText('06:00');
+  await page.getByTestId('f-latitude').fill('40.7128');
+  await page.getByTestId('f-longitude').fill('-74.0060');
+  await expect(page.getByTestId('solar-fallback')).toHaveCount(0);
+});
+
 test('rule editor: generate an AI draft, inspect its simulation, then save disabled', async ({ page }) => {
   const state = await mockKernel(page);
   state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };

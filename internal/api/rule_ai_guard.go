@@ -28,7 +28,13 @@ func (s *Server) checkAIRulePolicy(ctx context.Context, p *auth.Principal, g aut
 	catalogue := make(map[string]draftDevice)
 	for _, n := range g.Nodes {
 		switch n.Type {
-		case automation.TriggerTime, automation.ActDelay:
+		case automation.TriggerTime:
+			if (n.Data["time"] == "sunrise" || n.Data["time"] == "sunset") &&
+				(n.Data["latitude"] == "" || n.Data["longitude"] == "") {
+				return errors.New("AI-activated sunrise and sunset rules require a location")
+			}
+			continue
+		case automation.ActDelay:
 			continue
 		case automation.TriggerState, automation.CondState, automation.CondIf, automation.ActCommand:
 		default:
