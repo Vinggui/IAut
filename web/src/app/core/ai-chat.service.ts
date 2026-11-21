@@ -4,7 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { Subject, catchError, exhaustMap, firstValueFrom, merge, of, switchMap, timeout, timer } from 'rxjs';
 import { AuthService } from '../service/auth.service';
 import { errorKey } from './api.interceptor';
-import { RuleDraft } from './models';
+import { RuleDraft, RuleGraph } from './models';
 import { apiBase } from './systems';
 
 interface AiReply {
@@ -26,6 +26,18 @@ interface SequenceJob {
 }
 interface AiStatus { enabled: boolean; connected: boolean; error?: string; }
 
+export interface RuleEditorSnapshot {
+  id: string;
+  name: string;
+  enabled: boolean;
+  graph: RuleGraph;
+}
+
+export interface RuleEditorSession {
+  snapshot(): RuleEditorSnapshot;
+  apply(draft: RuleDraft): void;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AiChatService {
   private readonly http = inject(HttpClient);
@@ -33,9 +45,13 @@ export class AiChatService {
   private readonly t = inject(TranslateService);
   private readonly refreshStatus = new Subject<void>();
   private generation = 0;
+  private editorGeneration = 0;
+  private ruleEditor: RuleEditorSession | null = null;
+  private ruleHistory: { role: 'user' | 'assistant'; text: string }[] = [];
   readonly available = signal(false);
   readonly statusError = signal('');
   readonly opened = signal(false);
+  readonly ruleEditorActive = signal(false);
   readonly lines = signal<{ from: 'me' | 'ai' | 'note'; text: string }[]>([]);
   readonly draft = signal('');
   readonly sending = signal(false);
@@ -56,6 +72,10 @@ export class AiChatService {
       this.available.set(false);
       this.statusError.set('');
       this.opened.set(false);
+      this.ruleEditor = null;
+      this.editorGeneration++;
+      this.ruleHistory = [];
+      this.ruleEditorActive.set(false);
       this.lines.set([]);
       this.draft.set('');
       this.pending.set(null);
@@ -114,12 +134,68 @@ export class AiChatService {
     if (this.available() || this.job()) this.opened.update((open) => !open);
   }
 
+  openRuleEditor(editor: RuleEditorSession): void {
+    if (!this.available()) return;
+    if (this.ruleEditor !== editor) {
+      this.editorGeneration++;
+      this.ruleEditor = editor;
+      this.ruleHistory = [];
+      this.lines.update((lines) => [...lines, { from: 'note', text: this.t.instant('ai.ruleEditorStarted') }]);
+    }
+    this.pending.set(null);
+    this.ruleProposal.set(null);
+    this.ruleEditorActive.set(true);
+    this.opened.set(true);
+  }
+
+  closeRuleEditor(editor?: RuleEditorSession): void {
+    if (editor && this.ruleEditor !== editor) return;
+    this.ruleEditor = null;
+    this.editorGeneration++;
+    this.ruleHistory = [];
+    this.ruleEditorActive.set(false);
+  }
+
   async send(): Promise<void> {
     const text = this.draft().trim();
     if (!text || !this.canSend()) return;
     this.lines.update((lines) => [...lines, { from: 'me', text }]);
     this.draft.set('');
-    await this.request({ message: text });
+    const editor = this.ruleEditor;
+    if (editor) {
+      await this.requestRuleEdit(text, editor);
+    } else {
+      await this.request({ message: text });
+    }
+  }
+
+  private async requestRuleEdit(message: string, editor: RuleEditorSession): Promise<void> {
+    const generation = this.generation;
+    const editorGeneration = this.editorGeneration;
+    const snapshot = structuredClone(editor.snapshot());
+    this.sending.set(true);
+    try {
+      const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', {
+        message,
+        ruleEditor: { name: snapshot.name, enabled: snapshot.enabled, graph: snapshot.graph, history: this.ruleHistory.slice(-12) },
+      }));
+      if (generation !== this.generation || editorGeneration !== this.editorGeneration || this.ruleEditor !== editor) return;
+      if (JSON.stringify(editor.snapshot()) !== JSON.stringify(snapshot)) {
+        this.ruleHistory = [];
+        this.lines.update((lines) => [...lines, { from: 'note', text: this.t.instant('ai.ruleEditorChanged') }]);
+        return;
+      }
+      this.lines.update((lines) => [...lines, { from: 'ai', text: reply.reply }]);
+      this.ruleHistory.push({ role: 'user', text: message }, { role: 'assistant', text: reply.reply });
+      this.ruleHistory = this.ruleHistory.slice(-12);
+      if (reply.ruleDraft?.graph && reply.ruleDraft.name) editor.apply(reply.ruleDraft);
+    } catch (e) {
+      if (generation === this.generation && editorGeneration === this.editorGeneration && this.ruleEditor === editor) {
+        this.lines.update((lines) => [...lines, { from: 'note', text: this.failure(e) }]);
+      }
+    } finally {
+      if (generation === this.generation) this.sending.set(false);
+    }
   }
 
   async confirm(): Promise<void> {

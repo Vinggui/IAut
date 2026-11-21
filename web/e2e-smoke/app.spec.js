@@ -191,6 +191,12 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/ai/chat') {
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
+      if (body.ruleEditor) {
+        state.draftRequests.push(body);
+        return state.ruleDraftError
+          ? send(route, 502, { error: state.ruleDraftError })
+          : send(route, 200, { reply: state.ruleDraft?.clarification || state.ruleDraft?.reply || 'Draft updated.', ruleDraft: state.ruleDraft });
+      }
       if (body.saveConfirmation) {
         state.aiRuleSaves.push(body.saveConfirmation);
         return send(route, 200, { reply: 'Automation saved disabled for review in the editor.' });
@@ -1009,9 +1015,9 @@ test('rule editor: solar location denial shows the fallback and allows manual co
   await expect(page.getByTestId('solar-fallback')).toHaveCount(0);
 });
 
-test('rule editor: generate an AI draft, inspect its simulation, then save disabled', async ({ page }) => {
+test('rule editor: discuss and refine an unsaved rule through AI chat', async ({ page }, info) => {
   const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };
+  state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };
   state.ruleDraft = {
     name: 'Turn on the lamp',
     graph: {
@@ -1028,22 +1034,101 @@ test('rule editor: generate an AI draft, inspect its simulation, then save disab
   };
   await seedSession(page);
   await page.goto('/rules/new');
-  await expect(page.getByTestId('rule-generate-draft')).toBeVisible();
-  await page.getByTestId('rule-draft-prompt').fill('When brightness is above 40, turn on the lamp.');
-  await page.getByTestId('rule-generate-draft').click();
-  await expect(page.getByTestId('rule-draft-result')).toContainText('Turn on the lamp');
-  await expect(page.getByTestId('rule-draft-result')).toContainText('would set dummy/lamp.switch=on');
-  expect(state.draftRequests).toEqual([{ description: 'When brightness is above 40, turn on the lamp.' }]);
-  await page.getByTestId('rule-use-draft').click();
+  await expect(page.getByTestId('rule-draft-prompt')).toHaveCount(0);
+  await page.getByTestId('rule-ai-assistant').click();
+  await page.getByTestId('ai-message').fill('When brightness is above 40, turn on the lamp.');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Draft updated.');
+  expect(state.draftRequests[0]).toMatchObject({
+    message: 'When brightness is above 40, turn on the lamp.',
+    ruleEditor: { name: '', enabled: false, graph: { nodes: [], edges: [] }, history: [] },
+  });
+  expect(state.saved).toEqual([]);
+  if (info.project.name === 'desktop') {
+    const node = await page.getByTestId('node-n1').boundingBox();
+    const panel = await page.getByTestId('ai-chat-panel').boundingBox();
+    expect(node.x + node.width).toBeLessThanOrEqual(panel.x);
+  }
+  await page.getByTestId('ai-chat-close').click();
   await expect(page.getByTestId('rule-name')).toHaveValue('Turn on the lamp');
   await expect(page.getByTestId('node-n1')).toBeVisible();
   await expect(page.getByTestId('node-n2')).toBeVisible();
+  state.ruleDraft.graph.nodes[1].data.value = 'off';
+  state.ruleDraft.reply = 'Changed the lamp to off.';
+  await page.getByTestId('rule-ai-assistant').click();
+  await page.getByTestId('ai-message').fill('Make it turn off instead.');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Changed the lamp to off.');
+  expect(state.draftRequests[1].ruleEditor).toMatchObject({
+    name: 'Turn on the lamp',
+    graph: { nodes: [{ id: 'n1' }, { id: 'n2', data: { value: 'on' } }] },
+    history: [{ role: 'user', text: 'When brightness is above 40, turn on the lamp.' }, { role: 'assistant', text: 'Draft updated.' }],
+  });
+  await page.getByTestId('ai-chat-close').click();
+  await expect(page.getByTestId('node-n2')).toContainText('off');
   await page.getByTestId('rule-test').click();
   await expect(page.getByTestId('steps')).toContainText('would set dummy/lamp.switch=on');
   await page.getByTestId('rule-save').click();
   await expect.poll(() => state.saved.length).toBe(1);
   expect(state.saved[0]).toMatchObject({ name: 'Turn on the lamp', enabled: false });
   expect(state.saved[0].graph.edges).toEqual([{ from: 'n1', to: 'n2' }]);
+  expect(state.saved[0].graph.nodes[1].data.value).toBe('off');
+  await expect(page).toHaveURL(/\/rules\/r1$/);
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-rule-context')).toHaveCount(0);
+});
+
+test('rule editor: AI does not overwrite edits made while it is responding', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };
+  state.rules = [structuredClone({ ...demoRule, enabled: true })];
+  state.ruleDraft = { name: 'AI replacement', graph: structuredClone(demoRule.graph) };
+  await seedSession(page);
+  await page.goto('/rules/r1');
+  await page.getByTestId('rule-ai-assistant').click();
+  await page.getByTestId('ai-message').fill('Edit the existing rule.');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Draft updated.');
+  expect(state.draftRequests[0].ruleEditor).toMatchObject({ name: 'Evening light', enabled: true, graph: demoRule.graph });
+  await page.getByTestId('ai-chat-close').click();
+  await expect(page.getByTestId('rule-name')).toHaveValue('AI replacement');
+  await expect(page.getByRole('switch', { name: 'Enabled' })).toBeChecked();
+  expect(state.saved).toEqual([]);
+  state.aiChatDelay = 1200;
+  await page.getByTestId('rule-ai-assistant').click();
+  await page.getByTestId('ai-message').fill('Change this rule again.');
+  await page.getByTestId('ai-send').click();
+  await page.getByTestId('ai-chat-close').click();
+  await page.getByTestId('rule-name').fill('My manual edit');
+  await expect(page.getByTestId('ai-chat-toggle')).toBeVisible();
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The rule changed while the assistant was working');
+  await page.getByTestId('ai-chat-close').click();
+  await expect(page.getByTestId('rule-name')).toHaveValue('My manual edit');
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+  expect(state.saved).toEqual([]);
+});
+
+test('rule editor: leaving and reopening the assistant discards its pending edit', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true, local: { endpoint: 'http://ollama.test:11434', model: 'test' } };
+  state.ruleDraft = { name: 'Old response', graph: structuredClone(demoRule.graph) };
+  state.aiChatDelay = 1200;
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('rule-ai-assistant').click();
+  await page.getByTestId('ai-message').fill('Create a rule.');
+  await page.getByTestId('ai-send').click();
+  await page.getByRole('button', { name: 'Exit rule editing' }).click();
+  await page.getByTestId('ai-chat-close').click();
+  await page.getByTestId('rule-ai-assistant').click();
+  await expect(page.getByTestId('ai-send')).toBeDisabled();
+  await expect.poll(() => state.draftRequests.length).toBe(1);
+  await page.getByTestId('ai-message').fill('Something else');
+  await expect(page.getByTestId('ai-send')).toBeEnabled();
+  await page.getByTestId('ai-chat-close').click();
+  await expect(page.getByTestId('rule-name')).toHaveValue('');
+  await expect(page.getByTestId('node-n1')).toHaveCount(0);
 });
 
 test('rule editor: loads an existing rule, drags a block and removes a link', async ({ page }) => {
@@ -1644,20 +1729,20 @@ test('global AI chat: guests cannot see chat or poll availability', async ({ pag
   expect(state.aiStatusRequests).toBe(0);
 });
 
-test('rule editor: AI authoring appears only with a configured local model', async ({ page }) => {
+test('rule editor: AI assistant requires a connected local model', async ({ page }) => {
   const state = await mockKernel(page);
   await seedSession(page);
   await page.goto('/rules/new');
   await expect(page.getByTestId('add-trigger.time')).toBeVisible();
   await expect(page.getByTestId('add-action.ai')).toHaveCount(0);
-  await expect(page.getByTestId('rule-generate-draft')).toHaveCount(0);
+  await expect(page.getByTestId('rule-ai-assistant')).toBeDisabled();
 
-  state.ai = { ...state.ai, mode: 'local', localConfigured: true, local: { endpoint: 'http://127.0.0.1:11434', model: '' } };
+  state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true, local: { endpoint: 'http://127.0.0.1:11434', model: '' } };
   await page.goto('/rules/new');
-  await expect(page.getByTestId('rule-generate-draft')).toHaveCount(0);
+  await expect(page.getByTestId('rule-ai-assistant')).toBeDisabled();
   state.ai.local.model = 'qwen';
   await page.goto('/rules/new');
-  await expect(page.getByTestId('rule-generate-draft')).toBeVisible();
+  await expect(page.getByTestId('rule-ai-assistant')).toBeEnabled();
   await page.getByTestId('rule-name').fill('Ask AI');
   await page.getByTestId('add-trigger.time').click();
   await page.getByTestId('add-action.ai').click();

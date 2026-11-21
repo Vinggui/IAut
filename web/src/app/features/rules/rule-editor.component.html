@@ -1,4 +1,4 @@
-<section class="page editor">
+<section class="page editor" [class.with-assistant]="chat.ruleEditorActive() && chat.opened()">
   <header class="page-header">
     <a mat-icon-button routerLink="/rules" [attr.aria-label]="'common.back' | translate"><mat-icon>arrow_back</mat-icon></a>
     <h1 class="iaut-headline">{{ (id() === 'new' ? 'rules.newTitle' : 'rules.editTitle') | translate }}</h1>
@@ -19,51 +19,14 @@
       <button mat-flat-button type="button" (click)="init()">{{ 'common.retry' | translate }}</button>
     </div>
   } @else {
-    @if (aiReady()) {
-      <section class="ai-draft" [attr.aria-label]="'rules.draftTitle' | translate">
-        <label for="ai-rule-description">{{ 'rules.draftPrompt' | translate }}</label>
-        <textarea id="ai-rule-description" rows="2" maxlength="2000" [value]="draftPrompt()"
-          (input)="draftPrompt.set($any($event.target).value)" [placeholder]="'rules.draftPromptHint' | translate"
-          data-testid="rule-draft-prompt"></textarea>
-        <button mat-stroked-button type="button" [disabled]="drafting() || !draftPrompt().trim()"
-          (click)="generateDraft()" data-testid="rule-generate-draft">
-          @if (drafting()) { <mat-spinner diameter="18" /> }
-          @else { <mat-icon>auto_awesome</mat-icon> }
-          {{ (drafting() ? 'rules.drafting' : 'rules.generateDraft') | translate }}
-        </button>
-        @if (draftError()) { <p class="draft-error" role="alert" data-testid="rule-draft-error">{{ draftError() }}</p> }
-      </section>
-    }
-    @if (draft(); as suggestion) {
-      @if (suggestion.clarification) {
-        <section class="draft-result" role="status" data-testid="rule-draft-clarification">
-          <mat-icon>help_outline</mat-icon>
-          <p>{{ suggestion.clarification }}</p>
-          <button mat-button type="button" (click)="dismissDraft()">{{ 'common.close' | translate }}</button>
-        </section>
-      } @else if (suggestion.graph) {
-        <section class="draft-result" aria-live="polite" data-testid="rule-draft-result">
-          <div>
-            <h2>{{ suggestion.name }}</h2>
-            <p>{{ 'rules.draftNotSaved' | translate }}</p>
-            <ol>
-              @for (step of suggestion.preview ?? []; track $index) {
-                <li>{{ label(step.type) | translate }}@if (step.detail) { — {{ step.detail }} }</li>
-              }
-            </ol>
-          </div>
-          <div class="draft-actions">
-            <button mat-button type="button" (click)="dismissDraft()">{{ 'common.close' | translate }}</button>
-            <button mat-flat-button type="button" (click)="useDraft()" data-testid="rule-use-draft">
-              <mat-icon>edit</mat-icon>{{ 'rules.draftUse' | translate }}
-            </button>
-          </div>
-        </section>
-      }
-    }
     <div class="toolbar">
       <input class="name" [value]="name()" (input)="rename($any($event.target).value)" [placeholder]="'rules.name' | translate" [attr.aria-label]="'rules.name' | translate" data-testid="rule-name" maxlength="80" />
       <mat-slide-toggle [checked]="enabled()" (change)="setEnabled($event.checked)">{{ 'rules.enabled' | translate }}</mat-slide-toggle>
+      <button mat-stroked-button type="button" (click)="openAssistant()" [disabled]="!aiReady() || !chat.available()"
+        [attr.title]="(!aiReady() || !chat.available() ? 'rules.assistantUnavailable' : 'rules.assistantHint') | translate"
+        data-testid="rule-ai-assistant">
+        <mat-icon>auto_awesome</mat-icon>{{ 'rules.aiAssistant' | translate }}
+      </button>
       <span class="spacer"></span>
       <div class="actions">
       <button mat-stroked-button type="button" [disabled]="testing() || nodes().length === 0" (click)="test()" data-testid="rule-test">
@@ -74,6 +37,9 @@
       </button>
       </div>
     </div>
+    @if (!aiReady() || !chat.available()) {
+      <p class="hint">{{ 'rules.assistantUnavailable' | translate }}</p>
+    }
 
     <div class="palette" role="toolbar" [attr.aria-label]="'rules.palette' | translate">
       @for (b of blocks(); track b.type) {

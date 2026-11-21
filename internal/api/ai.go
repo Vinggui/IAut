@@ -172,9 +172,10 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 }
 
 type chatIn struct {
-	Message          string `json:"message"`
-	Confirmation     string `json:"confirmation,omitempty"`
-	SaveConfirmation string `json:"saveConfirmation,omitempty"`
+	Message          string             `json:"message"`
+	Confirmation     string             `json:"confirmation,omitempty"`
+	SaveConfirmation string             `json:"saveConfirmation,omitempty"`
+	RuleEditor       *ruleEditorContext `json:"ruleEditor,omitempty"`
 }
 
 func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
@@ -188,6 +189,30 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 	}
 	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && in.SaveConfirmation == "" && (m == "" || len(m) > 4000) {
 		fail(w, 400, "message is required (max 4000 characters)")
+		return
+	}
+	if in.RuleEditor != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		if p.User.Role != store.RoleAdmin {
+			fail(w, 403, "rule editing requires an administrator")
+			return
+		}
+		if in.Confirmation != "" || in.SaveConfirmation != "" {
+			fail(w, 400, "rule editing cannot include a confirmation")
+			return
+		}
+		draft, status, err := s.generateRuleDraftWithContext(r.Context(), p, in.Message, in.RuleEditor)
+		if err != nil {
+			fail(w, status, err.Error())
+			return
+		}
+		reply := draft.Reply
+		if draft.Clarification != "" {
+			reply = draft.Clarification
+		} else if reply == "" {
+			reply = "Rule draft updated. Review the unsaved changes in the editor."
+		}
+		write(w, 200, aiReply{Reply: reply, RuleDraft: &draft})
 		return
 	}
 	token, key, ip := bearer(r), r.Header.Get(DeviceHeader), clientIP(r)

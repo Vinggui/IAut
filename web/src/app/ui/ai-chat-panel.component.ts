@@ -17,13 +17,19 @@ import { AiChatService } from '../core/ai-chat.service';
   template: `
     @if (chat.opened()) {
       <section id="global-ai-chat" class="panel" role="dialog" aria-labelledby="ai-chat-title"
-        cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="close($event)" data-testid="ai-chat-panel">
+        [cdkTrapFocus]="!chat.ruleEditorActive()" [cdkTrapFocusAutoCapture]="true" (keydown.escape)="close($event)" data-testid="ai-chat-panel">
         <header>
           <h2 id="ai-chat-title">{{ 'ai.chatTitle' | translate }}</h2>
           <button mat-icon-button (click)="chat.opened.set(false)" [attr.aria-label]="'ai.closeChat' | translate" data-testid="ai-chat-close">
             <mat-icon>close</mat-icon>
           </button>
         </header>
+        @if (chat.ruleEditorActive()) {
+          <div class="rule-context" data-testid="ai-rule-context">
+            <span>{{ 'ai.ruleEditorHint' | translate }}</span>
+            <button mat-button type="button" (click)="chat.closeRuleEditor()">{{ 'ai.ruleEditorExit' | translate }}</button>
+          </div>
+        }
         <div class="log" #log role="log" aria-live="polite" data-testid="ai-log">
           @if (chat.lines().length === 0) { <p class="hint">{{ 'ai.chatEmpty' | translate }}</p> }
           @for (line of chat.lines(); track $index) {
@@ -86,7 +92,7 @@ import { AiChatService } from '../core/ai-chat.service';
         <form class="compose" (submit)="$event.preventDefault(); chat.send()">
           <mat-form-field subscriptSizing="dynamic" class="message">
             <mat-label>{{ 'ai.message' | translate }}</mat-label>
-            <input matInput [ngModel]="chat.draft()" (ngModelChange)="chat.draft.set($event)" name="message" maxlength="4000"
+            <input matInput [ngModel]="chat.draft()" (ngModelChange)="chat.draft.set($event)" name="message" [attr.maxlength]="chat.ruleEditorActive() ? 2000 : 4000"
               autocomplete="off" cdkFocusInitial data-testid="ai-message" />
           </mat-form-field>
           <button mat-icon-button type="submit" [disabled]="!chat.canSend() || !chat.draft().trim()" [attr.aria-label]="'ai.send' | translate" data-testid="ai-send">
@@ -114,6 +120,7 @@ import { AiChatService } from '../core/ai-chat.service';
       border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
     .rule-node { margin: 0.5rem 0; padding: 0.5rem; border-radius: 8px; background: var(--mat-sys-surface-container-high); }
     .rule-node pre { white-space: pre-wrap; margin: 0.25rem 0 0; }
+    .rule-context { display: flex; align-items: center; gap: 0.5rem; color: var(--mat-sys-on-surface-variant); }
     .compose { display: flex; gap: 0.5rem; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
     .message { flex: 1; min-width: 0; }
     @media (max-width: 599px) { .panel { border-left: 0; } }

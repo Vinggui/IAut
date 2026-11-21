@@ -1,8 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
@@ -12,8 +11,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
+import { AiChatService, RuleEditorSession } from '../../core/ai-chat.service';
 import { AiConfig, BlockType, Device, Rule, RuleDraft, RuleEdge, RuleGraph, RuleNode, RuleStep } from '../../core/models';
-import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 export const NODE_W = 200;
@@ -54,7 +53,7 @@ export class RuleEditorComponent implements OnInit {
 
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
-  private readonly dialog = inject(MatDialog);
+  protected readonly chat = inject(AiChatService);
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
 
@@ -70,11 +69,7 @@ export class RuleEditorComponent implements OnInit {
   protected readonly failed = signal(false);
   protected readonly saving = signal(false);
   protected readonly testing = signal(false);
-  protected readonly drafting = signal(false);
   protected readonly dirty = signal(false);
-  protected readonly draftPrompt = signal('');
-  protected readonly draft = signal<RuleDraft | null>(null);
-  protected readonly draftError = signal('');
   protected readonly locating = signal(false);
   protected readonly locationError = signal('');
 
@@ -109,6 +104,18 @@ export class RuleEditorComponent implements OnInit {
   private readonly canvasEl = viewChild<ElementRef<HTMLElement>>('canvas');
   private suppressClick = false;
   private drag: { id: string; px: number; py: number; nx: number; ny: number; moved: boolean } | null = null;
+  private readonly editorSession: RuleEditorSession = {
+    snapshot: () => ({ id: this.id(), name: this.name(), enabled: this.enabled(), graph: this.graph() }),
+    apply: (draft) => this.applyAssistantDraft(draft),
+  };
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.chat.closeRuleEditor(this.editorSession));
+    effect((onCleanup) => {
+      this.id();
+      onCleanup(() => this.chat.closeRuleEditor(this.editorSession));
+    });
+  }
 
   ngOnInit(): void {
     void this.init();
@@ -498,38 +505,13 @@ export class RuleEditorComponent implements OnInit {
     }
   }
 
-  protected async generateDraft(): Promise<void> {
-    const description = this.draftPrompt().trim();
-    if (!description || this.drafting()) return;
-    this.drafting.set(true);
-    this.draft.set(null);
-    this.draftError.set('');
-    try {
-      this.draft.set(await firstValueFrom(
-        this.http.post<RuleDraft>('/api/v1/rules/draft', { description }),
-      ));
-    } catch (e) {
-      this.draftError.set(this.apiMessage(e));
-    } finally {
-      this.drafting.set(false);
-    }
+  protected openAssistant(): void {
+    this.chat.openRuleEditor(this.editorSession);
   }
 
-  protected async useDraft(): Promise<void> {
-    const draft = this.draft();
+  private applyAssistantDraft(draft: RuleDraft): void {
     if (!draft?.graph || !draft.name) return;
-    if (this.nodes().length > 0) {
-      const confirmed = await firstValueFrom(this.dialog.open(ConfirmDialogComponent, {
-        data: {
-          title: this.t.instant('rules.draftReplaceTitle'),
-          message: this.t.instant('rules.draftReplaceMessage'),
-          confirm: this.t.instant('rules.draftUse'),
-        },
-      }).afterClosed());
-      if (!confirmed) return;
-    }
     this.name.set(draft.name);
-    this.enabled.set(false);
     this.nodes.set(draft.graph.nodes);
     this.edges.set(draft.graph.edges);
     this.selected.set(null);
@@ -537,11 +519,6 @@ export class RuleEditorComponent implements OnInit {
     this.connecting.set(null);
     this.steps.set(draft.preview ?? null);
     this.dirty.set(true);
-    this.draft.set(null);
-  }
-
-  protected dismissDraft(): void {
-    this.draft.set(null);
   }
 
   protected async save(): Promise<void> {

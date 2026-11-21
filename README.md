@@ -122,21 +122,24 @@ Fixed-time rules retain their
 existing kernel-time-zone behavior. Verify your clock, location, and time zone
 before enabling a solar rule; do not rely on it for safety-critical control.
 
-With a configured local AI model, administrators can describe an automation in
-natural language and generate a **draft** in the editor. IAUT validates its graph
-and device references, then runs the existing dry-run simulator; it never sends
-commands during generation or preview. Review the proposed blocks and simulation,
-load the draft into the visual editor, make any corrections, and **Save** it
-yourself. Generated rules start disabled and are not persisted until you save;
-enable one only after reviewing and testing it. If the description is ambiguous,
-the model can ask for clarification instead of guessing.
+With a configured and connected local AI model, administrators can open **AI
+assistant** in a new or existing rule. Discuss the rule in chat and the assistant
+updates the unsaved graph in the editor. It can ask questions or explain the rule
+without changing it. The editor sends the current graph and recent rule conversation
+to the local model on each request; unrelated global chat is not sent. If you edit
+the graph while a response is pending, that response is not applied. Review and test
+the changes, then **Save** them yourself. Existing rules keep their enabled state:
+saving an enabled rule changes the running automation.
 
-Drafting sends the request and the currently online device catalogue (identifiers,
-labels, IO types, values, and ranges) to the configured **local** model. External-only
-AI is not used. Supported generated blocks are state/time triggers, state/if-else
-conditions, command actions, and delays. Button actions and AI prompt blocks are
-not generated. Rules saved manually in the editor execute with kernel authority
-when enabled; a generated draft is not itself a permission boundary.
+Editor assistance includes known offline devices and supports AI prompt blocks and
+branch merges in addition to the usual triggers, conditions, commands and delays.
+An action reached by multiple active paths runs once per path.
+IAUT validates the resulting graph and device references, and simulates it without
+sending commands. Button actions are not generated. External-only AI is not used.
+The model sees the device catalogue (identifiers, labels, IO types, values and
+ranges); values for offline devices may be stale. Rules saved manually in the editor
+execute with kernel authority when enabled; a generated draft is not itself a
+permission boundary.
 
 Administrators can also ask web chat or a linked Telegram bot (including a voice
 message) to create a persistent automation. The assistant shows every block and link,
