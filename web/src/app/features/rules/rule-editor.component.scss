@@ -36,6 +36,10 @@
 .skeletons { display: grid; gap: var(--iaut-space-2); }
 .unsaved { color: var(--mat-sys-tertiary); font: var(--mat-sys-label-large); }
 .hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); margin: 0.25rem 0; }
+.location-advanced {
+  summary { cursor: pointer; }
+  label { margin-top: var(--iaut-space-2); }
+}
 
 input, select, textarea {
   box-sizing: border-box;

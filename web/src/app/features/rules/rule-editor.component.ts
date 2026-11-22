@@ -70,8 +70,11 @@ export class RuleEditorComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly testing = signal(false);
   protected readonly dirty = signal(false);
-  protected readonly locating = signal(false);
-  protected readonly locationError = signal('');
+  private readonly locationRequests = new Map<string, { timer: number }>();
+  protected readonly locatingNodes = signal<Set<string>>(new Set());
+  private readonly locationErrors = signal<Record<string, string>>({});
+  protected readonly locating = computed(() => this.locatingNodes().has(this.selected() ?? ''));
+  protected readonly locationError = computed(() => this.locationErrors()[this.selected() ?? ''] ?? '');
 
   protected readonly name = signal('');
   protected readonly enabled = signal(false);
@@ -110,7 +113,10 @@ export class RuleEditorComponent implements OnInit {
   };
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.chat.closeRuleEditor(this.editorSession));
+    inject(DestroyRef).onDestroy(() => {
+      for (const id of this.locationRequests.keys()) this.cancelLocationRequest(id);
+      this.chat.closeRuleEditor(this.editorSession);
+    });
     effect((onCleanup) => {
       this.id();
       onCleanup(() => this.chat.closeRuleEditor(this.editorSession));
@@ -218,12 +224,13 @@ export class RuleEditorComponent implements OnInit {
   }
 
   protected select(id: string | null): void {
-    if (this.selected() !== id) this.locationError.set('');
     this.selected.set(id);
     this.selectedEdge.set(null);
   }
 
   protected removeNode(id: string): void {
+    this.cancelLocationRequest(id);
+    this.setLocationError(id, '');
     this.nodes.update((l) => l.filter((n) => n.id !== id));
     this.edges.update((l) => l.filter((e) => e.from !== id && e.to !== id));
     this.selected.set(null);
@@ -252,6 +259,7 @@ export class RuleEditorComponent implements OnInit {
 
   protected setData(key: string, value: string): void {
     const id = this.selected();
+    if (id && (key === 'latitude' || key === 'longitude')) this.setLocationError(id, '');
     this.nodes.update((l) =>
       l.map((n) => {
         if (n.id !== id) {
@@ -271,7 +279,8 @@ export class RuleEditorComponent implements OnInit {
   protected setTimeKind(kind: string): void {
     const node = this.node();
     if (!node) return;
-    this.locationError.set('');
+    this.setLocationError(node.id, '');
+    if (kind === 'fixed') this.cancelLocationRequest(node.id);
     this.setData('time', kind === 'fixed' ? '07:00' : kind);
     if (kind !== 'fixed' && !node.data['timezone']) {
       this.setData('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || '');
@@ -283,18 +292,30 @@ export class RuleEditorComponent implements OnInit {
 
   protected detectLocation(): void {
     const node = this.node();
-    if (!node || this.locating()) return;
-    this.locationError.set('');
+    if (!node || this.locationRequests.has(node.id)) return;
+    this.setLocationError(node.id, '');
     if (!navigator.geolocation) {
-      this.locationError.set(this.t.instant('rules.locationUnavailable'));
+      this.setLocationError(node.id, this.t.instant('rules.locationUnavailable'));
       return;
     }
-    this.locating.set(true);
     const id = node.id;
     const latitude = node.data['latitude'];
     const longitude = node.data['longitude'];
+    const request = { timer: 0 };
+    const fail = () => {
+      if (this.locationRequests.get(id) !== request) return;
+      this.cancelLocationRequest(id);
+      const current = this.nodes().find((n) => n.id === id);
+      if (current && current.data['latitude'] === latitude && current.data['longitude'] === longitude) {
+        this.setLocationError(id, this.t.instant('rules.locationUnavailable'));
+      }
+    };
+    request.timer = window.setTimeout(fail, 15000);
+    this.locationRequests.set(id, request);
+    this.locatingNodes.update((nodes) => new Set(nodes).add(id));
     navigator.geolocation.getCurrentPosition((position) => {
-      this.locating.set(false);
+      if (this.locationRequests.get(id) !== request) return;
+      this.cancelLocationRequest(id);
       const current = this.nodes().find((n) => n.id === id);
       if (!current || current.data['latitude'] !== latitude || current.data['longitude'] !== longitude ||
         (current.data['time'] !== 'sunrise' && current.data['time'] !== 'sunset')) return;
@@ -302,10 +323,27 @@ export class RuleEditorComponent implements OnInit {
         ...n, data: { ...n.data, latitude: position.coords.latitude.toFixed(4), longitude: position.coords.longitude.toFixed(4) },
       } : n));
       this.touch();
-    }, () => {
-      this.locating.set(false);
-      if (this.selected() === id) this.locationError.set(this.t.instant('rules.locationUnavailable'));
-    }, { timeout: 10000, maximumAge: 600000 });
+    }, fail, { timeout: 10000, maximumAge: 600000 });
+  }
+
+  private cancelLocationRequest(id: string): void {
+    const request = this.locationRequests.get(id);
+    if (request) window.clearTimeout(request.timer);
+    this.locationRequests.delete(id);
+    this.locatingNodes.update((nodes) => {
+      const next = new Set(nodes);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  private setLocationError(id: string, error: string): void {
+    this.locationErrors.update((errors) => {
+      const next = { ...errors };
+      if (error) next[id] = error;
+      else delete next[id];
+      return next;
+    });
   }
 
   protected toggleDay(day: string): void {
@@ -511,6 +549,8 @@ export class RuleEditorComponent implements OnInit {
 
   private applyAssistantDraft(draft: RuleDraft): void {
     if (!draft?.graph || !draft.name) return;
+    for (const id of this.locationRequests.keys()) this.cancelLocationRequest(id);
+    this.locationErrors.set({});
     this.name.set(draft.name);
     this.nodes.set(draft.graph.nodes);
     this.edges.set(draft.graph.edges);

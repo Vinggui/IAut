@@ -93,6 +93,10 @@ update live over `GET /api/v1/events` (Server-Sent Events). Admins can place a d
 users only see and control devices their grants allow. With the dummy driver enabled you get a
 `dummy-1` lamp to try it.
 
+Driver authors can develop drivers in separate repositories. See the
+[driver development guide](docs/driver-development.md) for the gRPC contract,
+local configuration, and the language-independent protocol checker.
+
 ### Automations
 
 Admins get an **Automations** page with a visual editor. Add blocks (*When a value changes*,
@@ -103,10 +107,11 @@ an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trig
 one second. Rules act with the kernel's authority, so only admins can manage them
 (`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
 
-The **At a time** block also supports **Sunrise** and **Sunset**. The editor can
-request the current browser device's location; use that option while at home and
-confirm the home's time zone, or enter the home's latitude, longitude and IANA
-time zone manually. Browser location access requires permission and a secure
+The **At a time** block also supports **Sunrise** and **Sunset**. The editor
+automatically requests the browser device's location when either is selected.
+Allow access while at home; the browser's time zone is used. When editing remotely,
+check the home's location and time zone in the optional advanced settings. Browser
+location access requires permission and a secure
 context; the browser or operating system may use its own location services.
 IAUT stores the coordinates in the rule and calculates solar times locally, so it
 works offline and does not send coordinates to a solar API. Sunrise/sunset depend

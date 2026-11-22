@@ -28,11 +28,14 @@
         <mat-icon>auto_awesome</mat-icon>{{ 'rules.aiAssistant' | translate }}
       </button>
       <span class="spacer"></span>
+      @if (locatingNodes().size > 0) {
+        <span class="hint" role="status">{{ 'rules.locating' | translate }}</span>
+      }
       <div class="actions">
-      <button mat-stroked-button type="button" [disabled]="testing() || nodes().length === 0" (click)="test()" data-testid="rule-test">
+      <button mat-stroked-button type="button" [disabled]="testing() || nodes().length === 0 || locatingNodes().size > 0" (click)="test()" data-testid="rule-test">
         <mat-icon>science</mat-icon>{{ 'rules.test' | translate }}
       </button>
-      <button mat-flat-button type="button" [disabled]="saving()" (click)="save()" data-testid="rule-save">
+      <button mat-flat-button type="button" [disabled]="saving() || locatingNodes().size > 0" (click)="save()" data-testid="rule-save">
         <mat-icon>save</mat-icon>{{ 'common.save' | translate }}
       </button>
       </div>
@@ -131,21 +134,27 @@
                 </label>
               } @else {
                 <p class="hint">{{ 'rules.locationHint' | translate }}</p>
+                @if (n.data['latitude'] && n.data['longitude']) {
+                  <p class="hint" role="status" data-testid="solar-location-set">{{ 'rules.locationSet' | translate }}</p>
+                }
                 <button mat-stroked-button type="button" (click)="detectLocation()" [disabled]="locating()" data-testid="detect-location">
                   @if (locating()) { <mat-spinner diameter="18" /> }
                   {{ (locating() ? 'rules.locating' : 'rules.detectLocation') | translate }}
                 </button>
                 @if (locationError()) { <p class="draft-error" role="alert">{{ locationError() }}</p> }
-                <label>{{ 'rules.latitude' | translate }}
-                  <input type="number" min="-90" max="90" step="any" [value]="n.data['latitude'] ?? ''" (input)="setData('latitude', $any($event.target).value)" data-testid="f-latitude" />
-                </label>
-                <label>{{ 'rules.longitude' | translate }}
-                  <input type="number" min="-180" max="180" step="any" [value]="n.data['longitude'] ?? ''" (input)="setData('longitude', $any($event.target).value)" data-testid="f-longitude" />
-                </label>
-                <label>{{ 'rules.timezone' | translate }}
-                  <input type="text" [value]="n.data['timezone'] ?? ''" (input)="setData('timezone', $any($event.target).value)" placeholder="America/New_York" data-testid="f-timezone" />
-                </label>
-                @if (!n.data['latitude'] && !n.data['longitude']) {
+                <details class="location-advanced">
+                  <summary>{{ 'rules.locationAdvanced' | translate }}</summary>
+                  <label>{{ 'rules.latitude' | translate }}
+                    <input type="number" min="-90" max="90" step="any" [value]="n.data['latitude'] ?? ''" (input)="setData('latitude', $any($event.target).value)" data-testid="f-latitude" />
+                  </label>
+                  <label>{{ 'rules.longitude' | translate }}
+                    <input type="number" min="-180" max="180" step="any" [value]="n.data['longitude'] ?? ''" (input)="setData('longitude', $any($event.target).value)" data-testid="f-longitude" />
+                  </label>
+                  <label>{{ 'rules.timezone' | translate }}
+                    <input type="text" [value]="n.data['timezone'] ?? ''" (input)="setData('timezone', $any($event.target).value)" placeholder="America/New_York" data-testid="f-timezone" />
+                  </label>
+                </details>
+                @if (!locating() && !n.data['latitude'] && !n.data['longitude']) {
                   <p class="hint" role="status" data-testid="solar-fallback">{{ 'rules.solarFallback' | translate }}</p>
                 }
               }

@@ -329,6 +329,27 @@ async function login(page, name = 'root', password = 'password1') {
   await expect(page.getByTestId('login-submit')).toHaveCount(0, { timeout: 8000 }).catch(() => {});
 }
 
+test('header: user badge is centered in the toolbar and opens its menu', async ({ page }, info) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  if (info.project.name === 'phone') {
+    await expect(page.locator('app-avatar-button')).toBeHidden();
+    return;
+  }
+  const toolbar = page.locator('mat-toolbar-row');
+  const button = page.locator('app-avatar-button button');
+  const badge = button.locator('.circleStyle');
+  await expect(badge).toBeVisible();
+  const barBox = await toolbar.boundingBox();
+  const buttonBox = await button.boundingBox();
+  const badgeBox = await badge.boundingBox();
+  expect(Math.abs((badgeBox.y + badgeBox.height / 2) - (barBox.y + barBox.height / 2))).toBeLessThan(1);
+  expect(Math.abs((badgeBox.x + badgeBox.width / 2) - (buttonBox.x + buttonBox.width / 2))).toBeLessThan(1);
+  await button.click();
+  await expect(page.getByRole('menuitem', { name: /Logout/ })).toBeVisible();
+});
+
 test('first run shows setup, validates passwords, creates the admin and signs in', async ({ page }) => {
   await mockKernel(page, { setup: true });
   await page.goto('/');
@@ -979,6 +1000,8 @@ test('rule editor: sunrise and sunset use the detected home location', async ({ 
   await page.getByTestId('rule-name').fill('Evening light');
   await page.getByTestId('add-trigger.time').click();
   await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await expect(page.getByTestId('solar-location-set')).toBeVisible();
+  await page.getByText('Advanced location settings').click();
   await expect(page.getByTestId('f-latitude')).toHaveValue('51.4779');
   await expect(page.getByTestId('f-longitude')).toHaveValue('0.0000');
   await page.getByTestId('f-timezone').fill('Europe/London');
@@ -1010,9 +1033,84 @@ test('rule editor: solar location denial shows the fallback and allows manual co
   await page.getByTestId('f-time-kind').selectOption('sunrise');
   await expect(page.getByRole('alert')).toContainText('Location unavailable');
   await expect(page.getByTestId('solar-fallback')).toContainText('06:00');
+  await page.getByText('Advanced location settings').click();
   await page.getByTestId('f-latitude').fill('40.7128');
   await page.getByTestId('f-longitude').fill('-74.0060');
   await expect(page.getByTestId('solar-fallback')).toHaveCount(0);
+});
+
+test('rule editor: multiple automatic location requests do not block each other or save early', async ({ page }) => {
+  await mockKernel(page);
+  await page.addInitScript(() => {
+    window.locationRequests = [];
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition: (success) => window.locationRequests.push(success),
+    } });
+  });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await expect(page.getByTestId('rule-save')).toBeDisabled();
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunset');
+  await expect.poll(() => page.evaluate(() => window.locationRequests.length)).toBe(2);
+  await page.evaluate(() => window.locationRequests[1]({ coords: { latitude: 40, longitude: -74 } }));
+  await expect(page.getByTestId('solar-location-set')).toBeVisible();
+  await expect(page.getByTestId('rule-save')).toBeDisabled();
+  await page.getByTestId('node-n1').click();
+  await page.evaluate(() => window.locationRequests[0]({ coords: { latitude: 51, longitude: 0 } }));
+  await expect(page.getByTestId('solar-location-set')).toBeVisible();
+  await expect(page.getByTestId('rule-save')).toBeEnabled();
+  await page.getByText('Advanced location settings').click();
+  await expect(page.getByTestId('f-latitude')).toHaveValue('51.0000');
+  await page.getByTestId('node-n2').click();
+  await expect(page.getByTestId('f-latitude')).toHaveValue('40.0000');
+});
+
+test('rule editor: a deleted trigger ignores a late location response', async ({ page }) => {
+  await mockKernel(page);
+  await page.addInitScript(() => {
+    window.locationRequests = [];
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition: (success) => window.locationRequests.push(success),
+    } });
+  });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await page.getByTestId('node-delete').click();
+  await expect(page.getByTestId('rule-save')).toBeEnabled();
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunset');
+  await page.evaluate(() => window.locationRequests[0]({ coords: { latitude: 51, longitude: 0 } }));
+  await expect(page.getByTestId('rule-save')).toBeDisabled();
+  await page.evaluate(() => window.locationRequests[1]({ coords: { latitude: 40, longitude: -74 } }));
+  await expect(page.getByTestId('rule-save')).toBeEnabled();
+  await page.getByText('Advanced location settings').click();
+  await expect(page.getByTestId('f-latitude')).toHaveValue('40.0000');
+});
+
+test('rule editor: an unanswered location request times out and ignores a late response', async ({ page }) => {
+  await page.clock.install();
+  await mockKernel(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition: (success) => { window.locationSuccess = success; },
+    } });
+  });
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('f-time-kind').selectOption('sunrise');
+  await expect(page.getByTestId('rule-save')).toBeDisabled();
+  await page.clock.fastForward(15000);
+  await expect(page.getByRole('alert')).toContainText('Location unavailable');
+  await expect(page.getByTestId('solar-fallback')).toBeVisible();
+  await expect(page.getByTestId('rule-save')).toBeEnabled();
+  await page.evaluate(() => window.locationSuccess({ coords: { latitude: 51, longitude: 0 } }));
+  await expect(page.getByTestId('solar-location-set')).toHaveCount(0);
 });
 
 test('rule editor: discuss and refine an unsaved rule through AI chat', async ({ page }, info) => {

@@ -6,6 +6,7 @@ all: build
 build:
 	$(GO) build -o bin/iaut ./cmd/iaut
 	$(GO) build -o bin/dummy ./drivers/dummy
+	$(GO) build -o bin/iaut-driver-check ./cmd/iaut-driver-check
 
 # Regenerate gRPC code (needs buf, protoc-gen-go, protoc-gen-go-grpc on PATH)
 proto:

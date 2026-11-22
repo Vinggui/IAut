@@ -17,6 +17,8 @@ and drivers.
   with graph validation, preview, disabled saving, and confirmed activation for
   eligible Low-write/Low-or-Medium-read rules with a persistent execution guard.
 - Docker Compose installer with optional Ollama and Whisper services.
+- A local driver protocol checker and Go check library for independently developed
+  driver executables; these do not verify trust or sandbox drivers.
 
 Short timed AI sequences are also implemented and tested. They are short-lived
 device commands, not persistent automations or AI-generated automation graphs.
@@ -27,7 +29,7 @@ device commands, not persistent automations or AI-generated automation graphs.
 |---|---|
 | Real device integrations | Only the dummy driver exists in the new implementation. Add a Home Assistant bridge and MQTT, Zigbee2MQTT, and Matter integrations. |
 | AI-generated automations | Expand supported block types and improve iterative editing, visualization in bot replies, and model reliability while preserving explicit review and guarded activation. |
-| Driver ecosystem | Add Python and TypeScript SDKs and templates, a Python driver host, a trusted registry, signature verification, and permission-enforced sandboxing. |
+| Driver ecosystem | Add Python and TypeScript SDKs and templates, a Python driver host, a trusted registry, signature verification, and permission-enforced sandboxing. The initial local protocol checker is available. |
 | AI-generated drivers | Generate drivers in isolation, compile and test them against simulators, show requested permissions, and require admin approval before installation. |
 | Local-to-external AI delegation | Local + external mode currently stays local. Add explicit escalation policies, consent, redaction, and provider routing without silent cloud fallback. |
 | Complete voice experience | Add browser push-to-talk, local microphone satellites and wake words, speech synthesis, and room-speaker replies. Telegram replies are currently text only. SMS and WhatsApp adapters also remain. |

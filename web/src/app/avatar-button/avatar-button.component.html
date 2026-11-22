@@ -1,12 +1,9 @@
 @if (auth.user$ | async; as user;) {
-  <div class="flex-col grow">
-    <button mat-icon-button
-      [matMenuTriggerFor]="menu"
-      [matTooltip]="user.displayName">
-      <app-avatar-generator></app-avatar-generator>
-      <!-- <mat-icon>expand_more</mat-icon> -->
-    </button>
-  </div>
+  <button mat-icon-button class="avatar-button"
+    [matMenuTriggerFor]="menu"
+    [matTooltip]="user.displayName">
+    <app-avatar-generator></app-avatar-generator>
+  </button>
 }
 
 <!-- Avatar menu openned -->
