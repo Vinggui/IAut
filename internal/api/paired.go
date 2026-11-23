@@ -99,7 +99,7 @@ func (s *Server) registerPairing() {
 			fail(w, 500, "internal error")
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
-			write(w, 200, s.info)
+			write(w, 200, s.systemInfo())
 		}
 	})
 	m.HandleFunc("POST /api/v1/me/pairing", s.authed(s.createPairing))
@@ -113,7 +113,7 @@ func (s *Server) registerPairing() {
 			}
 			s.st.Audit(r.Context(), userID, "device.handoff", "", "")
 			w.Header().Set("Cache-Control", "no-store")
-			write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC()})
+			write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC(), "system": s.systemInfo()})
 		}
 		if bearer(r) != "" {
 			s.authed(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) { issue(p.User.ID) })(w, r)
@@ -171,7 +171,7 @@ func (s *Server) issueInvitation(w http.ResponseWriter, r *http.Request, p *auth
 	}
 	s.st.Audit(r.Context(), p.User.ID, "device.pairing", userID, "")
 	w.Header().Set("Cache-Control", "no-store")
-	write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC(), "system": s.info, "publicUrl": s.publicURL()})
+	write(w, 201, map[string]any{"code": code, "expiresAt": until.UTC(), "system": s.systemInfo(), "publicUrl": s.publicURL()})
 }
 
 func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +204,7 @@ func (s *Server) redeemPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	s.st.Audit(r.Context(), d.UserID, "device.paired", d.ID, d.Name)
 	w.Header().Set("Cache-Control", "no-store")
-	write(w, 201, map[string]any{"key": key, "device": d, "system": s.info, "publicUrl": s.publicURL()})
+	write(w, 201, map[string]any{"key": key, "device": d, "system": s.systemInfo(), "publicUrl": s.publicURL()})
 }
 
 func (s *Server) listPaired(w http.ResponseWriter, r *http.Request, userID string) {

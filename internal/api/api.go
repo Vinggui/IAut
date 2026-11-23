@@ -31,8 +31,9 @@ type DriverLister interface {
 
 // Info identifies this system to clients that can be paired with several of them.
 type Info struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	LocalURL string `json:"localUrl"`
 }
 
 type Server struct {
@@ -52,6 +53,7 @@ type Server struct {
 	done             chan struct{}
 	once             sync.Once
 	info             Info
+	localURL         func() string
 	st               *store.Store
 	au               *auth.Service
 	drivers          DriverLister
@@ -63,8 +65,9 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m := s.mux
 	m.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) {
-		// publicUrl lets paired apps learn a new tunnel address whenever they reach the system.
-		write(w, 200, map[string]string{"id": s.info.ID, "name": s.info.Name, "publicUrl": s.publicURL()})
+		info := s.systemInfo()
+		w.Header().Set("Cache-Control", "no-store")
+		write(w, 200, map[string]string{"id": info.ID, "name": info.Name, "localUrl": info.LocalURL, "publicUrl": s.publicURL()})
 	})
 	m.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
@@ -111,6 +114,20 @@ func (s *Server) Stop() {
 func (s *Server) SetInfo(i Info) *Server {
 	s.info = i
 	return s
+}
+
+// SetLocalURL supplies the current LAN address on each authorized request.
+func (s *Server) SetLocalURL(f func() string) *Server {
+	s.localURL = f
+	return s
+}
+
+func (s *Server) systemInfo() Info {
+	info := s.info
+	if s.localURL != nil {
+		info.LocalURL = s.localURL()
+	}
+	return info
 }
 
 // SetWebDir makes the server also serve the built web app from dir (SPA fallback to index.html),

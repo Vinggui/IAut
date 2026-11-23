@@ -17,7 +17,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
 import { PairedDevice, PairingCode, RemoteConfig, RemoteMode, RemoteProvider, User } from '../../core/models';
-import { activeSystem, connectionLink, connectionOrigin } from '../../core/systems';
+import { activeSystem, connectionLink, localConnectionOrigin } from '../../core/systems';
 import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { PairedDevicesComponent } from '../../ui/paired-devices.component';
@@ -67,7 +67,12 @@ export class RemoteComponent {
   protected readonly state = computed(() => this.config()?.status.state ?? 'off');
   protected readonly publicUrl = computed(() => this.isAdmin() ? (this.state() === 'online' ? this.config()?.status.url ?? '' : '') : this.invitation()?.publicUrl || '');
   protected readonly savedLocal = signal(localStorage.getItem('iaut.localAddress') || '');
-  protected readonly localUrl = computed(() => this.savedLocal() || this.auth.connection()?.url || (this.config()?.viaTunnel || this.auth.remoteRoute() ? '' : activeSystem()?.url || location.origin));
+  private readonly editedLocal = signal('');
+  protected readonly localUrl = computed(() => this.editedLocal() || localConnectionOrigin(this.invitation()?.system.localUrl) ||
+    localConnectionOrigin(this.savedLocal()) || (this.auth.connection()?.url !== this.auth.connection()?.publicUrl
+      ? localConnectionOrigin(this.auth.connection()?.url) : '') ||
+    (this.config()?.viaTunnel || this.auth.remoteRoute() || location.origin === this.invitation()?.publicUrl
+      ? '' : localConnectionOrigin(activeSystem()?.url || location.origin)) || '');
   protected readonly invitation = signal<PairingCode | null>(null);
   protected readonly qr = signal('');
   protected readonly generating = signal(false);
@@ -101,12 +106,13 @@ export class RemoteComponent {
   }
 
   protected setLocal(raw: string): void {
-    const url = connectionOrigin(raw);
+    const url = localConnectionOrigin(raw);
     if (!url) {
       this.invitationError.set(this.t.instant('connection.invalidAddress'));
       return;
     }
     this.savedLocal.set(url);
+    this.editedLocal.set(url);
     localStorage.setItem('iaut.localAddress', url);
     this.invitationError.set(null);
   }

@@ -53,6 +53,9 @@ cp iaut.example.json iaut.json   # edit drivers / data_dir / listen as needed
 ```
 
 The API listens on `127.0.0.1:8080` by default (`"listen"` in the config; `""` disables it).
+For other devices on a trusted LAN to connect directly, set `"listen": "0.0.0.0:8080"`
+and restart IAUT; ensure the host firewall and, when applicable, WSL networking allow the connection.
+This exposes the API to the network, so retain device authorization and strong account passwords.
 Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is written to
 `data/backups/<timestamp>/` on clean shutdown. Stop with Ctrl+C: drivers are shut down gracefully.
 
@@ -104,7 +107,7 @@ devices absent from that snapshot will need approval if discovered later.
 
 Driver authors can develop drivers in separate repositories. See the
 [driver development guide](docs/driver-development.md) for the gRPC contract,
-local configuration, and the language-independent protocol checker.
+runtime options, local configuration, and the language-independent protocol checker.
 On the **Drivers** page, administrators can configure drivers that provide a
 form or an independently hosted page. Driver pages use their own authentication
 and may not be reachable remotely. Each driver also receives a separate SQLite
@@ -391,8 +394,13 @@ the kernel restarts cloudflared with back-off). The tunnel token is write-only a
 
 #### One connection QR; local and remote addresses are closed before login
 
-1. An administrator opens **Connections**, selects the account to invite and checks the LAN address
-   (use a reachable LAN IP, not `localhost` when sharing with another device).
+1. An administrator opens **Connections**, selects the account to invite and checks the detected
+   LAN address. IAUT uses the listener's private address or the default-route private IPv4 address
+   for a wildcard listener. It cannot detect a LAN address on a loopback-only listener.
+   If detection is unavailable or selects the wrong interface (for example with Docker, WSL, VPNs,
+   or multiple networks), enter a reachable LAN address manually; the listener and firewall must
+   actually allow connections. A manual entry overrides detection while the page is open and is
+   reused when automatic detection is unavailable. Do not use `localhost` for another device.
    After initial authorization and sign-in, regular users and guests can also open **Connections**
    to invite their own additional devices. They cannot select other accounts, change tunnel settings,
    or manage other accounts' device keys; their own keys can be removed under **My account**.
@@ -406,7 +414,12 @@ Secrets are in the URL fragment (`/#connect?...`), not query strings sent to the
 invitations private; they authorize a device, not a logged-in session. New codes work locally or
 remotely: trust comes from possession of the invitation, not matching the home's public IP.
 
-When opening a public invitation, the page first probes the saved local address for up to two seconds,
+The server refreshes its detected LAN address on authorized system, invitation and handoff responses, allowing
+paired clients reached remotely to learn changes before offering a local connection. A manually entered
+address is used in the invitation when detection is unavailable. Automatic detection is best effort;
+container bridge addresses are not advertised as host LAN addresses.
+
+When opening a public invitation, the page first probes the current local address for up to two seconds,
 checking the expected system ID without consuming the invitation. If successful, it redirects locally
 and redeems there. Otherwise it stays remote. Browsers can block HTTPS-to-HTTP LAN probes, so this is
 **best effort**, not proof that the LAN is offline. **Open locally** and **Stay remote** remain available.

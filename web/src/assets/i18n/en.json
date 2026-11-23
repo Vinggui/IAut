@@ -459,6 +459,7 @@
 		"account": "Invite account",
 		"myAccount": "My account",
 		"localHint": "Use a LAN address reachable by the other device, not localhost.",
+		"localUnavailable": "No LAN address was detected. Enable LAN listening or enter a reachable address.",
 		"remoteAndLocal": "Remote access, with local preference",
 		"shareHint": "Private invitation: valid for 10 minutes and works once. Authorizes this browser to sign in with any account; each account keeps its own permissions. The selected account manages the device key. Create a new code for each device.",
 		"localFallback": "Without internet, use a previously authorized local browser at:",

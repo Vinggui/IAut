@@ -12,6 +12,7 @@ import (
 	"time"
 
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
+	dummydriver "github.com/Vinggui/iaut/drivers/dummy/driver"
 	"github.com/Vinggui/iaut/internal/drivertest"
 )
 
@@ -89,6 +90,241 @@ func TestStartReadyAndCommand(t *testing.T) {
 	r, err := c.Command(ctx, &driverv1.CommandRequest{CommandId: "x", DeviceId: "dummy-1", IoId: "switch", Value: "on"})
 	if err != nil || r.GetStatus() != driverv1.CommandResponse_STATUS_DONE {
 		t.Fatalf("command: %v %v", err, r)
+	}
+}
+
+func TestContainerDriverLifecycleWithDockerStub(t *testing.T) {
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "calls")
+	docker := `#!/bin/sh
+printf '%s\n' "$@" >> "$FAKE_TRACE"
+case "$1" in
+  run)
+    shift
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --pull=never|--rm) shift ;;
+        --name|--label|--network|--user|--mount) shift 2 ;;
+        --env) export "$2"; shift 2 ;;
+        test-image) shift; exec "$FAKE_DRIVER" "$@" ;;
+        *) exit 2 ;;
+      esac
+    done
+    exit 2 ;;
+  container) exit 0 ;;
+  stop|rm) exit 0 ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_TRACE", trace)
+	t.Setenv("FAKE_DRIVER", dummyBin)
+	backupRoot := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relativeBackup, err := filepath.Rel(cwd, backupRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSup(t, func(o *Options) { o.BackupRoot = relativeBackup })
+	if err := s.Add(Spec{ID: "container", Runtime: "container", Image: "test-image"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, "container", StateReady, 5*time.Second)
+	client, ok := s.Client("container")
+	if !ok {
+		t.Fatal("container driver not connected")
+	}
+	devices, err := client.Discover(ctx, &driverv1.DiscoverRequest{})
+	if err != nil || len(devices.GetDevices()) != 1 {
+		t.Fatalf("container discovery: %v %v", devices, err)
+	}
+	backup := s.BackupAll(ctx, filepath.Join(relativeBackup, "snapshot"))
+	if err := backup["container"]; err != nil {
+		t.Fatalf("container backup: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(backupRoot, "snapshot", "container", "dummy-state.json")); err != nil {
+		t.Fatalf("container backup file: %v", err)
+	}
+	if err := s.BackupAll(ctx, t.TempDir())["container"]; err == nil {
+		t.Fatal("accepted a backup outside the mounted root")
+	}
+	s.Stop(ctx, "container-test")
+	if got := s.Statuses()[0]; got.State != StateStopped {
+		t.Fatalf("container stop: %+v", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(s.opts.DataDir, "container", "closed")); err != nil || string(data) != "container-test" {
+		t.Fatalf("container did not receive shutdown: %q %v", data, err)
+	}
+	calls, err := os.ReadFile(trace)
+	if err != nil || !strings.Contains(string(calls), "run\n") || !strings.Contains(string(calls), "container\n") ||
+		!strings.Contains(string(calls), "type=bind,src="+backupRoot+",dst="+backupRoot) {
+		t.Fatalf("docker calls: %q %v", calls, err)
+	}
+}
+
+func TestInProcessDriverLifecycle(t *testing.T) {
+	s := newSup(t, func(o *Options) {
+		o.Builtins = map[string]func() driverv1.DriverServer{"dummy": func() driverv1.DriverServer { return dummydriver.New() }}
+	})
+	if err := s.Add(Spec{ID: "thread", Runtime: "inprocess", Builtin: "dummy"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, "thread", StateReady, 5*time.Second)
+	client, ok := s.Client("thread")
+	if !ok {
+		t.Fatal("in-process driver not connected")
+	}
+	response, err := client.Command(ctx, &driverv1.CommandRequest{CommandId: "test", DeviceId: "dummy-1", IoId: "switch", Value: "on"})
+	if err != nil || response.GetStatus() != driverv1.CommandResponse_STATUS_DONE {
+		t.Fatalf("command: %v %v", response, err)
+	}
+	s.Stop(ctx, "thread-test")
+	if got := s.Statuses()[0]; got.State != StateStopped {
+		t.Fatalf("thread stop: %+v", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(s.opts.DataDir, "thread", "closed")); err != nil || string(data) != "thread-test" {
+		t.Fatalf("in-process driver did not receive shutdown: %q %v", data, err)
+	}
+}
+
+type refusingShutdownDriver struct {
+	driverv1.UnimplementedDriverServer
+}
+
+func (*refusingShutdownDriver) Init(context.Context, *driverv1.InitRequest) (*driverv1.InitResponse, error) {
+	return &driverv1.InitResponse{Ok: true, Manifest: &driverv1.Manifest{ApiVersion: APIVersion}}, nil
+}
+
+func (*refusingShutdownDriver) Health(context.Context, *driverv1.HealthRequest) (*driverv1.HealthResponse, error) {
+	return &driverv1.HealthResponse{Status: driverv1.HealthResponse_STATUS_READY}, nil
+}
+
+func (*refusingShutdownDriver) Shutdown(context.Context, *driverv1.ShutdownRequest) (*driverv1.ShutdownResponse, error) {
+	return &driverv1.ShutdownResponse{Ok: false, Error: "cleanup failed"}, nil
+}
+
+func TestInProcessDriverShutdownFailureIsReported(t *testing.T) {
+	s := newSup(t, func(o *Options) {
+		o.Builtins = map[string]func() driverv1.DriverServer{"refusing": func() driverv1.DriverServer { return &refusingShutdownDriver{} }}
+	})
+	if err := s.Add(Spec{ID: "refusing", Runtime: "inprocess", Builtin: "refusing"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, "refusing", StateReady, 5*time.Second)
+	s.Stop(context.Background(), "test")
+	if status := s.Statuses()[0]; status.State != StateFailed || !strings.Contains(status.LastErr, "cleanup failed") {
+		t.Fatalf("driver refusal was not reported: %+v", status)
+	}
+}
+
+func TestContainerCleanupFailureIsReportedAndRetried(t *testing.T) {
+	dir := t.TempDir()
+	flag := filepath.Join(dir, "unavailable")
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case "$1" in
+  run) exit 1 ;;
+  container) [ ! -e "$FAKE_UNAVAILABLE" ] ;;
+  *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_UNAVAILABLE", flag)
+	s := newSup(t, func(o *Options) { o.BreakerFails = 1 })
+	if err := s.Add(Spec{ID: "container", Runtime: "container", Image: "test-image"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitState(t, s, "container", StateBroken, 5*time.Second); !strings.Contains(status.LastErr, "cleanup") {
+		t.Fatalf("cleanup error not reported: %+v", status)
+	}
+	s.Stop(context.Background(), "test")
+	if status := s.Statuses()[0]; status.State != StateFailed {
+		t.Fatalf("unverified cleanup reported as stopped: %+v", status)
+	}
+	if err := os.Remove(flag); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop(context.Background(), "retry")
+	if status := s.Statuses()[0]; status.State != StateStopped {
+		t.Fatalf("cleanup was not retried: %+v", status)
+	}
+}
+
+func TestContainerStartupFailureStopsAndRemovesContainer(t *testing.T) {
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+printf '%s\n' "$1" >> "$FAKE_TRACE"
+case "$1" in
+  run) exec sleep 30 ;;
+  stop) exit 1 ;;
+  container) name="$5"; printf '%s\n' "${name#name=}" ;;
+  rm) exit 0 ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_TRACE", trace)
+	s := newSup(t, func(o *Options) {
+		o.StartTimeout = 300 * time.Millisecond
+		o.StopGrace = 300 * time.Millisecond
+		o.BreakerFails = 1
+	})
+	if err := s.Add(Spec{ID: "container", Runtime: "container", Image: "test-image"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, "container", StateBroken, 3*time.Second)
+	calls, err := os.ReadFile(trace)
+	if err != nil || !strings.Contains(string(calls), "stop\n") || !strings.Contains(string(calls), "rm\n") {
+		t.Fatalf("container was not stopped and removed: %q %v", calls, err)
+	}
+	s.Stop(context.Background(), "test")
+}
+
+func TestRejectInvalidDriverRuntimeSpecifications(t *testing.T) {
+	s := newSup(t, nil)
+	for _, spec := range []Spec{
+		{ID: "bad-mode", Runtime: "other", Cmd: dummyBin},
+		{ID: "no-image", Runtime: "container"},
+		{ID: "bad-network", Runtime: "container", Image: "image", Network: "invalid"},
+		{ID: "bad-image", Runtime: "container", Image: "--privileged"},
+		{ID: "unknown-builtin", Runtime: "inprocess", Builtin: "missing"},
+		{ID: "mixed", Runtime: "container", Image: "image", Cmd: dummyBin},
+	} {
+		if err := s.Add(spec); err == nil {
+			t.Errorf("accepted invalid runtime specification %q", spec.ID)
+		}
 	}
 }
 

@@ -113,6 +113,9 @@
             }
           </mat-select>
         </mat-form-field>
+        @if (!localUrl()) {
+          <p class="warn wide" data-testid="connection-local-unavailable"><mat-icon>warning</mat-icon>{{ 'connection.localUnavailable' | translate }}</p>
+        }
         }
         <mat-form-field>
           <mat-label>{{ 'remote.localAddress' | translate }}</mat-label>

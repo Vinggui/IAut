@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 const admin = { id: 'u1', name: 'root', displayName: 'Root', role: 'admin', disabled: false, primary: true, createdAt: '2025-01-01T00:00:00Z' };
 const kid = { id: 'u2', name: 'kid', displayName: 'Kid', role: 'user', disabled: false, createdAt: '2025-01-02T00:00:00Z' };
 
-const APP_ORIGIN = 'http://127.0.0.1:4300';
+const APP_ORIGIN = process.env.IAUT_TEST_ORIGIN || 'http://127.0.0.1:4300';
 const HOME = 'http://home.test:8080';
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-iaut-device', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' };
 
@@ -65,21 +65,21 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       if (body.code !== state.pairCode) return send(route, 400, { error: 'invalid or expired pairing code' });
       state.pairCode = null;
       return send(route, 201, { key: 'iautd_new', device: { id: 'pd9', userId: 'u1', userName: 'root', name: body.name, createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
-        system: { id: 'sys-home', name: 'Beach House' }, publicUrl: 'https://home.example.com' });
+        system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
     if (gated && !deviceKey && !authed) return send(route, 401, { error: 'invitation required', code: 'device_required' });
     if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House' });
     if (path === '/connections/invitation' && m === 'POST') {
       state.invitedUser = body.userId;
       state.pairCode = 'iautp_fresh';
-      return send(route, 201, { code: state.pairCode, expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House' }, publicUrl: state.remote.status.url || '' });
+      return send(route, 201, { code: state.pairCode, expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: state.remote.status.url || '' });
     }
     if (path === '/connections/handoff' && m === 'POST') {
       return send(route, 201, { code: 'iautp_handoff', expiresAt: new Date(Date.now() + 600000).toISOString() });
     }
     if (path === '/me/pairing' && m === 'POST') {
       state.selfPairings++;
-      return send(route, 201, { code: 'iautp_fresh', expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House' }, publicUrl: 'https://home.example.com' });
+      return send(route, 201, { code: 'iautp_fresh', expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
     if (path === '/me/devices' && m === 'GET') return send(route, 200, state.myDevices);
     if (path.startsWith('/me/devices/') && m === 'DELETE') {
@@ -312,7 +312,7 @@ async function mockRemoteKernel(page, origin, info) {
  * The home kernel seen through its Cloudflare tunnel: every /api call needs a paired device key.
  * reportedPublicUrl is what /system answers, to simulate the tunnel's domain having changed.
  */
-async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedPublicUrl = origin, pair = false } = {}) {
+async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedPublicUrl = origin, reportedLocalUrl, pair = false } = {}) {
   const seen = [];
   await page.route(`${origin}/api/v1/**`, async (route) => {
     const req = route.request();
@@ -320,14 +320,17 @@ async function mockTunnel(page, origin, { keys = { iautd_ok: 'root' }, reportedP
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     const key = req.headers()['x-iaut-device'];
     seen.push({ path, key });
+    if (path === '/connections/probe' && pair && reportedLocalUrl) {
+      return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House', localUrl: reportedLocalUrl } });
+    }
     if (path === '/pair' && req.method() === 'POST') {
       if (!pair) return route.fulfill({ status: 400, headers: cors, json: { error: 'invalid or expired pairing code' } });
       keys.iautd_hosted = 'root';
-      return route.fulfill({ status: 200, headers: cors, json: { key: 'iautd_hosted', device: { id: 'd9', userName: 'root', name: 'Device' }, system: { id: 'sys-home', name: 'Beach House' }, publicUrl: reportedPublicUrl } });
+      return route.fulfill({ status: 200, headers: cors, json: { key: 'iautd_hosted', device: { id: 'd9', userName: 'root', name: 'Device' }, system: { id: 'sys-home', name: 'Beach House', localUrl: reportedLocalUrl }, publicUrl: reportedPublicUrl } });
     }
     if (!keys[key]) return route.fulfill({ status: 401, headers: cors, json: { error: 'this device is not paired for remote access', code: 'device_required' } });
     if (path === '/connections/handoff') return route.fulfill({ status: 201, headers: cors, json: { code: 'iautp_handoff', expiresAt: new Date(Date.now() + 600000).toISOString() } });
-    if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House', publicUrl: reportedPublicUrl } });
+    if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House', publicUrl: reportedPublicUrl, localUrl: reportedLocalUrl } });
     if (path === '/setup') return route.fulfill({ status: 200, headers: cors, json: { needsSetup: false } });
     if (!(req.headers()['authorization'] || '').includes('tun_token')) return route.fulfill({ status: 401, headers: cors, json: { error: 'authentication required' } });
     if (path === '/me') return route.fulfill({ status: 200, headers: cors, json: { user: admin, grants: [] } });
@@ -841,6 +844,18 @@ test('away from home: a paired phone uses the public address and learns a change
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].publicUrl)).toBe('https://new.example.com');
 });
 
+test('away from home: a paired phone learns a changed LAN address from the tunnel', async ({ page }) => {
+  const updated = 'http://192.168.1.25:8080';
+  await mockKernel(page, { standalone: true });
+  await page.route(`${HOME}/api/v1/**`, (r) => r.abort());
+  await page.route(`${updated}/api/v1/**`, (r) => r.abort());
+  await mockTunnel(page, 'https://home.example.com', { reportedLocalUrl: updated });
+  await seedRemotePhone(page, 'https://home.example.com', { deviceKeys: { root: 'iautd_ok' } });
+  await page.goto('/drivers');
+  await expect(page.getByTestId('drivers-list')).toContainText('Gate');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].url)).toBe(updated);
+});
+
 test('away from home: a phone that was never paired is told to pair at home', async ({ page }) => {
   await mockKernel(page, { standalone: true });
   await page.route(`${HOME}/api/v1/**`, (r) => r.abort());
@@ -852,7 +867,7 @@ test('away from home: a phone that was never paired is told to pair at home', as
   await expect(page.getByTestId('login-form')).toHaveCount(0);
 });
 
-const DIST = require('path').resolve(__dirname, '../dist/local-frontend/browser');
+const DIST = process.env.IAUT_TEST_DIST || require('path').resolve(__dirname, '../dist/local-frontend/browser');
 
 /** Serves the built app from an HTTPS origin, like the hosted PWA on Cloudflare Pages or GitHub Pages. */
 async function hostApp(page, origin) {
@@ -970,6 +985,19 @@ test('direct access: remote QR falls back remotely when local probing is blocked
   expect(page.url()).not.toContain('iautp_');
 });
 
+test('direct access: remote invitation refreshes its stale LAN address before offering a local connection', async ({ page }) => {
+  const remote = 'https://home.example.com';
+  const updated = 'http://192.168.1.25:8080';
+  await hostApp(page, remote);
+  const seen = await mockTunnel(page, remote, { keys: {}, pair: true, reportedLocalUrl: updated });
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await expect(page.getByTestId('open-local')).toBeVisible();
+  const saved = await page.evaluate(() => localStorage.getItem('iaut.connection'));
+  expect(new URLSearchParams(new URL(saved).hash.slice('#connect?'.length)).get('url')).toBe(updated);
+  expect(seen.some((r) => r.path === '/connections/probe')).toBe(true);
+});
+
 test('direct access: successful local probe redirects and redeems only at the local origin', async ({ page }) => {
   const remote = 'http://remote.test';
   await hostApp(page, remote);
@@ -1014,6 +1042,36 @@ test('direct access: manual local switch uses a one-time handoff before account 
   expect(state.logins).toBe(0);
 });
 
+test('direct access: manual local switch refreshes the LAN address in its handoff', async ({ page }) => {
+  const remote = 'https://home.example.com';
+  const updated = 'http://192.168.1.25:8080';
+  await hostApp(page, remote);
+  await hostApp(page, updated);
+  await mockTunnel(page, remote, { keys: {}, pair: true });
+  await page.route(`${remote}/api/v1/connections/handoff`, (route) => route.fulfill({
+    status: 201, headers: cors, json: { code: 'iautp_handoff', system: { id: 'sys-home', name: 'Beach House', localUrl: updated } },
+  }));
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('open-local')).toBeVisible();
+  await page.getByTestId('open-local').click();
+  await expect.poll(() => new URL(page.url()).origin).toBe(updated);
+});
+
+test('direct access: a handoff cannot replace the LAN address with another system identity', async ({ page }) => {
+  const remote = 'https://home.example.com';
+  const wrong = 'http://192.168.1.99:8080';
+  await hostApp(page, remote);
+  await hostApp(page, HOME);
+  await mockTunnel(page, remote, { keys: {}, pair: true });
+  await page.route(`${remote}/api/v1/connections/handoff`, (route) => route.fulfill({
+    status: 201, headers: cors, json: { code: 'iautp_handoff', system: { id: 'other', name: 'Other', localUrl: wrong } },
+  }));
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('open-local')).toBeVisible();
+  await page.getByTestId('open-local').click();
+  await expect.poll(() => new URL(page.url()).origin).toBe(HOME);
+});
+
 test('direct access: host recovery overrides a stale saved device key', async ({ page }) => {
   await mockKernel(page, { gated: true });
   await page.addInitScript(() => {
@@ -1031,6 +1089,7 @@ test('direct access: host recovery overrides a stale saved device key', async ({
 
 test('connections: changing invitation account keeps exactly one QR', async ({ page }) => {
   const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.20:8080';
   await seedSession(page);
   await page.goto('/remote');
   await expect(page.getByTestId('connection-qr').locator('img')).toHaveCount(1);
@@ -1044,6 +1103,8 @@ test('connections: remote link contains local fallback and only a temporary frag
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.clock.install();
   const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.20:8080';
+  await page.addInitScript(() => localStorage.setItem('iaut.localAddress', 'http://192.168.1.10:8080'));
   state.remote = { provider: 'cloudflare', mode: 'named', hostname: 'home.example.com', hasToken: true,
     status: { provider: 'cloudflare', state: 'online', url: 'https://home.example.com' }, viaTunnel: false };
   await seedSession(page);
@@ -1054,12 +1115,20 @@ test('connections: remote link contains local fallback and only a temporary frag
   expect(link.origin).toBe('https://home.example.com');
   expect(link.search).toBe('');
   const q = new URLSearchParams(link.hash.replace('#connect?', ''));
-  expect(q.get('url')).toBe(APP_ORIGIN);
+  expect(q.get('url')).toBe('http://192.168.1.20:8080');
   expect(q.get('sys')).toBe('sys-home');
   expect(q.get('code')).toBe('iautp_fresh');
   await page.clock.fastForward(600001);
   await expect(page.getByTestId('connection-qr')).toHaveCount(0);
   await expect(page.getByText('This code has expired.', { exact: true })).toBeVisible();
+});
+
+test('connections: no local QR is offered for a loopback-only server', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/remote');
+  await expect(page.getByTestId('connection-local-unavailable')).toBeVisible();
+  await expect(page.getByTestId('connection-qr')).toHaveCount(0);
 });
 
 test('direct access: Stay remote overrides an in-flight successful local probe', async ({ page }) => {
@@ -1102,6 +1171,7 @@ test('my account: no extra QR, manage my paired devices', async ({ page }) => {
 
 test('connections: one invitation QR and admins manage paired devices', async ({ page }) => {
   const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.20:8080';
   await seedSession(page);
   await page.goto('/remote');
   await expect(page.getByTestId('remote-pair-hint')).toContainText('works once');
@@ -2264,11 +2334,12 @@ test('rule editor: dragging from an output dot to an input dot creates a link', 
 
 test('remote access: off by default, named tunnel setup, live status and pairing QR', async ({ page }) => {
   const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.20:8080';
   await seedSession(page);
   await page.goto('/remote');
   await expect(page.getByTestId('remote-status')).toContainText('Off');
   await expect(page.getByTestId('connection-qr').locator('img')).toBeVisible();
-  await expect(page.getByTestId('connection-address')).toContainText(APP_ORIGIN);
+  await expect(page.getByTestId('connection-address')).toContainText(state.localUrl);
   await expect(page.getByTestId('remote-public-qr')).toHaveCount(0);
 
   await page.getByTestId('remote-provider').click();

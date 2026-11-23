@@ -459,6 +459,7 @@
 		"account": "Convidar conta",
 		"myAccount": "Minha conta",
 		"localHint": "Use um endereço da rede acessível pelo outro dispositivo, não localhost.",
+		"localUnavailable": "Nenhum endereço de rede local foi detectado. Ative a escuta na rede ou informe um endereço acessível.",
 		"remoteAndLocal": "Acesso remoto, com preferência local",
 		"shareHint": "Convite privado: válido por 10 minutos e funciona uma vez. Autoriza este navegador a entrar com qualquer conta; cada conta mantém suas próprias permissões. A conta selecionada gerencia a chave do dispositivo. Crie um novo código para cada dispositivo.",
 		"localFallback": "Sem internet, use um navegador local já autorizado em:",

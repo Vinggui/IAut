@@ -14,6 +14,7 @@ import {
   deviceKeyFor,
   bootstrapKey,
   connectionLink,
+  localConnectionOrigin,
   parseConnectionFragment,
   PairingLink,
   parsePairingLink,
@@ -64,7 +65,10 @@ export class AuthService {
   readonly probingLocal = signal(false);
   readonly localAddress = computed(() => {
     const c = this.connection();
-    return c?.url && c.url !== location.origin ? c.url : '';
+    const active = this.activeSystem();
+    if (!this.invitation && active && c?.systemId !== active.id) return '';
+    const local = localConnectionOrigin(c?.url);
+    return local && local !== location.origin && local !== c?.publicUrl ? local : '';
   });
   private invitation?: string;
   private stayOnRemote = false;
@@ -214,12 +218,21 @@ export class AuthService {
       this.deviceRequired.set(true);
       return;
     }
+    if (location.origin === c.publicUrl && c.url !== location.origin) {
+      try {
+        const info = await firstValueFrom(this.http.post<SystemInfo>(`${location.origin}/api/v1/connections/probe`, { code: this.invitation }).pipe(timeout(2000)));
+        this.updateConnection(info, c.systemId);
+      } catch {
+        // Continue with the invitation's address if the remote probe is unavailable.
+      }
+    }
     if (await this.tryLocal(this.invitation)) return;
     try {
       const r = await firstValueFrom(this.http.post<PairResponse>(`${location.origin}/api/v1/pair`, {
         code: this.invitation, name: deviceName(), systemId: c.systemId,
       }));
       if (r.system.id !== c.systemId) throw new Error('system identity mismatch');
+      this.updateConnection(r.system, c.systemId);
       registry.upsert({ id: r.system.id, name: r.system.name, url: '', publicUrl: r.publicUrl || c.publicUrl });
       registry.setDeviceKey(r.system.id, r.device.userName, r.key);
       registry.update(r.system.id, { userName: r.device.userName });
@@ -254,7 +267,9 @@ export class AuthService {
   private async preferLocal(): Promise<void> {
     if (!this.localAddress() || this.stayOnRemote || sessionStorage.getItem('iaut.stayRemote') === '1') return;
     try {
-      const r = await firstValueFrom(this.http.post<{ code: string }>('/api/v1/connections/handoff', {}));
+      const r = await firstValueFrom(this.http.post<{ code: string; system?: SystemInfo }>('/api/v1/connections/handoff', {}));
+      const id = this.connection()?.systemId;
+      if (r.system && id) this.updateConnection(r.system, id);
       await this.tryLocal(r.code);
     } catch {
       this.connectionError.set('connection.failed');
@@ -273,10 +288,12 @@ export class AuthService {
     try {
       let code = this.invitation;
       if (!code) {
-        const r = await firstValueFrom(this.http.post<{ code: string }>('/api/v1/connections/handoff', {}));
+        const r = await firstValueFrom(this.http.post<{ code: string; system?: SystemInfo }>('/api/v1/connections/handoff', {}));
+        if (r.system && c.systemId) this.updateConnection(r.system, c.systemId);
         code = r.code;
       }
-      location.assign(connectionLink({ ...c, code }, c.url));
+      const current = this.connection() ?? c;
+      location.assign(connectionLink({ ...current, code }, current.url));
     } catch {
       this.connectionError.set('connection.failed');
     }
@@ -292,6 +309,7 @@ export class AuthService {
       this.markEmbedded(true);
       registry.upsert({ id: info.id, name: info.name, url: '', publicUrl: info.publicUrl || undefined });
       registry.activate(info.id);
+      this.updateConnection(info, info.id);
       return;
     } catch (e) {
       // Opened through the public address in a browser that was never paired: it is a kernel, but locked.
@@ -385,8 +403,29 @@ export class AuthService {
     if (info.publicUrl && info.publicUrl !== sys.publicUrl) {
       patch.publicUrl = info.publicUrl;
     }
+    const local = localConnectionOrigin(info.localUrl);
+    if (local && sys.url !== '' && local !== sys.url) {
+      patch.url = local;
+    }
     if (Object.keys(patch).length) {
       registry.update(sys.id, patch);
+    }
+    this.updateConnection(info, sys.id);
+  }
+
+  private updateConnection(info: SystemInfo, expectedId: string): void {
+    if (info.id !== expectedId) return;
+    const local = localConnectionOrigin(info.localUrl);
+    if (!local) return;
+    const previous = this.connection();
+    const current = previous?.systemId === expectedId ? previous : null;
+    const metadata: PairingLink = { ...current, url: local, systemId: expectedId,
+      publicUrl: info.publicUrl || current?.publicUrl };
+    this.connection.set(metadata);
+    try {
+      localStorage.setItem('iaut.connection', connectionLink(metadata));
+    } catch {
+      this.connectionError.set('connection.storageUnavailable');
     }
   }
 
@@ -402,7 +441,7 @@ export class AuthService {
     if (!info || typeof info.id !== 'string' || !info.id) {
       throw new Error('not an IAUT system');
     }
-    return { id: info.id, name: info.name || info.id, publicUrl: info.publicUrl || '' };
+    return { id: info.id, name: info.name || info.id, localUrl: info.localUrl, publicUrl: info.publicUrl || '' };
   }
 
   /**
@@ -426,6 +465,10 @@ export class AuthService {
     for (const b of bases) {
       try {
         info = await this.probe(b, known, b === link.url && bases.length > 1 ? LOCAL_PROBE_MS : undefined);
+        if (link.systemId && info.id !== link.systemId) {
+          info = null;
+          continue;
+        }
         base = b;
         break;
       } catch (e) {
@@ -464,10 +507,12 @@ export class AuthService {
     const entry: SystemEntry = {
       id,
       name: info?.name ?? paired?.system?.name ?? prev?.name ?? id,
-      url: prev && prev.url === '' ? '' : link.url,
+      url: prev && prev.url === '' ? '' : localConnectionOrigin(info?.localUrl ?? paired?.system?.localUrl) || link.url,
       publicUrl: paired?.publicUrl || info?.publicUrl || link.publicUrl || prev?.publicUrl,
     };
     registry.upsert(entry);
+    if (info) this.updateConnection(info, id);
+    else if (paired) this.updateConnection(paired.system, id);
     if (paired) {
       registry.setDeviceKey(id, paired.device.userName, paired.key);
       registry.update(id, { userName: paired.device.userName });

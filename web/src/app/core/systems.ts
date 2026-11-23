@@ -167,6 +167,15 @@ export function connectionOrigin(raw: string | null | undefined): string | null 
   }
 }
 
+/** A loopback or wildcard origin is not useful to a different device. */
+export function localConnectionOrigin(raw: string | null | undefined): string | null {
+  const origin = connectionOrigin(raw);
+  if (!origin) return null;
+  const host = new URL(origin).hostname.toLowerCase();
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' ||
+    host === '[::]' || host === '0.0.0.0' || host.startsWith('127.') ? null : origin;
+}
+
 /**
  * Reads what a user pasted or scanned: `iaut://pair?url=...&public=...&sys=...&code=...`,
  * a plain http(s) URL, or `host[:port]`. Returns null when nothing usable is found.

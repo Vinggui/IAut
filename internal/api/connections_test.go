@@ -17,7 +17,8 @@ func TestLocalGateBootstrapAndInvitation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetInfo(Info{ID: "home", Name: "Home"}).SetBootstrap("host-secret")
+	localURL := "http://192.168.1.5:8080"
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetInfo(Info{ID: "home", Name: "Home"}).SetLocalURL(func() string { return localURL }).SetBootstrap("host-secret")
 	call := func(method, path, key, bearer string, body any) *httptest.ResponseRecorder {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -50,19 +51,33 @@ func TestLocalGateBootstrapAndInvitation(t *testing.T) {
 	login := check(call("POST", "/api/v1/auth/login", "host-secret", "", creds), 200)
 	key, token := login["key"].(string), login["token"].(string)
 	check(call("POST", "/api/v1/auth/login", "host-secret", "", creds), 401)
-	check(call("GET", "/api/v1/system", key, "", nil), 200)
+	if got := check(call("GET", "/api/v1/system", key, "", nil), 200)["localUrl"]; got != localURL {
+		t.Fatalf("system LAN URL: %v", got)
+	}
 	check(call("GET", "/api/v1/me", "", token, nil), 200)
 	check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": "forged"}), 401)
 	kid := check(call("POST", "/api/v1/users", key, token, map[string]string{"name": "kid", "password": "password1", "role": "user"}), 201)
 	invite := check(call("POST", "/api/v1/connections/invitation", key, token, map[string]string{"userId": kid["id"].(string)}), 201)
+	if got := invite["system"].(map[string]any)["localUrl"]; got != localURL {
+		t.Fatalf("invitation LAN URL: %v", got)
+	}
 	code := invite["code"].(string)
+	localURL = "http://192.168.1.6:8080"
 	for i := 0; i < 2; i++ {
-		check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": code}), 200)
+		if got := check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": code}), 200)["localUrl"]; got != localURL {
+			t.Fatalf("probe LAN URL: %v", got)
+		}
 	}
 	check(call("POST", "/api/v1/pair", "", "", map[string]string{"code": code, "systemId": "wrong"}), 400)
 	device := check(call("POST", "/api/v1/pair", "", "", map[string]string{"code": code, "systemId": "home"}), 201)
+	if got := device["system"].(map[string]any)["localUrl"]; got != localURL {
+		t.Fatalf("pairing LAN URL: %v", got)
+	}
 	kidKey := device["key"].(string)
 	handoff := check(call("POST", "/api/v1/connections/handoff", kidKey, "", nil), 201)
+	if got := handoff["system"].(map[string]any)["localUrl"]; got != localURL {
+		t.Fatalf("handoff LAN URL: %v", got)
+	}
 	check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": handoff["code"].(string)}), 200)
 	check(call("POST", "/api/v1/pair", "", "", map[string]string{"code": code}), 400)
 	check(call("POST", "/api/v1/connections/probe", "", "", map[string]string{"code": code}), 401)

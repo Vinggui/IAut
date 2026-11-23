@@ -1,10 +1,11 @@
 # Developing IAUT drivers
 
 Drivers can live in separate repositories and use any language with gRPC and
-Protocol Buffers support. IAUT starts each driver as a local process; the driver
-serves the [v1 protocol](../api/proto/iaut/driver/v1/driver.proto) on the Unix
-socket path in `IAUT_DRIVER_SOCKET`. Linux, Raspberry Pi (arm64), and WSL are
-the current targets. The kernel is the gRPC client.
+Protocol Buffers support. IAUT can start an executable or a Docker container;
+compiled-in Go drivers can also run in the kernel process. Each serves the
+[v1 protocol](../api/proto/iaut/driver/v1/driver.proto) on a Unix socket.
+The kernel is the gRPC client. Linux, Raspberry Pi (arm64), and WSL are the
+current targets.
 
 The [dummy driver](../drivers/dummy/main.go) is a working Go reference using
 [`driversdk`](../pkg/driversdk/driversdk.go). Go drivers in other repositories
@@ -158,3 +159,63 @@ driver, its command-line arguments, config, and system permissions before enabli
 it. `source: "registry"` is currently only a label: IAUT does not download,
 verify, sandbox, or enforce declared driver permissions. A passing checker is
 not approval to install an untrusted driver.
+
+## Driver runtimes and lifecycle
+
+The optional `runtime` field selects `"process"` (the default for existing
+configs), `"container"`, or `"inprocess"`. All three receive the same `Init`,
+health checks, and `Shutdown` RPC when IAUT stops, with normal startup priority,
+restart and health supervision. IAUT also escalates process and container
+shutdown if the driver does not exit. A driver must finish cleanup and return
+an honest `Shutdown` result before the deadline.
+
+For a locally installed Docker image whose entrypoint runs a gRPC driver:
+
+```json
+{
+  "id": "my-container-driver",
+  "runtime": "container",
+  "image": "example/my-driver:latest",
+  "network": "bridge",
+  "enabled": true,
+  "source": "local"
+}
+```
+
+IAUT invokes the Docker CLI and requires the daemon to be accessible to its OS
+user. Install the image beforehand: IAUT uses `--pull=never` and does not
+download images. The image must support running as IAUT's numeric UID and GID.
+IAUT mounts the driver's private data directory, a dedicated socket directory,
+and the kernel backup root at the same absolute paths inside the container.
+The entrypoint listens on `IAUT_DRIVER_SOCKET`; `Init` paths therefore work in
+the container. Container backup destinations must be inside the mounted backup
+root. `args` are passed after the image name.
+
+Networking defaults to `bridge`; `host` and `none` are explicit alternatives.
+LAN broadcast discovery may require `host` networking, which reduces network
+isolation. Docker bind mounts require the daemon to see the same host paths;
+remote daemons and IAUT running inside a container require additional setup.
+The stock IAUT Compose image does not include the Docker CLI or mount the Docker
+socket. Docker socket access grants powerful host privileges; only enable it for
+trusted code. Container shutdown and cleanup depend on the daemon being
+reachable. An abruptly killed kernel or unavailable daemon can leave a
+container running; managed containers have the label
+`io.iaut.driver.managed=true` for operator inspection.
+
+The reference dummy can also run in-process:
+
+```json
+{
+  "id": "dummy-inprocess",
+  "runtime": "inprocess",
+  "builtin": "dummy",
+  "enabled": true,
+  "source": "local"
+}
+```
+
+In-process drivers are Go implementations compiled into and registered with the
+kernel; this is not dynamic loading and cannot run a Python driver such as Kasa.
+They share IAUT's address space and OS permissions. A panic or deadlock can
+affect the kernel, and Go cannot forcibly terminate a stuck goroutine. Use
+process or container drivers for isolation and for drivers in other languages.

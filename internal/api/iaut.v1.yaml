@@ -54,7 +54,7 @@ paths:
   /healthz:
     get: { security: [{device: []}, {bearer: []}], summary: Authorized liveness probe, responses: { "200": { description: ok }, "401": { description: device_required } } }
   /system:
-    get: { security: [{device: []}, {bearer: []}], summary: "Authorized system identity {id,name,publicUrl}; publicUrl is the current tunnel address (empty when off)", responses: { "200": { description: ok }, "401": { description: device_required } } }
+    get: { security: [{device: []}, {bearer: []}], summary: "Authorized system identity {id,name,localUrl,publicUrl}; localUrl is the detected LAN address (empty when unavailable), publicUrl is the current tunnel address (empty when off)", responses: { "200": { description: ok }, "401": { description: device_required } } }
   /setup:
     get: { security: [{device: []}, {bearer: []}], summary: Whether first-run setup is needed, responses: { "200": { description: "{needsSetup}" } } }
     post:
@@ -154,7 +154,7 @@ paths:
   /connections/invitation:
     post: { summary: "Create a single-use 10-minute invitation for {userId} (admin); empty userId selects the caller", responses: { "201": { description: "{code,expiresAt,system,publicUrl}" }, "403": { description: admin only } } }
   /connections/handoff:
-    post: { security: [{device: []}, {bearer: []}], summary: "Create a one-time route handoff for the current device/account without replacing its shared QR", responses: { "201": { description: "{code,expiresAt}" }, "401": { description: device_required } } }
+    post: { security: [{device: []}, {bearer: []}], summary: "Create a one-time route handoff for the current device/account without replacing its shared QR", responses: { "201": { description: "{code,expiresAt,system} including the current localUrl" }, "401": { description: device_required } } }
   /me/pairing:
     post: { summary: "Create a single-use 10-minute invitation for my account. Replaces my previous shared invitation", responses: { "201": { description: "{code, expiresAt, system, publicUrl}" } } }
   /me/devices:

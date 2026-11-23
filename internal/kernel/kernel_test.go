@@ -42,6 +42,28 @@ func TestDisabledDriversAreNotStarted(t *testing.T) {
 	}
 }
 
+func TestConfiguredBuiltinDriver(t *testing.T) {
+	rt, err := os.MkdirTemp("", "iaut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(rt) })
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: rt,
+		Drivers: []DriverConfig{{ID: "dummy-inprocess", Runtime: "inprocess", Builtin: "dummy", Enabled: true, Source: "local"}}}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { k.St.Close() })
+	if err := k.Sup.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer k.Sup.Stop(context.Background(), "test")
+	if status := k.Sup.Statuses()[0]; status.State != supervisor.StateReady {
+		t.Fatalf("builtin driver not ready: %+v", status)
+	}
+}
+
 func TestInitialAIConfigSurvivesRestartWithoutOverwritingSettings(t *testing.T) {
 	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(),
 		InitialAI: &ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery,

@@ -1,12 +1,15 @@
-// Package supervisor starts, monitors, restarts and gracefully stops driver processes.
+// Package supervisor starts, monitors, restarts and gracefully stops driver runtimes.
 package supervisor
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -42,9 +45,13 @@ const (
 // Spec describes one installed, enabled driver.
 type Spec struct {
 	ID       string
+	Runtime  string // "process" (default), "container", or "inprocess"
 	Cmd      string
 	Args     []string
 	Env      []string
+	Image    string
+	Network  string
+	Builtin  string
 	Priority int // lower starts first and stops last
 	Config   map[string]string
 }
@@ -61,6 +68,8 @@ type Options struct {
 	BackoffMax     time.Duration
 	BreakerFails   int // consecutive failed starts before the breaker opens
 	Logger         *slog.Logger
+	Builtins       map[string]func() driverv1.DriverServer
+	BackupRoot     string
 }
 
 func (o *Options) defaults() {
@@ -99,7 +108,7 @@ type Status struct {
 	Manifest *driverv1.Manifest
 }
 
-// Supervisor owns every driver process.
+// Supervisor owns every driver runtime.
 type Supervisor struct {
 	opts    Options
 	mu      sync.Mutex
@@ -121,14 +130,30 @@ func (s *Supervisor) Add(spec Spec) error {
 	if s.started {
 		return errors.New("supervisor already started")
 	}
-	if spec.ID == "" || spec.Cmd == "" {
-		return errors.New("driver id and cmd are required")
+	if spec.ID == "" {
+		return errors.New("driver id is required")
 	}
 	if spec.ID == "." || spec.ID == ".." || strings.ContainsAny(spec.ID, `/\`) {
 		return errors.New("driver id must be a single path component")
 	}
 	if _, dup := s.drivers[spec.ID]; dup {
 		return fmt.Errorf("duplicate driver %q", spec.ID)
+	}
+	switch spec.Runtime {
+	case "", "process":
+		if spec.Cmd == "" || spec.Image != "" || spec.Builtin != "" || spec.Network != "" {
+			return errors.New("process driver requires cmd and cannot specify container or builtin options")
+		}
+	case "container":
+		if spec.Image == "" || strings.HasPrefix(spec.Image, "-") || strings.ContainsAny(spec.Image, " \t\r\n") || spec.Cmd != "" || spec.Builtin != "" || (spec.Network != "" && spec.Network != "bridge" && spec.Network != "host" && spec.Network != "none") {
+			return errors.New("container driver requires image and a supported network mode")
+		}
+	case "inprocess":
+		if spec.Builtin == "" || s.opts.Builtins[spec.Builtin] == nil || spec.Cmd != "" || spec.Image != "" || spec.Network != "" || len(spec.Args) != 0 || len(spec.Env) != 0 {
+			return errors.New("in-process driver requires a registered builtin and no process or container options")
+		}
+	default:
+		return fmt.Errorf("unknown driver runtime %q", spec.Runtime)
 	}
 	s.drivers[spec.ID] = &managed{spec: spec, sup: s, state: StateStopped}
 	s.order = append(s.order, spec.ID)
@@ -184,7 +209,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop shuts drivers down in reverse priority order: Shutdown RPC, then SIGTERM, then SIGKILL.
+// Stop shuts drivers down in reverse priority order and escalates after Shutdown.
 func (s *Supervisor) Stop(ctx context.Context, reason string) {
 	s.mu.Lock()
 	tiers := s.tiers()
@@ -233,6 +258,19 @@ func (s *Supervisor) BackupAll(ctx context.Context, dir string) map[string]error
 			continue
 		}
 		target := filepath.Join(dir, st.ID)
+		s.mu.Lock()
+		m := s.drivers[st.ID]
+		s.mu.Unlock()
+		if m.spec.Runtime == "container" {
+			root, rootErr := filepath.Abs(s.opts.BackupRoot)
+			dest, destErr := filepath.Abs(target)
+			rel, relErr := filepath.Rel(root, dest)
+			if s.opts.BackupRoot == "" || rootErr != nil || destErr != nil || relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				res[st.ID] = errors.New("container backup destination is outside the mounted backup directory")
+				continue
+			}
+			target = dest
+		}
 		if err := os.MkdirAll(target, 0o700); err != nil {
 			res[st.ID] = err
 			continue
@@ -263,18 +301,20 @@ type managed struct {
 	spec Spec
 	sup  *Supervisor
 
-	mu       sync.Mutex
-	state    State
-	restarts int
-	lastErr  string
-	manifest *driverv1.Manifest
-	conn     *grpc.ClientConn
-	cli      driverv1.DriverClient
-	cmd      *exec.Cmd
-	exited   chan struct{}
-	cancel   context.CancelFunc
-	loopDone chan struct{}
-	firstTry chan struct{}
+	mu        sync.Mutex
+	state     State
+	restarts  int
+	lastErr   string
+	manifest  *driverv1.Manifest
+	conn      *grpc.ClientConn
+	cli       driverv1.DriverClient
+	cmd       *exec.Cmd
+	server    *grpc.Server
+	container string
+	exited    chan struct{}
+	cancel    context.CancelFunc
+	loopDone  chan struct{}
+	firstTry  chan struct{}
 }
 
 func (m *managed) log() *slog.Logger { return m.sup.opts.Logger.With("driver", m.spec.ID) }
@@ -335,7 +375,12 @@ func (m *managed) loop(ctx context.Context) {
 		if err != nil {
 			m.log().Warn("driver start failed", "err", err)
 			m.set(StateFailed, err)
-			m.terminate(o.StopGrace)
+			if cleanupErr := m.terminate(o.StopGrace, true); cleanupErr != nil {
+				m.log().Error("driver cleanup failed; restart disabled", "err", cleanupErr)
+				m.set(StateBroken, cleanupErr)
+				signalFirst()
+				return
+			}
 			consecutive++
 			signalFirst()
 			if consecutive >= o.BreakerFails {
@@ -354,7 +399,11 @@ func (m *managed) loop(ctx context.Context) {
 			}
 			m.log().Warn("driver went down", "err", err)
 			m.set(StateFailed, err)
-			m.terminate(o.StopGrace)
+			if cleanupErr := m.terminate(o.StopGrace, true); cleanupErr != nil {
+				m.log().Error("driver cleanup failed; restart disabled", "err", cleanupErr)
+				m.set(StateBroken, cleanupErr)
+				return
+			}
 		}
 		m.mu.Lock()
 		m.restarts++
@@ -408,10 +457,118 @@ func prepareDatabase(path string) error {
 	return db.Close()
 }
 
-// launch starts the process, connects and performs the Init handshake.
+func (m *managed) startRuntime(sock, dataDir string) (chan struct{}, error) {
+	exited := make(chan struct{})
+	if m.spec.Runtime == "inprocess" {
+		impl := m.sup.opts.Builtins[m.spec.Builtin]()
+		if impl == nil {
+			return nil, errors.New("builtin driver factory returned nil")
+		}
+		listener, err := net.Listen("unix", sock)
+		if err != nil {
+			return nil, err
+		}
+		server := grpc.NewServer()
+		driverv1.RegisterDriverServer(server, impl)
+		m.mu.Lock()
+		m.server, m.exited = server, exited
+		m.mu.Unlock()
+		go func() {
+			if err := server.Serve(listener); err != nil {
+				m.log().Error("in-process driver server exited", "err", err)
+			}
+			close(exited)
+		}()
+		return exited, nil
+	}
+
+	var cmd *exec.Cmd
+	var container string
+	if m.spec.Runtime == "container" {
+		token := make([]byte, 12)
+		if _, err := rand.Read(token); err != nil {
+			return nil, err
+		}
+		container = "iaut-driver-" + hex.EncodeToString(token)
+		network := m.spec.Network
+		if network == "" {
+			network = "bridge"
+		}
+		args := []string{"run", "--pull=never", "--rm", "--name", container, "--label", "io.iaut.driver.managed=true", "--network", network,
+			"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+			"--env", driversdk.EnvSocket + "=" + sock}
+		for _, env := range m.spec.Env {
+			key, _, ok := strings.Cut(env, "=")
+			if !ok || key == "" || key == driversdk.EnvSocket {
+				return nil, errors.New("invalid container environment variable")
+			}
+			args = append(args, "--env", key)
+		}
+		mounts := []string{filepath.Dir(sock), dataDir}
+		if m.sup.opts.BackupRoot != "" {
+			backup, err := filepath.Abs(m.sup.opts.BackupRoot)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(backup, 0o700); err != nil {
+				return nil, err
+			}
+			mounts = append(mounts, backup)
+		}
+		for _, dir := range mounts {
+			if strings.Contains(dir, ",") {
+				return nil, errors.New("container mount paths cannot contain commas")
+			}
+			args = append(args, "--mount", "type=bind,src="+dir+",dst="+dir)
+		}
+		args = append(args, m.spec.Image)
+		args = append(args, m.spec.Args...)
+		cmd = exec.Command("docker", args...)
+		cmd.Env = append(os.Environ(), m.spec.Env...)
+	} else {
+		cmd = exec.Command(m.spec.Cmd, m.spec.Args...)
+		cmd.Env = append(append(os.Environ(), m.spec.Env...), driversdk.EnvSocket+"="+sock)
+	}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	configureProc(cmd)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	m.mu.Lock()
+	m.cmd, m.exited, m.container = cmd, exited, container
+	m.mu.Unlock()
+	return exited, nil
+}
+
+// launch starts the runtime, connects and performs the Init handshake.
 func (m *managed) launch(ctx context.Context) error {
 	o := m.sup.opts
-	sock := filepath.Join(o.RuntimeDir, m.spec.ID+".sock")
+	runtimeDir, err := filepath.Abs(o.RuntimeDir)
+	if err != nil {
+		return err
+	}
+	if m.spec.Runtime == "container" {
+		runtimeDir = filepath.Join(runtimeDir, m.spec.ID+".container")
+		if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+			return err
+		}
+		info, err := os.Lstat(runtimeDir)
+		if err != nil || !info.IsDir() {
+			return errors.New("container runtime path is not a directory")
+		}
+		if err := os.Chmod(runtimeDir, 0o700); err != nil {
+			return err
+		}
+	}
+	socketName := m.spec.ID + ".sock"
+	if m.spec.Runtime == "container" {
+		socketName = "driver.sock"
+	}
+	sock := filepath.Join(runtimeDir, socketName)
 	_ = os.Remove(sock)
 	dataDir, err := filepath.Abs(filepath.Join(o.DataDir, m.spec.ID))
 	if err != nil {
@@ -435,21 +592,10 @@ func (m *managed) launch(ctx context.Context) error {
 		return fmt.Errorf("prepare driver database: %w", err)
 	}
 
-	cmd := exec.Command(m.spec.Cmd, m.spec.Args...)
-	cmd.Env = append(append(os.Environ(), m.spec.Env...), driversdk.EnvSocket+"="+sock)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	configureProc(cmd)
-	if err := cmd.Start(); err != nil {
+	exited, err := m.startRuntime(sock, dataDir)
+	if err != nil {
 		return err
 	}
-	exited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-	m.mu.Lock()
-	m.cmd, m.exited = cmd, exited
-	m.mu.Unlock()
 
 	conn, err := grpc.NewClient("unix:"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -517,7 +663,7 @@ func (m *managed) watch(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-exited:
-			return errors.New("process exited")
+			return errors.New("driver runtime exited")
 		case <-t.C:
 			hctx, cancel := context.WithTimeout(ctx, o.HealthInterval)
 			h, err := cli.Health(hctx, &driverv1.HealthRequest{})
@@ -533,50 +679,113 @@ func (m *managed) watch(ctx context.Context) error {
 	}
 }
 
-// terminate force-ends the process group: SIGTERM, then SIGKILL after grace.
-func (m *managed) terminate(grace time.Duration) {
+// terminate stops the runtime, escalating to a forced stop when necessary.
+func (m *managed) terminate(grace time.Duration, shutdown bool) error {
 	m.mu.Lock()
-	cmd, exited, conn := m.cmd, m.exited, m.conn
-	m.cmd, m.conn, m.cli = nil, nil, nil
+	cmd, exited, conn, cli, server, container := m.cmd, m.exited, m.conn, m.cli, m.server, m.container
+	m.cmd, m.conn, m.cli, m.server, m.container = nil, nil, nil, nil, ""
 	m.mu.Unlock()
+	var inprocessErr error
+	if server != nil && shutdown && cli != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		response, err := cli.Shutdown(ctx, &driverv1.ShutdownRequest{Reason: "driver restart", DeadlineUnixMs: time.Now().Add(grace).UnixMilli()})
+		if err != nil {
+			m.log().Warn("in-process driver shutdown failed", "err", err)
+			inprocessErr = fmt.Errorf("in-process driver shutdown failed: %w", err)
+		} else if !response.GetOk() {
+			m.log().Warn("in-process driver refused shutdown", "err", response.GetError())
+			inprocessErr = fmt.Errorf("in-process driver refused shutdown: %s", response.GetError())
+		}
+		cancel()
+	}
 	if conn != nil {
 		_ = conn.Close()
 	}
-	if cmd == nil {
-		return
-	}
-	signalGroup(cmd, syscall.SIGTERM)
-	select {
-	case <-exited:
-	case <-time.After(grace):
-		signalGroup(cmd, syscall.SIGKILL)
+	if server != nil {
+		server.Stop()
 		<-exited
+		return inprocessErr
 	}
+	if cmd != nil {
+		if container != "" {
+			select {
+			case <-exited:
+			default:
+				ctx, cancel := context.WithTimeout(context.Background(), grace+3*time.Second)
+				err := exec.CommandContext(ctx, "docker", "stop", "--time", fmt.Sprint(int(grace.Seconds())), container).Run()
+				cancel()
+				if err != nil {
+					m.log().Warn("container stop failed; forcing removal", "err", err)
+				}
+			}
+		}
+		signalGroup(cmd, syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(grace):
+			signalGroup(cmd, syscall.SIGKILL)
+			<-exited
+		}
+	}
+	if container != "" {
+		retain := func(err error) error {
+			m.mu.Lock()
+			m.container = container
+			m.mu.Unlock()
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "docker", "container", "ls", "--all", "--filter", "name="+container, "--format", "{{.Names}}").Output()
+		if err != nil {
+			return retain(fmt.Errorf("cannot verify container cleanup: %w", err))
+		}
+		for _, name := range strings.Fields(string(out)) {
+			if name == container {
+				if err := exec.CommandContext(ctx, "docker", "rm", "--force", container).Run(); err != nil {
+					return retain(fmt.Errorf("cannot remove driver container: %w", err))
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // stop runs the graceful close cycle for one driver.
 func (m *managed) stop(ctx context.Context, reason string) {
 	m.mu.Lock()
-	cancel, done, cli, exited := m.cancel, m.loopDone, m.cli, m.exited
+	cancel, done, cli, exited, server := m.cancel, m.loopDone, m.cli, m.exited, m.server
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel() // no more restarts
 		<-done
 	}
 	grace := m.sup.opts.StopGrace
+	var shutdownErr error
 	if cli != nil {
 		sctx, c := context.WithTimeout(ctx, grace)
 		deadline := time.Now().Add(grace).UnixMilli()
-		if _, err := cli.Shutdown(sctx, &driverv1.ShutdownRequest{Reason: reason, DeadlineUnixMs: deadline}); err != nil {
+		response, err := cli.Shutdown(sctx, &driverv1.ShutdownRequest{Reason: reason, DeadlineUnixMs: deadline})
+		if err != nil {
 			m.log().Warn("driver shutdown rpc failed", "err", err)
+			shutdownErr = fmt.Errorf("driver shutdown failed: %w", err)
+		} else if !response.GetOk() {
+			shutdownErr = fmt.Errorf("driver refused shutdown: %s", response.GetError())
+			m.log().Warn("driver refused shutdown", "err", response.GetError())
 		}
 		c()
-		select {
-		case <-exited:
-		case <-time.After(grace):
-		case <-ctx.Done():
+		if server == nil {
+			select {
+			case <-exited:
+			case <-time.After(grace):
+			case <-ctx.Done():
+			}
 		}
 	}
-	m.terminate(grace)
-	m.set(StateStopped, nil)
+	if err := errors.Join(shutdownErr, m.terminate(grace, false)); err != nil {
+		m.log().Error("driver cleanup failed", "err", err)
+		m.set(StateFailed, err)
+	} else {
+		m.set(StateStopped, nil)
+	}
 }

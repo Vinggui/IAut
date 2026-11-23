@@ -161,6 +161,8 @@ export interface RemoteConfig {
 export interface SystemInfo {
   id: string;
   name: string;
+  /** Current detected LAN address, empty when unavailable. */
+  localUrl?: string;
   /** Current tunnel address, '' when remote access is off. */
   publicUrl?: string;
 }

@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
+	dummydriver "github.com/Vinggui/iaut/drivers/dummy/driver"
 	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/api"
 	"github.com/Vinggui/iaut/internal/auth"
@@ -31,8 +33,12 @@ import (
 // DriverConfig is one installed driver in the config file.
 type DriverConfig struct {
 	ID       string            `json:"id"`
+	Runtime  string            `json:"runtime,omitempty"`
 	Cmd      string            `json:"cmd"`
 	Args     []string          `json:"args,omitempty"`
+	Image    string            `json:"image,omitempty"`
+	Network  string            `json:"network,omitempty"`
+	Builtin  string            `json:"builtin,omitempty"`
 	Priority int               `json:"priority,omitempty"`
 	Enabled  bool              `json:"enabled"`
 	Source   string            `json:"source"` // "local" or "registry"
@@ -102,8 +108,17 @@ type Kernel struct {
 // New builds a kernel and registers every enabled driver.
 func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, error) {
 	supOpts.DataDir = filepath.Join(cfg.DataDir, "drivers")
+	supOpts.BackupRoot = filepath.Join(cfg.DataDir, "backups")
 	supOpts.RuntimeDir = cfg.RuntimeDir
 	supOpts.Logger = log
+	builtins := make(map[string]func() driverv1.DriverServer, len(supOpts.Builtins)+1)
+	for name, factory := range supOpts.Builtins {
+		builtins[name] = factory
+	}
+	if builtins["dummy"] == nil {
+		builtins["dummy"] = func() driverv1.DriverServer { return dummydriver.New() }
+	}
+	supOpts.Builtins = builtins
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -135,7 +150,7 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 		if !d.Enabled {
 			continue
 		}
-		if err := k.Sup.Add(supervisor.Spec{ID: d.ID, Cmd: d.Cmd, Args: d.Args, Priority: d.Priority, Config: d.Config}); err != nil {
+		if err := k.Sup.Add(supervisor.Spec{ID: d.ID, Runtime: d.Runtime, Cmd: d.Cmd, Args: d.Args, Image: d.Image, Network: d.Network, Builtin: d.Builtin, Priority: d.Priority, Config: d.Config}); err != nil {
 			st.Close()
 			return nil, err
 		}
@@ -212,7 +227,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 			return fmt.Errorf("write connection link: %w", err)
 		}
 		k.log.Info("local setup/recovery link available for 10 minutes", "file", filepath.Join(k.cfg.DataDir, "connection-link.txt"))
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
 		k.Eng.SetAI(k.api.RunRuleAI)
 		messagingCtx, messagingCancel := context.WithCancel(ctx)
 		k.messagingCancel = messagingCancel
