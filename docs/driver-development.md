@@ -16,7 +16,7 @@ available.
 ## Contract
 
 - On startup, listen on the supplied socket. `Init` supplies the v1 API version,
-  driver ID, private data directory, and administrator-supplied string config.
+  driver ID, private data directory, database path, and administrator-supplied string config.
   Return `ok` and a manifest with name, version and `api_version: "v1"`.
 - `Health` reports readiness. `Discover` returns devices with stable IDs, names
   and domains. Inputs are readings; outputs are writable controls. The same IO
@@ -41,6 +41,64 @@ available.
 - The output IO's `ai_security_level` is a suggestion, not a permission grant.
   Unspecified or unknown values default to Medium. Administrators may override
   the effective policy. See [AI security](../README.md#ai-assistant-optional).
+
+## Driver configuration interfaces
+
+The manifest's `configuration_mode` chooses `MODE_NONE` (or unspecified),
+`MODE_FORM`, or `MODE_WEBPAGE`. Older drivers and drivers such as the dummy
+leave it unspecified and do not need to implement the configuration RPCs.
+Administrators see a Configure button only for a ready driver that advertises
+a form or webpage.
+
+For a form, implement `GetConfiguration` and return `MODE_FORM`, an optional
+title and description, and fields with unique keys, labels, optional help text,
+types, and optional current values. Supported types are text, password, number,
+checkbox, and select (a list of string `options`). Values are JSON strings,
+numbers, or booleans according to the type. The kernel validates submitted
+values against the latest schema and sends them in `ApplyConfiguration` as a
+protobuf `Struct` (a JSON object). For example:
+
+```json
+{"host": "192.168.1.20", "interval": 10, "enabled": true}
+```
+
+Only administrators can fetch or submit a configuration. The driver must
+validate its own domain-specific constraints, return a useful error when it
+cannot apply a change, and persist accepted settings itself. The kernel does
+not rewrite the boot-time `Init.config`: on restart the driver must reload its
+saved settings from its own database. Changes should take effect while the
+driver is running; the kernel does not automatically restart it.
+
+Never return a password field's current value: the kernel rejects schemas that
+do. A blank password is omitted from the submitted object and means preserve the
+existing value. The driver must reject a missing password when first setting up
+an integration that requires one. Avoid returning or logging secrets in errors.
+
+For a custom page, advertise `MODE_WEBPAGE` and return a `webpage_url` from
+`GetConfiguration`. The URL must be an absolute HTTP(S) URL with no embedded
+username or password. IAUT opens it in a separate browser window without an
+opener or IAUT credentials. The driver is responsible for hosting, authenticating,
+securing, and applying changes from that page. It must be reachable by the
+user's browser; a loopback or LAN URL will generally not work remotely, and
+plain HTTP does not protect credentials. IAUT does not proxy or expose a
+driver's page through its remote tunnel.
+
+## Driver database
+
+Each enabled driver receives an absolute `Init.database_path` for its own
+SQLite file, `drivers/<driver-id>/driver.sqlite3` under IAUT's data directory.
+The kernel creates the directory with mode `0700` and file with mode `0600`,
+and keeps them across restarts. Drivers choose and migrate their own tables and
+may use the database for configuration, keys, or logs. Handle errors and
+concurrent SQLite access as appropriate; close connections on shutdown.
+Existing `Init.data_dir` remains available for driver-owned files.
+
+This is **storage separation, not a security sandbox**: processes currently run
+as the same OS user and can access one another's files. SQLite contents are not
+encrypted. Protect the host and install only trusted drivers. The kernel's
+database backup does not automatically include driver databases; drivers must
+advertise backup and export a consistent snapshot in `PrepareBackup` if they
+need backup support.
 
 ## Run the protocol checker
 

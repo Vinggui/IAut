@@ -3,13 +3,16 @@ package supervisor
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,6 +22,7 @@ import (
 
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
 	"github.com/Vinggui/iaut/pkg/driversdk"
+	_ "modernc.org/sqlite"
 )
 
 // APIVersion is the driver protocol version the kernel speaks.
@@ -119,6 +123,9 @@ func (s *Supervisor) Add(spec Spec) error {
 	}
 	if spec.ID == "" || spec.Cmd == "" {
 		return errors.New("driver id and cmd are required")
+	}
+	if spec.ID == "." || spec.ID == ".." || strings.ContainsAny(spec.ID, `/\`) {
+		return errors.New("driver id must be a single path component")
 	}
 	if _, dup := s.drivers[spec.ID]; dup {
 		return fmt.Errorf("duplicate driver %q", spec.ID)
@@ -363,14 +370,69 @@ func (m *managed) loop(ctx context.Context) {
 	}
 }
 
+func prepareDatabase(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	created := err == nil
+	if created {
+		if err := f.Close(); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("driver database path is not a regular file")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return err
+	}
+	dsn := (&url.URL{Scheme: "file", Path: path}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	if created || info.Size() == 0 {
+		_, err = db.Exec("PRAGMA user_version = 0")
+	} else {
+		var version int
+		err = db.QueryRow("PRAGMA schema_version").Scan(&version)
+	}
+	if err != nil {
+		db.Close()
+		return err
+	}
+	return db.Close()
+}
+
 // launch starts the process, connects and performs the Init handshake.
 func (m *managed) launch(ctx context.Context) error {
 	o := m.sup.opts
 	sock := filepath.Join(o.RuntimeDir, m.spec.ID+".sock")
 	_ = os.Remove(sock)
-	dataDir := filepath.Join(o.DataDir, m.spec.ID)
+	dataDir, err := filepath.Abs(filepath.Join(o.DataDir, m.spec.ID))
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
+	}
+	info, err := os.Lstat(dataDir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("driver data path is not a directory")
+	}
+	if err := os.Chmod(dataDir, 0o700); err != nil {
+		return err
+	}
+	databasePath := filepath.Join(dataDir, "driver.sqlite3")
+	if err := prepareDatabase(databasePath); err != nil {
+		return fmt.Errorf("prepare driver database: %w", err)
 	}
 
 	cmd := exec.Command(m.spec.Cmd, m.spec.Args...)
@@ -403,7 +465,7 @@ func (m *managed) launch(ctx context.Context) error {
 	var resp *driverv1.InitResponse
 	for {
 		resp, err = cli.Init(hctx, &driverv1.InitRequest{
-			KernelApiVersion: APIVersion, DriverId: m.spec.ID, DataDir: dataDir, Config: m.spec.Config,
+			KernelApiVersion: APIVersion, DriverId: m.spec.ID, DataDir: dataDir, Config: m.spec.Config, DatabasePath: databasePath,
 		})
 		if err == nil {
 			break

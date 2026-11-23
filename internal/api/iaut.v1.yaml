@@ -92,6 +92,13 @@ paths:
   /zones/{id}:
     patch: { summary: "Rename zone (admin), body {name}", responses: { "200": { description: renamed }, "400": { description: invalid name }, "404": { description: zone not found }, "409": { description: duplicate name } } }
     delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
+  /drivers:
+    get: { summary: "List drivers and advertised configurationMode (form or webpage; absent means none)", responses: { "200": { description: drivers } } }
+  /drivers/{id}/configuration:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get: { summary: "Admin-only driver configuration form, independent webpage URL, or none; password values are never returned", responses: { "200": { description: configuration }, "403": { description: admin only }, "502": { description: unavailable driver or invalid configuration } } }
+    put: { summary: "Admin-only form submission {values} with JSON scalar values. Blank passwords are omitted and the driver applies and persists the changes", responses: { "200": { description: applied }, "400": { description: invalid form values }, "403": { description: admin only }, "422": { description: driver rejected configuration }, "502": { description: driver unavailable } } }
   /devices:
     get: { summary: "Devices the caller may read, with zoneId, canControl and aiEnabled. Each IO includes aiSecurityLevel (effective 1-3), aiSuggestedLevel (normalized driver suggestion), optional aiOverrideLevel", responses: { "200": { description: ok } } }
   /discoveries:

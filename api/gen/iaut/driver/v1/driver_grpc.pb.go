@@ -19,13 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Driver_Init_FullMethodName          = "/iaut.driver.v1.Driver/Init"
-	Driver_Health_FullMethodName        = "/iaut.driver.v1.Driver/Health"
-	Driver_Discover_FullMethodName      = "/iaut.driver.v1.Driver/Discover"
-	Driver_Command_FullMethodName       = "/iaut.driver.v1.Driver/Command"
-	Driver_Subscribe_FullMethodName     = "/iaut.driver.v1.Driver/Subscribe"
-	Driver_PrepareBackup_FullMethodName = "/iaut.driver.v1.Driver/PrepareBackup"
-	Driver_Shutdown_FullMethodName      = "/iaut.driver.v1.Driver/Shutdown"
+	Driver_Init_FullMethodName               = "/iaut.driver.v1.Driver/Init"
+	Driver_Health_FullMethodName             = "/iaut.driver.v1.Driver/Health"
+	Driver_Discover_FullMethodName           = "/iaut.driver.v1.Driver/Discover"
+	Driver_Command_FullMethodName            = "/iaut.driver.v1.Driver/Command"
+	Driver_Subscribe_FullMethodName          = "/iaut.driver.v1.Driver/Subscribe"
+	Driver_GetConfiguration_FullMethodName   = "/iaut.driver.v1.Driver/GetConfiguration"
+	Driver_ApplyConfiguration_FullMethodName = "/iaut.driver.v1.Driver/ApplyConfiguration"
+	Driver_PrepareBackup_FullMethodName      = "/iaut.driver.v1.Driver/PrepareBackup"
+	Driver_Shutdown_FullMethodName           = "/iaut.driver.v1.Driver/Shutdown"
 )
 
 // DriverClient is the client API for Driver service.
@@ -43,6 +45,9 @@ type DriverClient interface {
 	Command(ctx context.Context, in *CommandRequest, opts ...grpc.CallOption) (*CommandResponse, error)
 	// Subscribe streams device events (state changes, telemetry, media refs).
 	Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Event], error)
+	// Optional. Unimplemented means this driver has no configuration UI.
+	GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*Configuration, error)
+	ApplyConfiguration(ctx context.Context, in *ApplyConfigurationRequest, opts ...grpc.CallOption) (*ApplyConfigurationResponse, error)
 	// PrepareBackup lets a driver flush/export its own state.
 	PrepareBackup(ctx context.Context, in *PrepareBackupRequest, opts ...grpc.CallOption) (*PrepareBackupResponse, error)
 	// Shutdown starts the driver's close cycle; it must return before the deadline.
@@ -116,6 +121,26 @@ func (c *driverClient) Subscribe(ctx context.Context, in *SubscribeRequest, opts
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Driver_SubscribeClient = grpc.ServerStreamingClient[Event]
 
+func (c *driverClient) GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*Configuration, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Configuration)
+	err := c.cc.Invoke(ctx, Driver_GetConfiguration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *driverClient) ApplyConfiguration(ctx context.Context, in *ApplyConfigurationRequest, opts ...grpc.CallOption) (*ApplyConfigurationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyConfigurationResponse)
+	err := c.cc.Invoke(ctx, Driver_ApplyConfiguration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *driverClient) PrepareBackup(ctx context.Context, in *PrepareBackupRequest, opts ...grpc.CallOption) (*PrepareBackupResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PrepareBackupResponse)
@@ -151,6 +176,9 @@ type DriverServer interface {
 	Command(context.Context, *CommandRequest) (*CommandResponse, error)
 	// Subscribe streams device events (state changes, telemetry, media refs).
 	Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[Event]) error
+	// Optional. Unimplemented means this driver has no configuration UI.
+	GetConfiguration(context.Context, *GetConfigurationRequest) (*Configuration, error)
+	ApplyConfiguration(context.Context, *ApplyConfigurationRequest) (*ApplyConfigurationResponse, error)
 	// PrepareBackup lets a driver flush/export its own state.
 	PrepareBackup(context.Context, *PrepareBackupRequest) (*PrepareBackupResponse, error)
 	// Shutdown starts the driver's close cycle; it must return before the deadline.
@@ -179,6 +207,12 @@ func (UnimplementedDriverServer) Command(context.Context, *CommandRequest) (*Com
 }
 func (UnimplementedDriverServer) Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[Event]) error {
 	return status.Error(codes.Unimplemented, "method Subscribe not implemented")
+}
+func (UnimplementedDriverServer) GetConfiguration(context.Context, *GetConfigurationRequest) (*Configuration, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetConfiguration not implemented")
+}
+func (UnimplementedDriverServer) ApplyConfiguration(context.Context, *ApplyConfigurationRequest) (*ApplyConfigurationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyConfiguration not implemented")
 }
 func (UnimplementedDriverServer) PrepareBackup(context.Context, *PrepareBackupRequest) (*PrepareBackupResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PrepareBackup not implemented")
@@ -290,6 +324,42 @@ func _Driver_Subscribe_Handler(srv interface{}, stream grpc.ServerStream) error 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Driver_SubscribeServer = grpc.ServerStreamingServer[Event]
 
+func _Driver_GetConfiguration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetConfigurationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).GetConfiguration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_GetConfiguration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).GetConfiguration(ctx, req.(*GetConfigurationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Driver_ApplyConfiguration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyConfigurationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).ApplyConfiguration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_ApplyConfiguration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).ApplyConfiguration(ctx, req.(*ApplyConfigurationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Driver_PrepareBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(PrepareBackupRequest)
 	if err := dec(in); err != nil {
@@ -348,6 +418,14 @@ var Driver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Command",
 			Handler:    _Driver_Command_Handler,
+		},
+		{
+			MethodName: "GetConfiguration",
+			Handler:    _Driver_GetConfiguration_Handler,
+		},
+		{
+			MethodName: "ApplyConfiguration",
+			Handler:    _Driver_ApplyConfiguration_Handler,
 		},
 		{
 			MethodName: "PrepareBackup",

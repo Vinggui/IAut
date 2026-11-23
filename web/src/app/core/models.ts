@@ -29,6 +29,7 @@ export interface DriverInfo {
   name?: string;
   version?: string;
   publisher?: string;
+  configurationMode?: 'form' | 'webpage';
 }
 
 export interface LoginResponse {

@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +89,91 @@ func TestStartReadyAndCommand(t *testing.T) {
 	r, err := c.Command(ctx, &driverv1.CommandRequest{CommandId: "x", DeviceId: "dummy-1", IoId: "switch", Value: "on"})
 	if err != nil || r.GetStatus() != driverv1.CommandResponse_STATUS_DONE {
 		t.Fatalf("command: %v %v", err, r)
+	}
+}
+
+func TestDriverDatabasesAreSeparateAndPersistent(t *testing.T) {
+	s := newSup(t, nil)
+	for _, id := range []string{"d1", "d2"} {
+		if err := s.Add(Spec{ID: id, Cmd: dummyBin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"d1", "d2"} {
+		waitState(t, s, id, StateReady, 5*time.Second)
+		dir := filepath.Join(s.opts.DataDir, id)
+		path := filepath.Join(dir, "driver.sqlite3")
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("private database %s: %v %v", id, info, err)
+		}
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("private directory %s: %v %v", id, info, err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("CREATE TABLE secrets (value TEXT); INSERT INTO secrets VALUES (?)", id); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Stop(ctx, "restart")
+	restarted := New(s.opts)
+	for _, id := range []string{"d1", "d2"} {
+		if err := restarted.Add(Spec{ID: id, Cmd: dummyBin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := restarted.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Stop(ctx, "test")
+	for _, id := range []string{"d1", "d2"} {
+		waitState(t, restarted, id, StateReady, 5*time.Second)
+		db, err := sql.Open("sqlite", filepath.Join(s.opts.DataDir, id, "driver.sqlite3"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		err = db.QueryRow("SELECT value FROM secrets").Scan(&got)
+		db.Close()
+		if err != nil || got != id {
+			t.Fatalf("database for %s: got %q, err=%v", id, got, err)
+		}
+	}
+}
+
+func TestRejectDriverIDsThatEscapeStorage(t *testing.T) {
+	s := newSup(t, nil)
+	for _, id := range []string{".", "..", "../other", "x/y", `x\y`} {
+		if err := s.Add(Spec{ID: id, Cmd: dummyBin}); err == nil {
+			t.Errorf("accepted unsafe driver ID %q", id)
+		}
+	}
+}
+
+func TestDriverDatabaseRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "other")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "driver.sqlite3")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDatabase(link); err == nil {
+		t.Fatal("accepted a symlink as a driver database")
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "keep" {
+		t.Fatalf("changed symlink target: %q, %v", data, err)
 	}
 }
 
@@ -181,7 +267,11 @@ func TestStopOrderIsReverseOfStartOrder(t *testing.T) {
 }
 
 func TestStopKillsStuckDriver(t *testing.T) {
-	s := newSup(t, func(o *Options) { o.StopGrace = 300 * time.Millisecond; o.StartTimeout = 500 * time.Millisecond; o.BreakerFails = 1 })
+	s := newSup(t, func(o *Options) {
+		o.StopGrace = 300 * time.Millisecond
+		o.StartTimeout = 500 * time.Millisecond
+		o.BreakerFails = 1
+	})
 	// ignores everything and never opens the socket: must still be reaped by Stop.
 	_ = s.Add(Spec{ID: "stuck", Cmd: "/bin/sh", Args: []string{"-c", "trap '' TERM; sleep 30"}})
 	ctx := context.Background()

@@ -105,6 +105,10 @@ devices absent from that snapshot will need approval if discovered later.
 Driver authors can develop drivers in separate repositories. See the
 [driver development guide](docs/driver-development.md) for the gRPC contract,
 local configuration, and the language-independent protocol checker.
+On the **Drivers** page, administrators can configure drivers that provide a
+form or an independently hosted page. Driver pages use their own authentication
+and may not be reachable remotely. Each driver also receives a separate SQLite
+database, but drivers are not sandboxed and their data is not encrypted.
 
 ### Automations
 

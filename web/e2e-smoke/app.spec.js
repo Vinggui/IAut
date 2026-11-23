@@ -37,7 +37,9 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
     commands: [], commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '',
-    discoveries: [], discoveryAdds: [], discoveryStatus: 200 };
+    discoveries: [], discoveryAdds: [], discoveryStatus: 200,
+    drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
+    driverConfigs: {}, driverConfigSaved: [] };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -102,7 +104,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (!authed) return send(route, 401, { error: 'authentication required' });
     if (path === '/me') return state.meStatus === 200 ? send(route, 200, { user: state.currentUser, grants: [] }) : send(route, state.meStatus, { error: 'refresh failed' });
     if (path === '/auth/logout') return send(route, 204, null);
-    if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
+    if (path === '/drivers') return send(route, 200, state.drivers);
+    if (path.startsWith('/drivers/') && path.endsWith('/configuration')) {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      const id = path.split('/')[2];
+      if (m === 'GET') return send(route, 200, state.driverConfigs[id]);
+      if (m === 'PUT') {
+        state.driverConfigSaved.push({ id, values: body.values });
+        return send(route, 200, { ok: true });
+      }
+    }
     if (path === '/devices' && m === 'GET') return state.devicesStatus === 200 ? send(route, 200, state.devices) : send(route, state.devicesStatus, { error: 'device load failed' });
     if (path === '/discoveries' && m === 'GET') {
       if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
@@ -360,6 +371,52 @@ async function login(page, name = 'root', password = 'password1') {
   // Wait for the sign-in to finish so later navigations see the stored session.
   await expect(page.getByTestId('login-submit')).toHaveCount(0, { timeout: 8000 }).catch(() => {});
 }
+
+test('drivers: configure a driver form and open an independent driver page', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.drivers.push(
+    { id: 'form', name: 'Form driver', state: 'ready', restarts: 0, configurationMode: 'form' },
+    { id: 'page', name: 'Page driver', state: 'ready', restarts: 0, configurationMode: 'webpage' },
+  );
+  state.driverConfigs.form = { mode: 'form', title: 'Settings', fields: [
+    { key: 'host', label: 'Host', type: 'text', required: true, value: 'old' },
+    { key: 'password', label: 'Password', type: 'password', required: false },
+    { key: 'enabled', label: 'Enabled', type: 'checkbox', required: false, value: false },
+    { key: 'interval', label: 'Interval', type: 'number', required: false, value: 10 },
+    { key: 'choice', label: 'Choice', type: 'select', required: true, options: ['one', 'two'], value: 'one' },
+  ] };
+  state.driverConfigs.page = { mode: 'webpage', webpageUrl: 'https://driver.example/config' };
+  await login(page);
+  await page.goto('/drivers');
+  await expect(page.getByTestId('configure-dummy')).toHaveCount(0);
+  await page.getByTestId('configure-form').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Host').fill('new-host');
+  await dialog.getByLabel('Enabled').check();
+  await dialog.getByLabel('Interval').fill('2.5');
+  await dialog.getByLabel('Choice').selectOption('two');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.driverConfigSaved).toEqual([{ id: 'form', values: { host: 'new-host', enabled: true, interval: 2.5, choice: 'two' } }]);
+  await page.getByTestId('configure-page').click();
+  await expect(dialog).toContainText('hosted by the driver');
+  await page.context().route('https://driver.example/**', (route) => route.fulfill({ status: 200, body: 'Driver page' }));
+  const popupPromise = page.waitForEvent('popup');
+  await dialog.getByRole('button', { name: 'Open driver page' }).click();
+  const popup = await popupPromise;
+  await popup.waitForURL('https://driver.example/config');
+  expect(await popup.evaluate(() => window.opener)).toBeNull();
+  await popup.close();
+});
+
+test('drivers: configuration is hidden from non-admins', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.drivers.push({ id: 'form', state: 'ready', restarts: 0, configurationMode: 'form' });
+  await login(page, 'kid');
+  await page.goto('/drivers');
+  await expect(page.getByTestId('drivers-list')).toBeVisible();
+  await expect(page.getByTestId('configure-form')).toHaveCount(0);
+});
 
 test('header: user badge is centered in the toolbar and opens its menu', async ({ page }, info) => {
   await mockKernel(page);

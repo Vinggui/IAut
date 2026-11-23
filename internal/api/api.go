@@ -91,6 +91,8 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("PATCH /api/v1/zones/{id}", s.admin(s.renameZone))
 	m.HandleFunc("DELETE /api/v1/zones/{id}", s.admin(s.deleteZone))
 	m.HandleFunc("GET /api/v1/drivers", s.authed(s.listDrivers))
+	m.HandleFunc("GET /api/v1/drivers/{id}/configuration", s.admin(s.getDriverConfiguration))
+	m.HandleFunc("PUT /api/v1/drivers/{id}/configuration", s.admin(s.putDriverConfiguration))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	s.registerAI()
 	s.registerPairing()
@@ -641,13 +643,14 @@ func (s *Server) renameZone(w http.ResponseWriter, r *http.Request, p *auth.Prin
 }
 
 type driverInfo struct {
-	ID        string `json:"id"`
-	State     string `json:"state"`
-	Restarts  int    `json:"restarts"`
-	LastError string `json:"lastError,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Publisher string `json:"publisher,omitempty"`
+	ID                string `json:"id"`
+	State             string `json:"state"`
+	Restarts          int    `json:"restarts"`
+	LastError         string `json:"lastError,omitempty"`
+	Name              string `json:"name,omitempty"`
+	Version           string `json:"version,omitempty"`
+	Publisher         string `json:"publisher,omitempty"`
+	ConfigurationMode string `json:"configurationMode,omitempty"`
 }
 
 func (s *Server) listDrivers(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
@@ -657,6 +660,7 @@ func (s *Server) listDrivers(w http.ResponseWriter, r *http.Request, _ *auth.Pri
 			d := driverInfo{ID: st.ID, State: string(st.State), Restarts: st.Restarts, LastError: st.LastErr}
 			if st.Manifest != nil {
 				d.Name, d.Version, d.Publisher = st.Manifest.Name, st.Manifest.Version, st.Manifest.Publisher
+				d.ConfigurationMode = configurationMode(st.Manifest.GetConfigurationMode())
 			}
 			out = append(out, d)
 		}
