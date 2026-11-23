@@ -9,6 +9,7 @@ import { apiBase } from './systems';
 
 interface AiReply {
   reply: string;
+  language?: string;
   confirmation?: string;
   actions?: { device: string; io: string; value: string }[];
   sequence?: ({ kind: 'wait'; ms: number } | { kind: 'set'; device: string; io: string; value: string })[];
@@ -48,6 +49,7 @@ export class AiChatService {
   private editorGeneration = 0;
   private ruleEditor: RuleEditorSession | null = null;
   private ruleHistory: { role: 'user' | 'assistant'; text: string }[] = [];
+  private language = '';
   readonly available = signal(false);
   readonly statusError = signal('');
   readonly opened = signal(false);
@@ -75,6 +77,7 @@ export class AiChatService {
       this.ruleEditor = null;
       this.editorGeneration++;
       this.ruleHistory = [];
+      this.language = '';
       this.ruleEditorActive.set(false);
       this.lines.set([]);
       this.draft.set('');
@@ -177,9 +180,11 @@ export class AiChatService {
     try {
       const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', {
         message,
+        language: this.language,
         ruleEditor: { name: snapshot.name, enabled: snapshot.enabled, graph: snapshot.graph, history: this.ruleHistory.slice(-12) },
       }));
       if (generation !== this.generation || editorGeneration !== this.editorGeneration || this.ruleEditor !== editor) return;
+      if (reply.language) this.language = reply.language;
       if (JSON.stringify(editor.snapshot()) !== JSON.stringify(snapshot)) {
         this.ruleHistory = [];
         this.lines.update((lines) => [...lines, { from: 'note', text: this.t.instant('ai.ruleEditorChanged') }]);
@@ -234,8 +239,9 @@ export class AiChatService {
     this.pending.set(null);
     this.ruleProposal.set(null);
     try {
-      const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', body));
+      const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { ...body, language: this.language }));
       if (generation !== this.generation) return;
+      if (reply.language) this.language = reply.language;
       this.lines.update((lines) => [...lines, { from: 'ai', text: reply.reply }]);
       this.pending.set(reply.confirmation ? reply : null);
       this.ruleProposal.set(reply.ruleDraft ? reply : null);

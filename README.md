@@ -138,6 +138,10 @@ saving an enabled rule changes the running automation.
 
 Editor assistance includes known offline devices and supports AI prompt blocks and
 branch merges in addition to the usual triggers, conditions, commands and delays.
+The model is instructed to infer a uniquely matching device or compatible input from
+informal descriptions, and to ask when there are multiple plausible matches or an
+essential detail is missing. Inferences depend on the model; review the selected
+devices and controls in the draft.
 An action reached by multiple active paths runs once per path.
 IAUT validates the resulting graph and device references, and simulates it without
 sending commands. Button actions are not generated. External-only AI is not used.
@@ -187,6 +191,13 @@ only, cleared on reload, sign-out or system/account change, and are not conversa
 sent to the model. Web chat is available to **admins and regular users, not guests**.
 Device reads and commands follow the signed-in account's permissions and input AI safety policy.
 AI configuration and connection tests remain admin-only.
+
+Web chat asks the model to reply in the user's language and remembers the model's language
+selection for that chat until reload, sign-out or a system/account change. A clear language switch
+updates it; short or ambiguous messages use the previous language. Only the language code is sent
+with later requests, not the global conversation. This does not change the app language. Language
+recognition and translated replies depend on the selected model; kernel-generated status and error
+messages are not translated by the model.
 
 The icon checks model availability on sign-in, every 30 seconds, and after saving/testing AI
 settings. `GET /api/v1/ai/status` uses Ollama's `/api/tags` or an external provider's `/models`

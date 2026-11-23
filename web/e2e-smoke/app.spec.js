@@ -23,7 +23,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
-    aiSaved: [], chats: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0,
+    aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0,
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
@@ -189,6 +189,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 200, state.aiJob);
     }
     if (path === '/ai/chat') {
+      state.chatRequests.push(body);
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
       if (body.ruleEditor) {
@@ -1566,6 +1567,40 @@ test('global AI chat: toggle preserves replies and drafts across page navigation
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(toggle).toBeFocused();
+});
+
+test('global AI chat: language follows this chat and resets on reload', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = { reply: 'A luz está apagada.', language: 'pt', actions: [] };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('A luz está acesa?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('A luz está apagada.');
+  expect(state.chatRequests[0].language).toBe('');
+  await page.getByTestId('ai-chat-close').click();
+  await page.getByTestId('ai-chat-toggle').click();
+  state.aiReply = { reply: 'Sim.', language: 'pt', actions: [] };
+  await page.getByTestId('ai-message').fill('E agora?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Sim.');
+  expect(state.chatRequests[1].language).toBe('pt');
+  state.aiReply = { reply: 'Yes.', language: 'en', actions: [] };
+  await page.getByTestId('ai-message').fill('In English please.');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Yes.');
+  await page.getByTestId('ai-message').fill('And now?');
+  await page.getByTestId('ai-send').click();
+  await expect.poll(() => state.chatRequests.length).toBe(4);
+  expect(state.chatRequests[3].language).toBe('en');
+  await page.reload();
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('Hello');
+  await page.getByTestId('ai-send').click();
+  await expect.poll(() => state.chatRequests.length).toBe(5);
+  expect(state.chatRequests[4].language).toBe('');
 });
 
 test('global AI chat: unavailable model hides icon and reconnect restores it', async ({ page }) => {

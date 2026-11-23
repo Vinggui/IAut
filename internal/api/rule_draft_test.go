@@ -436,7 +436,7 @@ func TestRuleEditorChatUsesContextWithoutSavingOrExecuting(t *testing.T) {
 	}
 	defer st.Close()
 	var mu sync.Mutex
-	content := `{"clarification":"Which input?"}`
+	content := `{"language":"pt","clarification":"Which input?"}`
 	var prompts []string
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -475,15 +475,15 @@ func TestRuleEditorChatUsesContextWithoutSavingOrExecuting(t *testing.T) {
 			ID: "trigger", Type: automation.TriggerState, X: 123, Y: 77, Data: map[string]string{"device": "d/lamp"},
 		}}},
 	}
-	body := map[string]any{"message": "Make it react to brightness", "ruleEditor": editor}
+	body := map[string]any{"message": "Make it react to brightness", "ruleEditor": editor, "language": ""}
 	reply := e.expect(200, "POST", "/api/v1/ai/chat", admin, body)
-	if reply["reply"] != "Which input?" {
+	if reply["reply"] != "Which input?" || reply["language"] != "pt" {
 		t.Fatalf("clarification: %v", reply)
 	}
 	editor.History = []ruleEditorTurn{{Role: "user", Text: "Make it react to brightness"}, {Role: "assistant", Text: "Which input?"}}
-	body["message"], body["ruleEditor"] = "Use lux", editor
+	body["message"], body["ruleEditor"], body["language"] = "Use lux", editor, "pt"
 	mu.Lock()
-	content = `{"reply":"Updated the trigger.","name":"Existing rule","graph":` + draftGraphJSON + `}`
+	content = `{"language":"pt","reply":"Updated the trigger.","name":"Existing rule","graph":` + draftGraphJSON + `}`
 	mu.Unlock()
 	reply = e.expect(200, "POST", "/api/v1/ai/chat", admin, body)
 	draft, ok := reply["ruleDraft"].(map[string]any)
@@ -497,7 +497,7 @@ func TestRuleEditorChatUsesContextWithoutSavingOrExecuting(t *testing.T) {
 	mu.Lock()
 	prompt := prompts[len(prompts)-1]
 	mu.Unlock()
-	for _, expected := range []string{`"name":"Existing rule"`, `"enabled":true`, `"key":"d/lamp"`, `"online":false`, "Which input?", "Use lux"} {
+	for _, expected := range []string{`"name":"Existing rule"`, `"enabled":true`, `"key":"d/lamp"`, `"online":false`, "Which input?", "Use lux", `Previous chat language (JSON string, empty if unknown): "pt"`} {
 		if !strings.Contains(prompt, expected) {
 			t.Errorf("prompt missing %q", expected)
 		}
@@ -506,12 +506,16 @@ func TestRuleEditorChatUsesContextWithoutSavingOrExecuting(t *testing.T) {
 		t.Fatalf("editor chat saved or executed a rule: rules=%v commands=%v err=%v", rules, hub.sent, err)
 	}
 	mu.Lock()
-	content = `{"reply":"It turns on the lamp."}`
+	content = `{"language":"pt","reply":"It turns on the lamp."}`
 	mu.Unlock()
 	reply = e.expect(200, "POST", "/api/v1/ai/chat", admin, body)
 	if reply["reply"] != "It turns on the lamp." {
 		t.Fatalf("discussion response: %v", reply)
 	}
+	mu.Lock()
+	content = `{"language":"pt","clarification":"  ","name":"Existing rule","graph":` + draftGraphJSON + `}`
+	mu.Unlock()
+	e.expect(502, "POST", "/api/v1/ai/chat", admin, body)
 	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "kid", "password": "password1", "role": "user"})
 	user := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "kid", "password": "password1"})["token"].(string)
 	e.expect(403, "POST", "/api/v1/ai/chat", user, body)

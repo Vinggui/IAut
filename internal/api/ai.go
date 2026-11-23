@@ -176,12 +176,20 @@ type chatIn struct {
 	Confirmation     string             `json:"confirmation,omitempty"`
 	SaveConfirmation string             `json:"saveConfirmation,omitempty"`
 	RuleEditor       *ruleEditorContext `json:"ruleEditor,omitempty"`
+	Language         *string            `json:"language,omitempty"`
 }
 
 func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	var in chatIn
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Language != nil {
+		if *in.Language != "" && !validChatLanguage(*in.Language) {
+			fail(w, 400, "invalid chat language")
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), chatLanguageKey{}, *in.Language))
 	}
 	if in.Confirmation != "" && in.SaveConfirmation != "" {
 		fail(w, 400, "choose either activation or saving")
@@ -212,7 +220,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		} else if reply == "" {
 			reply = "Rule draft updated. Review the unsaved changes in the editor."
 		}
-		write(w, 200, aiReply{Reply: reply, RuleDraft: &draft})
+		write(w, 200, aiReply{Reply: reply, RuleDraft: &draft, Language: draft.Language})
 		return
 	}
 	token, key, ip := bearer(r), r.Header.Get(DeviceHeader), clientIP(r)
