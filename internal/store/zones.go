@@ -47,6 +47,22 @@ func (s *Store) GetZone(ctx context.Context, id string) (Zone, error) {
 	return z, err
 }
 
+func (s *Store) RenameZone(ctx context.Context, id, name string) (Zone, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE zones SET name=? WHERE id=?`, name, id)
+	if isUnique(err) {
+		return Zone{}, ErrConflict
+	}
+	if err != nil {
+		return Zone{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return Zone{}, err
+	} else if n == 0 {
+		return Zone{}, ErrNotFound
+	}
+	return Zone{ID: id, Name: name}, nil
+}
+
 func (s *Store) DeleteZone(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -71,13 +87,14 @@ type Level string
 const (
 	LevelRead    Level = "read"
 	LevelControl Level = "control"
+	LevelDeny    Level = "deny"
 )
 
 func (l Level) Valid() bool { return l == LevelRead || l == LevelControl }
 
-// Grant gives a user access to a zone (and every device in it) or to a single device.
+// Grant gives access to a zone or device, or overrides all other access to a device.
 type Grant struct {
-	Scope   string `json:"scope"` // "zone" or "device"
+	Scope   string `json:"scope"` // "zone", "device", or "device_override"
 	ScopeID string `json:"scopeId"`
 	Level   Level  `json:"level"`
 }

@@ -342,6 +342,19 @@ from the original setup audit record; if that record is unavailable, user deleti
 until it can be identified. Restoring a backup that includes that record allows the migration to
 identify it, but a restore can roll back other data.
 
+In Users, administrators can set per-device overrides to inherit existing zone and device grants,
+deny access, allow viewing, or allow control. An override replaces inherited access for that device,
+even if it narrows a zone grant. Existing direct device grants remain intact when an override is
+removed. Administrators retain full access and guests cannot control devices.
+Requests enforce changes immediately; open device views refresh on the next device event or
+normally within 25 seconds.
+
+On the Zones page, use the arrows or swipe to browse the zone carousel. Administrators can rename
+zones and add, move or remove devices. Renaming
+preserves the zone's device assignments and grants. Moving or removing a device can change who
+can see or control it through zone permissions. Users see only devices they are permitted to read,
+and individual controls remain subject to their control permissions.
+
 ### Remote access (optional, no open ports)
 
 Everything works on your home network without this. To reach the system from any device, anywhere,

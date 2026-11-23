@@ -11,11 +11,10 @@ export interface User {
   primary?: boolean;
 }
 
-export interface Grant {
-  scope: 'zone' | 'device';
-  scopeId: string;
-  level: Level;
-}
+export type Grant =
+  | { scope: 'zone'; scopeId: string; level: Level }
+  | { scope: 'device'; scopeId: string; level: Level }
+  | { scope: 'device_override'; scopeId: string; level: Level | 'deny' };
 
 export interface Zone {
   id: string;

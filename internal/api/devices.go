@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Vinggui/iaut/internal/auth"
@@ -207,6 +210,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		fail(w, 500, "streaming unsupported")
 		return
 	}
+	zones, err := s.st.DeviceZones(r.Context())
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
@@ -217,10 +225,22 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p *auth.Principa
 
 	ch, cancel := s.hub.Subscribe()
 	defer cancel()
-	zones, _ := s.st.DeviceZones(r.Context())
 	tok := bearer(r)
 	keepalive := time.NewTicker(25 * time.Second)
 	defer keepalive.Stop()
+	refresh := func(np *auth.Principal) (bool, error) {
+		nextZones, err := s.st.DeviceZones(r.Context())
+		if err != nil {
+			return false, err
+		}
+		changed := p.User.Role != np.User.Role || !slices.Equal(p.Grants, np.Grants) || !maps.Equal(zones, nextZones)
+		p, zones = np, nextZones
+		return changed, nil
+	}
+	catalog := func() {
+		fmt.Fprint(w, "event: catalog\ndata: {\"kind\":\"catalog\"}\n\n")
+		fl.Flush()
+	}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -232,16 +252,34 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, p *auth.Principa
 			if err != nil {
 				return
 			}
-			p = np
-			zones, _ = s.st.DeviceZones(r.Context())
+			changed, err := refresh(np)
+			if err != nil {
+				log.Printf("device event permission refresh: %v", err)
+				return
+			}
+			if changed {
+				catalog()
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			fl.Flush()
 		case e := <-ch:
+			np, err := s.principalFor(r.Context(), p.User.ID)
+			if err != nil {
+				if !errors.Is(err, auth.ErrUnauthenticated) && r.Context().Err() == nil {
+					log.Printf("device event permission refresh: %v", err)
+				}
+				return
+			}
+			changed, err := refresh(np)
+			if err != nil {
+				log.Printf("device event permission refresh: %v", err)
+				return
+			}
+			if changed && e.Kind != "catalog" {
+				catalog()
+			}
 			if e.Kind == "state" && !p.Can(e.Device, zones[e.Device], store.LevelRead) {
 				continue
-			}
-			if e.Kind == "catalog" {
-				zones, _ = s.st.DeviceZones(r.Context())
 			}
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, b)

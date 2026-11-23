@@ -142,6 +142,37 @@ func TestZonesAndGrants(t *testing.T) {
 	if len(gs) != 2 {
 		t.Fatalf("grants = %v", gs)
 	}
+	if err := s.SetDeviceZone(ctx, "dummy/lamp", z.ID); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.CreateZone(ctx, "Office")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RenameZone(ctx, z.ID, "office"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate rename: %v", err)
+	}
+	if _, err := s.RenameZone(ctx, "missing", "Unused"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing zone: %v", err)
+	}
+	renamed, err := s.RenameZone(ctx, z.ID, "Dining")
+	if err != nil || renamed.ID != z.ID || renamed.Name != "Dining" {
+		t.Fatalf("rename: %+v %v", renamed, err)
+	}
+	if got, err := s.GetZone(ctx, z.ID); err != nil || got != renamed {
+		t.Fatalf("persisted zone: %+v %v", got, err)
+	}
+	mappings, err := s.DeviceZones(ctx)
+	if err != nil || mappings["dummy/lamp"] != z.ID {
+		t.Fatalf("assignments after rename: %v %v", mappings, err)
+	}
+	gs, err = s.ListGrants(ctx, u.ID)
+	if err != nil || len(gs) != 2 {
+		t.Fatalf("grants after rename: %v %v", gs, err)
+	}
+	if _, err := s.RenameZone(ctx, other.ID, "Office"); err != nil {
+		t.Fatalf("same-name rename: %v", err)
+	}
 	if err := s.DeleteZone(ctx, z.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +234,53 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 			t.Fatalf("open #%d: %v", i, err)
 		}
 		s.Close()
+	}
+}
+
+func TestDeviceOverrideMigrationPreservesGrants(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	for i, migration := range migrations[:len(migrations)-1] {
+		if _, err := db.Exec(migration); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO users(id,name,display_name,pass_hash,role,created_at) VALUES ('u','user','User','h','user',0);
+		INSERT INTO grants VALUES ('u','zone','z','control'), ('u','device','d','read');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	grants, err := s.ListGrants(ctx, "u")
+	if err != nil || len(grants) != 2 || grants[0] != (Grant{"device", "d", LevelRead}) || grants[1] != (Grant{"zone", "z", LevelControl}) {
+		t.Fatalf("migrated grants: %v %v", grants, err)
+	}
+	grants = append(grants, Grant{"device_override", "d", LevelDeny})
+	if err := s.SetGrants(ctx, "u", grants); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGrants(ctx, "u", []Grant{{"zone", "z", LevelDeny}}); err == nil {
+		t.Fatal("zone deny must be rejected")
+	}
+	got, err := s.ListGrants(ctx, "u")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("invalid update must leave all grants intact: %v %v", got, err)
 	}
 }
 

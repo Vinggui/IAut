@@ -7,7 +7,7 @@ const kid = { id: 'u2', name: 'kid', displayName: 'Kid', role: 'user', disabled:
 
 const APP_ORIGIN = 'http://127.0.0.1:4300';
 const HOME = 'http://home.test:8080';
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-iaut-device', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-iaut-device', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' };
 
 /**
  * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
@@ -15,6 +15,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
  */
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
+    grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
     devices: [
       { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
         { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
@@ -35,7 +36,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
-    commands: [], commandStatus: 200, commandDelay: 0, events: '' };
+    commands: [], commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '' };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -101,7 +102,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/me') return state.meStatus === 200 ? send(route, 200, { user: state.currentUser, grants: [] }) : send(route, state.meStatus, { error: 'refresh failed' });
     if (path === '/auth/logout') return send(route, 204, null);
     if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
-    if (path === '/devices' && m === 'GET') return send(route, 200, state.devices);
+    if (path === '/devices' && m === 'GET') return state.devicesStatus === 200 ? send(route, 200, state.devices) : send(route, state.devicesStatus, { error: 'device load failed' });
     if (path.startsWith('/devices/') && path.endsWith('/ai-security') && m === 'PUT') {
       if (state.aiSecurityError) return send(route, 400, { error: state.aiSecurityError });
         if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
@@ -120,6 +121,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     }
     if (path.startsWith('/devices/') && path.endsWith('/zone') && m === 'PUT') {
       state.zonePut = { path, ...body };
+      const key = path.slice('/devices/'.length, -'/zone'.length);
+      state.devices = state.devices.map((d) => d.key === key ? { ...d, zoneId: body.zoneId || undefined } : d);
       return send(route, 204, null);
     }
     if (path === '/zones' && m === 'GET') return send(route, 200, state.zones);
@@ -127,6 +130,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       const z = { id: 'z' + (state.zones.length + 1), name: body.name };
       state.zones.push(z);
       return send(route, 201, z);
+    }
+    if (path.startsWith('/zones/') && m === 'PATCH') {
+      if (state.renameStatus !== 200) return send(route, state.renameStatus, { error: 'rename failed' });
+      const z = state.zones.find((item) => item.id === path.slice('/zones/'.length));
+      z.name = body.name;
+      return send(route, 200, z);
+    }
+    if (path.startsWith('/zones/') && m === 'DELETE') {
+      state.zones = state.zones.filter((item) => item.id !== path.slice('/zones/'.length));
+      return send(route, 204, null);
     }
     if (path === '/ai/telegram/link' && m === 'POST') {
       state.telegramLinks++;
@@ -144,9 +157,11 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.users.push(u);
       return send(route, 201, u);
     }
-    if (path === '/users/u2/grants' && m === 'GET') return send(route, 200, [{ scope: 'device', scopeId: 'd1', level: 'read' }]);
+    if (path === '/users/u2/grants' && m === 'GET') return send(route, 200, state.grants);
     if (path === '/users/u2/grants' && m === 'PUT') {
+      if (state.grantsSaveStatus !== 200) return send(route, state.grantsSaveStatus, { error: 'save failed' });
       state.putGrants = body;
+      state.grants = body;
       return send(route, 200, body);
     }
     if (path === '/ai/config' && m === 'GET') return send(route, 200, state.ai);
@@ -430,10 +445,66 @@ test('admin manages users: create and edit permissions', async ({ page }) => {
   await page.getByRole('radiogroup', { name: 'Kitchen' }).getByRole('radio', { name: 'Control' }).click();
   await page.getByTestId('grants-save').click();
   await expect(page.getByTestId('grants-save')).toHaveCount(0);
-  expect(state.putGrants).toEqual([
+  expect(state.putGrants).toEqual(expect.arrayContaining([
     { scope: 'zone', scopeId: 'z1', level: 'control' },
     { scope: 'device', scopeId: 'd1', level: 'read' }, // device grants survive
+  ]));
+  expect(state.putGrants).toHaveLength(2);
+});
+
+test('users: device overrides persist, inherit and preserve undiscovered grants', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.grants.push({ scope: 'device_override', scopeId: 'missing/device', level: 'deny' });
+  await seedSession(page);
+  await page.goto('/users');
+  await page.locator('mat-card', { hasText: 'Kid' }).getByRole('button', { name: /Permissions/ }).click();
+  await expect(page.getByTestId('device-override-missing/device')).toHaveValue('deny');
+  await page.getByTestId('device-override-dummy/lamp').selectOption('read');
+  await page.getByTestId('device-override-dummy/fan').selectOption('control');
+  state.grantsSaveStatus = 500;
+  await page.getByTestId('grants-save').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByTestId('device-override-dummy/lamp')).toHaveValue('read');
+  state.grantsSaveStatus = 200;
+  await page.getByTestId('grants-save').click();
+  await expect(page.getByTestId('grants-save')).toHaveCount(0);
+  expect(state.putGrants).toEqual(expect.arrayContaining([
+    { scope: 'device', scopeId: 'd1', level: 'read' },
+    { scope: 'device_override', scopeId: 'missing/device', level: 'deny' },
+    { scope: 'device_override', scopeId: 'dummy/lamp', level: 'read' },
+    { scope: 'device_override', scopeId: 'dummy/fan', level: 'control' },
+  ]));
+  await page.locator('mat-card', { hasText: 'Kid' }).getByRole('button', { name: /Permissions/ }).click();
+  await expect(page.getByTestId('device-override-dummy/lamp')).toHaveValue('read');
+  await page.getByTestId('device-override-dummy/lamp').selectOption('inherit');
+  await page.getByTestId('device-override-missing/device').selectOption('inherit');
+  await page.getByTestId('grants-save').click();
+  await expect(page.getByTestId('grants-save')).toHaveCount(0);
+  expect(state.putGrants).toEqual([
+    { scope: 'device', scopeId: 'd1', level: 'read' },
+    { scope: 'device_override', scopeId: 'dummy/fan', level: 'control' },
   ]);
+});
+
+test('users: device overrides work without zones and guests remain read-only', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.users = [admin, { ...kid, role: 'guest' }];
+  state.zones = [];
+  state.devicesStatus = 500;
+  await seedSession(page);
+  await page.goto('/users');
+  await page.locator('mat-card', { hasText: 'Kid' }).getByRole('button', { name: /Permissions/ }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByTestId('grants-save')).toBeDisabled();
+  state.devicesStatus = 200;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('No zones available.')).toBeVisible();
+  const selector = page.getByTestId('device-override-dummy/lamp');
+  await expect(selector.locator('option[value="control"]')).toHaveJSProperty('disabled', true);
+  await selector.selectOption('deny');
+  await page.getByTestId('grants-save').click();
+  await expect(page.getByTestId('grants-save')).toHaveCount(0);
+  expect(state.putGrants).toContainEqual({ scope: 'device_override', scopeId: 'dummy/lamp', level: 'deny' });
 });
 
 test('regular users do not see admin navigation and cannot open /users', async ({ page }) => {
@@ -962,6 +1033,112 @@ test('admin can place a device in a zone', async ({ page }) => {
   await page.goto('/devices');
   await page.getByTestId('device-dummy/fan').getByTestId('zone-select').selectOption('z1');
   await expect.poll(() => state.zonePut).toMatchObject({ path: '/devices/dummy/fan/zone', zoneId: 'z1' });
+});
+
+test('zones: rename, move and remove devices while preserving controls', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.zones.push({ id: 'z2', name: 'Office' });
+  await seedSession(page);
+  await page.goto('/zones');
+  const kitchen = page.getByTestId('zone-z1');
+  const office = page.getByTestId('zone-z2');
+  await expect(kitchen.getByTestId('device-dummy/lamp')).toBeVisible();
+  await kitchen.getByTestId('device-dummy/lamp').getByRole('switch').click();
+  await expect.poll(() => state.commands.length).toBe(1);
+  await kitchen.getByRole('button', { name: 'Rename' }).click();
+  await kitchen.getByTestId('zone-edit-name').fill('Dining');
+  state.renameStatus = 409;
+  await kitchen.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('That already exists or conflicts with the current state.')).toBeVisible();
+  await expect(kitchen.getByTestId('zone-edit-name')).toHaveValue('Dining');
+  state.renameStatus = 200;
+  await kitchen.getByRole('button', { name: 'Save' }).click();
+  await expect(kitchen).toContainText('Dining');
+  await page.getByTestId('zone-next').click();
+  await office.getByTestId('zone-assign-z2').selectOption('dummy/lamp');
+  await expect(office.getByTestId('device-dummy/lamp')).toBeVisible();
+  expect(state.zonePut).toMatchObject({ path: '/devices/dummy/lamp/zone', zoneId: 'z2' });
+  await office.getByRole('button', { name: 'Remove Desk lamp from zone' }).click();
+  await expect(office.getByTestId('device-dummy/lamp')).toHaveCount(0);
+  expect(state.zonePut.zoneId).toBe('');
+  await page.getByTestId('zone-previous').click();
+  await kitchen.getByTestId('zone-assign-z1').selectOption('dummy/fan');
+  await expect(kitchen.getByTestId('device-dummy/fan')).toContainText('Offline');
+  await page.getByTestId('zone-name').fill('Garden');
+  await page.getByTestId('zone-add').click();
+  await expect(page.getByTestId('zones-list')).toContainText('Garden');
+});
+
+test('zones: carousel navigation, swiping, reordering and deletion', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.zones.push({ id: 'z2', name: 'Office' }, { id: 'z3', name: 'Patio' });
+  await seedSession(page);
+  await page.goto('/zones');
+  const previous = page.getByTestId('zone-previous');
+  const next = page.getByTestId('zone-next');
+  await expect(previous).toBeDisabled();
+  await expect(page.getByTestId('zone-position')).toHaveText('1 of 3: Kitchen');
+  await next.click();
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 3: Office');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeDisabled();
+  await page.getByTestId('zone-edit-name').fill('Attic');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('zone-position')).toHaveText('1 of 3: Attic');
+  await next.click();
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 3: Kitchen');
+
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (target, dx, dy) => {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await swipe(page.getByTestId('zone-z1').locator('mat-slider').first(), -80, 0);
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 3: Kitchen');
+  await expect.poll(() => state.commands.some((command) => command.io === 'level')).toBe(true);
+  await swipe(page.getByTestId('zone-z1').locator('mat-card-title').first(), -10, 120);
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 3: Kitchen');
+  await swipe(page.getByTestId('zone-z1').locator('mat-card-title').first(), -120, 0);
+  await expect(page.getByTestId('zone-position')).toHaveText('3 of 3: Patio');
+  await expect(next).toBeDisabled();
+  await swipe(page.getByTestId('zone-z3').locator('mat-card-title'), 120, 0);
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 3: Kitchen');
+  await page.getByTestId('zone-z1').getByRole('button', { name: 'Delete' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('zone-position')).toHaveText('2 of 2: Patio');
+  await expect(next).toBeDisabled();
+  await page.getByTestId('zone-z3').getByRole('button', { name: 'Delete' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('zone-z2')).toBeVisible();
+  await expect(next).toHaveCount(0);
+  await page.getByTestId('zone-z2').getByRole('button', { name: 'Delete' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('zones-empty')).toBeVisible();
+});
+
+test('zones: read-only access and failed device loading', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.devices = [{ ...state.devices[0], canControl: false }];
+  await seedSession(page);
+  await page.goto('/zones');
+  const zone = page.getByTestId('zone-z1');
+  await expect(zone.getByTestId('device-dummy/lamp')).toBeVisible();
+  await expect(zone.getByRole('switch')).toHaveCount(0);
+  await expect(zone.getByRole('button', { name: 'Rename' })).toHaveCount(0);
+  await expect(zone.locator('select')).toHaveCount(0);
+  state.devicesStatus = 500;
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('Could not load the devices');
+  await expect(zone.getByTestId('device-dummy/lamp')).toHaveCount(0);
+  state.devicesStatus = 200;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(zone.getByTestId('device-dummy/lamp')).toBeVisible();
 });
 
 const demoRule = {

@@ -132,6 +132,142 @@ func TestDevicePermissionsAndCommands(t *testing.T) {
 	}
 }
 
+func TestRenameZonePreservesDeviceAccess(t *testing.T) {
+	e, _, _ := newHubEnv(t)
+	admin := e.adminToken()
+	z := e.expect(201, "POST", "/api/v1/zones", admin, map[string]string{"name": "Living"})["id"].(string)
+	e.expect(201, "POST", "/api/v1/zones", admin, map[string]string{"name": "Office"})
+	e.expect(204, "PUT", "/api/v1/devices/d/lamp/zone", admin, map[string]string{"zoneId": z})
+	user := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "viewer", "password": "password1", "role": "user"})["id"].(string)
+	e.expect(200, "PUT", "/api/v1/users/"+user+"/grants", admin, []map[string]string{{"scope": "zone", "scopeId": z, "level": "control"}})
+	viewer := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "viewer", "password": "password1"})["token"].(string)
+	path := "/api/v1/zones/" + z
+	e.expect(401, "PATCH", path, "", map[string]string{"name": "Dining"})
+	e.expect(403, "PATCH", path, viewer, map[string]string{"name": "Dining"})
+	e.expect(400, "PATCH", path, admin, map[string]string{"name": "  "})
+	e.expect(400, "PATCH", path, admin, map[string]string{"name": strings.Repeat("x", 61)})
+	e.expect(409, "PATCH", path, admin, map[string]string{"name": "office"})
+	e.expect(404, "PATCH", "/api/v1/zones/missing", admin, map[string]string{"name": "Dining"})
+	renamed := e.expect(200, "PATCH", path, admin, map[string]string{"name": " Dining "})
+	if renamed["id"] != z || renamed["name"] != "Dining" {
+		t.Fatalf("renamed: %v", renamed)
+	}
+	raw := string(mustRaw(e, "/api/v1/devices", viewer))
+	if !strings.Contains(raw, `"zoneId":"`+z+`"`) || !strings.Contains(raw, `"canControl":true`) || strings.Contains(raw, `"key":"d/fan"`) {
+		t.Fatalf("device access after rename: %s", raw)
+	}
+	e.expect(200, "POST", "/api/v1/devices/d/lamp/commands", viewer, map[string]string{"io": "power", "value": "on"})
+	e.expect(204, "PUT", "/api/v1/devices/d/lamp/zone", admin, map[string]string{"zoneId": ""})
+	if raw = string(mustRaw(e, "/api/v1/devices", viewer)); strings.Contains(raw, "d/lamp") {
+		t.Fatalf("zone grant should no longer apply after removal: %s", raw)
+	}
+}
+
+func TestDeviceOverrides(t *testing.T) {
+	e, _, _ := newHubEnv(t)
+	admin := e.adminToken()
+	zone := e.expect(201, "POST", "/api/v1/zones", admin, map[string]string{"name": "Living"})["id"].(string)
+	e.expect(204, "PUT", "/api/v1/devices/d/lamp/zone", admin, map[string]string{"zoneId": zone})
+	user := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "viewer", "password": "password1", "role": "user"})["id"].(string)
+	viewer := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "viewer", "password": "password1"})["token"].(string)
+	path := "/api/v1/users/" + user + "/grants"
+	zoneGrant := map[string]string{"scope": "zone", "scopeId": zone, "level": "control"}
+	deviceGrant := map[string]string{"scope": "device", "scopeId": "d/lamp", "level": "control"}
+	override := map[string]string{"scope": "device_override", "scopeId": "d/lamp", "level": "deny"}
+	e.expect(403, "PUT", path, viewer, []map[string]string{override})
+	e.expect(400, "PUT", path, admin, []map[string]string{{"scope": "zone", "scopeId": zone, "level": "deny"}})
+	e.expect(400, "PUT", path, admin, []map[string]string{{"scope": "device_override", "scopeId": "", "level": "deny"}})
+	e.expect(200, "PUT", path, admin, []map[string]string{zoneGrant, deviceGrant, override})
+	if raw := string(mustRaw(e, "/api/v1/devices", viewer)); strings.Contains(raw, "d/lamp") {
+		t.Fatalf("deny must hide device: %s", raw)
+	}
+	cmd := map[string]string{"io": "power", "value": "on"}
+	e.expect(404, "POST", "/api/v1/devices/d/lamp/commands", viewer, cmd)
+	e.expect(200, "POST", "/api/v1/devices/d/lamp/commands", admin, cmd)
+	override["level"] = "read"
+	e.expect(200, "PUT", path, admin, []map[string]string{zoneGrant, deviceGrant, override})
+	if raw := string(mustRaw(e, "/api/v1/devices", viewer)); !strings.Contains(raw, `"canControl":false`) {
+		t.Fatalf("read override must narrow control: %s", raw)
+	}
+	e.expect(403, "POST", "/api/v1/devices/d/lamp/commands", viewer, cmd)
+	override["level"] = "control"
+	e.expect(200, "PUT", path, admin, []map[string]string{override})
+	e.expect(200, "POST", "/api/v1/devices/d/lamp/commands", viewer, cmd)
+	e.expect(200, "PUT", path, admin, []map[string]string{zoneGrant, deviceGrant})
+	e.expect(200, "POST", "/api/v1/devices/d/lamp/commands", viewer, cmd)
+
+	adminID := e.expect(200, "GET", "/api/v1/me", admin, nil)["user"].(map[string]any)["id"].(string)
+	e.expect(200, "PUT", "/api/v1/users/"+adminID+"/grants", admin, []map[string]string{{"scope": "device_override", "scopeId": "d/lamp", "level": "deny"}})
+	e.expect(200, "POST", "/api/v1/devices/d/lamp/commands", admin, cmd)
+	guestID := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "guest", "password": "password1", "role": "guest"})["id"].(string)
+	e.expect(200, "PUT", "/api/v1/users/"+guestID+"/grants", admin, []map[string]string{{"scope": "device_override", "scopeId": "d/lamp", "level": "control"}})
+	guest := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "guest", "password": "password1"})["token"].(string)
+	if raw := string(mustRaw(e, "/api/v1/devices", guest)); !strings.Contains(raw, `"canControl":false`) {
+		t.Fatalf("guest override must remain read-only: %s", raw)
+	}
+	e.expect(403, "POST", "/api/v1/devices/d/lamp/commands", guest, cmd)
+}
+
+func TestOverrideRefreshesOpenEventStream(t *testing.T) {
+	e, hub, srv := newHubEnv(t)
+	admin := e.adminToken()
+	zone := e.expect(201, "POST", "/api/v1/zones", admin, map[string]string{"name": "Living"})["id"].(string)
+	e.expect(204, "PUT", "/api/v1/devices/d/lamp/zone", admin, map[string]string{"zoneId": zone})
+	user := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "viewer", "password": "password1", "role": "user"})["id"].(string)
+	path := "/api/v1/users/" + user + "/grants"
+	zoneGrant := map[string]string{"scope": "zone", "scopeId": zone, "level": "read"}
+	fanGrant := map[string]string{"scope": "device", "scopeId": "d/fan", "level": "read"}
+	e.expect(200, "PUT", path, admin, []map[string]string{zoneGrant, fanGrant})
+	viewer := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "viewer", "password": "password1"})["token"].(string)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+viewer)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	for hub.subCount() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	override := map[string]string{"scope": "device_override", "scopeId": "d/lamp", "level": "deny"}
+	e.expect(200, "PUT", path, admin, []map[string]string{zoneGrant, fanGrant, override})
+	hub.emit(devices.Event{Kind: "state", Device: "d/lamp", IO: "power", Value: "secret"})
+	hub.emit(devices.Event{Kind: "state", Device: "d/fan", IO: "speed", Value: "visible"})
+	sawCatalog := false
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatal("event stream closed")
+			}
+			if strings.Contains(line, `"kind":"catalog"`) {
+				sawCatalog = true
+			}
+			if strings.Contains(line, "secret") {
+				t.Fatal("denied device state leaked through open stream")
+			}
+			if strings.Contains(line, "visible") {
+				if !sawCatalog {
+					t.Fatal("permission change must refresh client catalog")
+				}
+				return
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for visible event")
+		}
+	}
+}
+
 func TestEventStreamFiltersAndStopsOnShutdown(t *testing.T) {
 	e, hub, srv := newHubEnv(t)
 	admin := e.adminToken()

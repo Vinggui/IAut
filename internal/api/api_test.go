@@ -116,6 +116,18 @@ func TestAuthRequired(t *testing.T) {
 	}
 }
 
+func TestZoneRenameCORSPreflight(t *testing.T) {
+	e := newEnv(t)
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/zones/z", nil)
+	req.Header.Set("Origin", "https://app.example")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPatch)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "PATCH") {
+		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
+	}
+}
+
 func TestAdminManagesUsersAndGrants(t *testing.T) {
 	e := newEnv(t)
 	admin := e.adminToken()

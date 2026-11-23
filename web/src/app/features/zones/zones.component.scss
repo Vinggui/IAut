@@ -13,3 +13,40 @@
 .skeleton-card {
   padding-top: 1rem;
 }
+
+.carousel-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--iaut-space-2);
+  margin-bottom: var(--iaut-space-2);
+  text-align: center;
+}
+
+.zones-carousel > mat-card {
+  touch-action: pan-y pinch-zoom;
+}
+
+.rename-form, .assign-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--iaut-space-2);
+}
+
+.zone-devices, .assign-device {
+  margin-top: var(--iaut-space-2);
+}
+
+.assignment-hint {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.assign-device select {
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  padding: 0.4rem;
+  max-width: 100%;
+}

@@ -9,7 +9,7 @@
         <mat-label>{{ 'zones.name' | translate }}</mat-label>
         <input matInput [formControl]="name" data-testid="zone-name" />
       </mat-form-field>
-      <button mat-flat-button type="submit" [disabled]="adding() || name.invalid" data-testid="zone-add">
+      <button mat-flat-button type="submit" [disabled]="adding() || editing() !== null || name.invalid" data-testid="zone-add">
         <mat-icon>add</mat-icon>{{ 'zones.add' | translate }}
       </button>
     </form>
@@ -33,15 +33,94 @@
       <p>{{ 'zones.empty' | translate }}</p>
     </div>
   } @else {
-    <div class="card-grid" data-testid="zones-list">
-      @for (z of zones(); track z.id) {
-        <mat-card appearance="outlined">
+    @if (auth.isAdmin()) {
+      <p class="assignment-hint">{{ 'zones.assignmentHint' | translate }}</p>
+    }
+    @if (devices.loading()) {
+      <p role="status">{{ 'common.loading' | translate }}</p>
+    } @else if (devices.failed()) {
+      <div class="empty" role="alert">
+        <p>{{ 'devices.loadFailed' | translate }}</p>
+        <button mat-flat-button type="button" (click)="devices.load()">{{ 'common.retry' | translate }}</button>
+      </div>
+    }
+    <div class="zones-carousel" role="region" [attr.aria-roledescription]="'zones.carousel' | translate"
+      [attr.aria-label]="'zones.title' | translate" data-testid="zones-list">
+      @if (zones().length > 1) {
+        <div class="carousel-navigation">
+          <button mat-icon-button type="button" [disabled]="editing() !== null || activeIndex() === 0" (click)="navigate(-1)"
+            [attr.aria-label]="'zones.previous' | translate" data-testid="zone-previous">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <span aria-live="polite" aria-atomic="true" data-testid="zone-position">
+            {{ 'zones.position' | translate: { current: activeIndex() + 1, total: zones().length, name: activeZone()?.name } }}
+          </span>
+          <button mat-icon-button type="button" [disabled]="editing() !== null || activeIndex() === zones().length - 1" (click)="navigate(1)"
+            [attr.aria-label]="'zones.next' | translate" data-testid="zone-next">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+        </div>
+      }
+      @if (activeZone(); as z) {
+        <mat-card appearance="outlined" [attr.data-testid]="'zone-' + z.id"
+          (touchstart)="startSwipe($event)" (touchend)="endSwipe($event)" (touchcancel)="cancelSwipe()">
           <mat-card-header>
-            <mat-card-title>{{ z.name }}</mat-card-title>
+            <mat-card-title>
+              @if (editing() === z.id) {
+                <form class="rename-form" (ngSubmit)="rename(z)">
+                  <mat-form-field subscriptSizing="dynamic">
+                    <mat-label>{{ 'zones.name' | translate }}</mat-label>
+                    <input matInput [formControl]="editName" data-testid="zone-edit-name" />
+                  </mat-form-field>
+                  <button mat-flat-button type="submit" [disabled]="renaming() || editName.invalid || !editName.value.trim()">{{ 'common.save' | translate }}</button>
+                  <button mat-button type="button" [disabled]="renaming()" (click)="editing.set(null)">{{ 'common.cancel' | translate }}</button>
+                </form>
+              } @else {
+                {{ z.name }}
+              }
+            </mat-card-title>
           </mat-card-header>
+          @if (!devices.failed() && !devices.loading()) {
+            <mat-card-content>
+              @let zoneDevices = this.zoneDevices(z.id);
+              @if (zoneDevices.length === 0) {
+                <p>{{ 'zones.noDevices' | translate }}</p>
+              } @else {
+                <div class="card-grid zone-devices">
+                  @for (device of zoneDevices; track device.key) {
+                    <div>
+                      <app-device-card [device]="device" [pending]="devices.pending()" (send)="send(device, $event)" />
+                      @if (auth.isAdmin()) {
+                        <button mat-button type="button" [disabled]="moving() !== null" (click)="move(device, '')"
+                          [attr.aria-label]="'zones.removeDeviceNamed' | translate: { name: device.name }">
+                          <mat-icon>remove_circle_outline</mat-icon>{{ 'zones.removeDevice' | translate }}
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+              @if (auth.isAdmin()) {
+                <label class="assign-device">
+                  {{ 'zones.assignDevice' | translate }}
+                  <select [disabled]="moving() !== null" (change)="assign($event, z.id)" [attr.data-testid]="'zone-assign-' + z.id">
+                    <option value="">{{ 'zones.chooseDevice' | translate }}</option>
+                    @for (device of devices.devices(); track device.key) {
+                      @if (device.zoneId !== z.id) {
+                        <option [value]="device.key">{{ device.name }} ({{ zoneName(device.zoneId) }})</option>
+                      }
+                    }
+                  </select>
+                </label>
+              }
+            </mat-card-content>
+          }
           @if (auth.isAdmin()) {
             <mat-card-actions align="end">
-              <button mat-button type="button" [disabled]="deleting() === z.id" (click)="remove(z)">
+              <button mat-button type="button" [disabled]="editing() !== null || deleting() !== null || adding()" (click)="startRename(z)">
+                <mat-icon>edit</mat-icon>{{ 'zones.rename' | translate }}
+              </button>
+              <button mat-button type="button" [disabled]="deleting() !== null || renaming() || moving() !== null" (click)="remove(z)">
                 <mat-icon>delete</mat-icon>{{ 'common.delete' | translate }}
               </button>
             </mat-card-actions>

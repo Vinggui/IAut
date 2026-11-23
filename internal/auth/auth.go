@@ -216,8 +216,11 @@ func (s *Service) Logout(ctx context.Context, p *Principal) error {
 
 // Can reports whether p may act at level on a device. zoneID is the zone the
 // device belongs to ("" if none). Admins can do everything, guests are
-// read-only, and zone grants cover every device in the zone.
+// read-only, and device overrides take precedence over zone and device grants.
 func (p *Principal) Can(deviceID, zoneID string, level store.Level) bool {
+	if !level.Valid() {
+		return false
+	}
 	switch p.User.Role {
 	case store.RoleAdmin:
 		return true
@@ -227,9 +230,14 @@ func (p *Principal) Can(deviceID, zoneID string, level store.Level) bool {
 		}
 	}
 	for _, g := range p.Grants {
+		if g.Scope == "device_override" && g.ScopeID == deviceID {
+			return g.Level == store.LevelControl || (g.Level == store.LevelRead && level == store.LevelRead)
+		}
+	}
+	for _, g := range p.Grants {
 		match := (g.Scope == "device" && g.ScopeID == deviceID) ||
 			(g.Scope == "zone" && zoneID != "" && g.ScopeID == zoneID)
-		if match && (g.Level == store.LevelControl || level == store.LevelRead) {
+		if match && (g.Level == store.LevelControl || (g.Level == store.LevelRead && level == store.LevelRead)) {
 			return true
 		}
 	}

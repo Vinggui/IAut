@@ -150,10 +150,50 @@ func TestPermissionMatrix(t *testing.T) {
 		{"guest read via zone", store.RoleGuest, "d1", "z1", r, true},
 		{"guest never controls", store.RoleGuest, "d1", "z1", c, false},
 	}
+
 	for _, tc := range cases {
 		p := &Principal{User: store.User{Role: tc.role}, Grants: grants}
 		if got := p.Can(tc.dev, tc.zone, tc.level); got != tc.expect {
 			t.Errorf("%s: got %v want %v", tc.name, got, tc.expect)
 		}
+	}
+}
+
+func TestDeviceOverridePrecedence(t *testing.T) {
+	grants := []store.Grant{
+		{Scope: "zone", ScopeID: "z", Level: store.LevelControl},
+		{Scope: "device", ScopeID: "d", Level: store.LevelControl},
+	}
+	cases := []struct {
+		name        string
+		role        store.Role
+		override    store.Level
+		read, write bool
+	}{
+		{"deny", store.RoleUser, store.LevelDeny, false, false},
+		{"read narrows control", store.RoleUser, store.LevelRead, true, false},
+		{"control", store.RoleUser, store.LevelControl, true, true},
+		{"guest control remains read-only", store.RoleGuest, store.LevelControl, true, false},
+		{"guest deny", store.RoleGuest, store.LevelDeny, false, false},
+		{"admin ignores deny", store.RoleAdmin, store.LevelDeny, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gs := append(append([]store.Grant{}, grants...), store.Grant{Scope: "device_override", ScopeID: "d", Level: tc.override})
+			p := &Principal{User: store.User{Role: tc.role}, Grants: gs}
+			if got := p.Can("d", "z", store.LevelRead); got != tc.read {
+				t.Errorf("read = %v, want %v", got, tc.read)
+			}
+			if got := p.Can("d", "z", store.LevelControl); got != tc.write {
+				t.Errorf("control = %v, want %v", got, tc.write)
+			}
+			if !p.Can("other", "z", store.LevelRead) {
+				t.Error("override must not affect other devices")
+			}
+		})
+	}
+	p := &Principal{User: store.User{Role: store.RoleUser}, Grants: []store.Grant{{Scope: "device_override", ScopeID: "d", Level: store.LevelControl}}}
+	if !p.Can("d", "", store.LevelControl) || p.Can("d", "", store.LevelDeny) {
+		t.Fatal("override can grant access without a zone, but deny is not an action level")
 	}
 }

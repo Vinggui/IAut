@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -8,12 +8,12 @@ import { TranslateModule } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { Grant, Level, User, Zone } from '../../core/models';
+import { Device, Grant, Level, User, Zone } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 type Choice = 'none' | Level;
+type OverrideChoice = 'inherit' | Level | 'deny';
 
-/** Lets an admin choose none/read/control per zone for one user. Device-level grants are kept untouched. */
 @Component({
   selector: 'app-grants-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -28,9 +28,12 @@ type Choice = 'none' | Level;
         </div>
       } @else if (error()) {
         <p class="error" role="alert">{{ error()! | translate }}</p>
-      } @else if (zones().length === 0) {
-        <p>{{ 'users.noZones' | translate }}</p>
+        <button mat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
       } @else {
+        <h3>{{ 'users.zonePermissions' | translate }}</h3>
+        @if (zones().length === 0) {
+          <p>{{ 'users.noZones' | translate }}</p>
+        }
         <div class="rows">
           @for (z of zones(); track z.id) {
             <div class="row">
@@ -48,6 +51,37 @@ type Choice = 'none' | Level;
             </div>
           }
         </div>
+        <h3>{{ 'users.deviceOverrides' | translate }}</h3>
+        <p>{{ 'users.overrideHint' | translate }}</p>
+        @if (deviceRows().length === 0) {
+          <p>{{ 'users.noDevices' | translate }}</p>
+        }
+        <div class="rows">
+          @for (device of deviceRows(); track device.key) {
+            <div class="row">
+              <div>
+                <span class="zone">{{ device.name }}</span>
+                <div class="device-detail">{{ device.key }}@if (!device.available) { · {{ 'users.deviceUnavailable' | translate }} }</div>
+                @if (legacyGrant(device.key); as grant) {
+                  <div class="device-detail">{{ 'users.existingDeviceGrant' | translate: { level: ('users.access.' + grant.level | translate) } }}</div>
+                }
+              </div>
+              <label>
+                <span class="visually-hidden">{{ 'users.overrideFor' | translate: { name: device.name, key: device.key } }}</span>
+                <select #override [value]="overrides()[device.key] ?? 'inherit'" (change)="setOverride(device.key, override.value)"
+                  [attr.data-testid]="'device-override-' + device.key">
+                  <option value="inherit">{{ 'users.access.inherit' | translate }}</option>
+                  <option value="deny">{{ 'users.access.deny' | translate }}</option>
+                  <option value="read">{{ 'users.access.read' | translate }}</option>
+                  <option value="control" [disabled]="user.role === 'guest'">{{ 'users.access.control' | translate }}</option>
+                </select>
+              </label>
+            </div>
+          }
+        </div>
+        @if (saveError()) {
+          <p class="error" role="alert">{{ saveError()! | translate }}</p>
+        }
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
@@ -64,6 +98,9 @@ type Choice = 'none' | Level;
     .rows { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
     .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
     .zone { font: var(--mat-sys-title-small); }
+    .device-detail { color: var(--mat-sys-on-surface-variant); font-size: 0.875rem; overflow-wrap: anywhere; }
+    select { background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 0.5rem; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .error { color: var(--iaut-error); }
     mat-spinner { display: inline-block; margin-right: 0.5rem; }
   `,
@@ -74,29 +111,53 @@ export class GrantsDialogComponent {
   private readonly http = inject(HttpClient);
 
   protected readonly zones = signal<Zone[]>([]);
+  private readonly devices = signal<Device[]>([]);
   protected readonly choices = signal<Record<string, Choice>>({});
+  protected readonly overrides = signal<Record<string, OverrideChoice>>({});
+  private readonly deviceGrants = signal<Grant[]>([]);
+  protected readonly deviceRows = computed(() => {
+    const devices = this.devices();
+    const keys = new Set(devices.map((device) => device.key));
+    const rows = devices.map((device) => ({ key: device.key, name: device.name || device.key, available: true }));
+    for (const key of [...Object.keys(this.overrides()), ...this.deviceGrants().map((grant) => grant.scopeId)]) {
+      if (!keys.has(key)) {
+        keys.add(key);
+        rows.push({ key, name: key, available: false });
+      }
+    }
+    return rows;
+  });
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
-  private deviceGrants: Grant[] = [];
+  protected readonly saveError = signal<string | null>(null);
 
   constructor() {
     void this.load();
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
+    this.loading.set(true);
+    this.error.set(null);
     try {
-      const [zones, grants] = await Promise.all([
+      const [zones, devices, grants] = await Promise.all([
         firstValueFrom(this.http.get<Zone[]>('/api/v1/zones')),
+        firstValueFrom(this.http.get<Device[]>('/api/v1/devices')),
         firstValueFrom(this.http.get<Grant[]>(`/api/v1/users/${this.user.id}/grants`)),
       ]);
       this.zones.set(zones);
-      this.deviceGrants = grants.filter((g) => g.scope === 'device');
+      this.devices.set(devices);
+      this.deviceGrants.set(grants.filter((g) => g.scope === 'device'));
       const map: Record<string, Choice> = {};
       for (const g of grants.filter((x) => x.scope === 'zone')) {
         map[g.scopeId] = g.level;
       }
       this.choices.set(map);
+      const overrides: Record<string, OverrideChoice> = {};
+      for (const g of grants.filter((x) => x.scope === 'device_override')) {
+        overrides[g.scopeId] = g.level;
+      }
+      this.overrides.set(overrides);
     } catch (e) {
       this.error.set(errorKey(e));
     } finally {
@@ -108,17 +169,33 @@ export class GrantsDialogComponent {
     this.choices.update((c) => ({ ...c, [zoneId]: choice }));
   }
 
+  protected legacyGrant(key: string): Grant | undefined {
+    return this.deviceGrants().find((grant) => grant.scopeId === key);
+  }
+
+  protected setOverride(key: string, value: string): void {
+    if (value !== 'inherit' && value !== 'deny' && value !== 'read' && value !== 'control') {
+      this.saveError.set('error.generic');
+      return;
+    }
+    this.overrides.update((choices) => ({ ...choices, [key]: value }));
+  }
+
   protected async save(): Promise<void> {
     this.saving.set(true);
-    this.error.set(null);
-    const zoneGrants: Grant[] = Object.entries(this.choices())
-      .filter(([, level]) => level !== 'none')
-      .map(([scopeId, level]) => ({ scope: 'zone', scopeId, level: level as Level }));
+    this.saveError.set(null);
+    const grants: Grant[] = [...this.deviceGrants()];
+    for (const [scopeId, level] of Object.entries(this.choices())) {
+      if (level !== 'none') grants.push({ scope: 'zone', scopeId, level });
+    }
+    for (const [scopeId, level] of Object.entries(this.overrides())) {
+      if (level !== 'inherit') grants.push({ scope: 'device_override', scopeId, level });
+    }
     try {
-      await firstValueFrom(this.http.put(`/api/v1/users/${this.user.id}/grants`, [...zoneGrants, ...this.deviceGrants]));
+      await firstValueFrom(this.http.put(`/api/v1/users/${this.user.id}/grants`, grants));
       this.ref.close(true);
     } catch (e) {
-      this.error.set(errorKey(e));
+      this.saveError.set(errorKey(e));
     } finally {
       this.saving.set(false);
     }

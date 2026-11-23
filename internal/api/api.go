@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/store"
@@ -87,6 +88,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("DELETE /api/v1/tokens/{id}", s.authed(s.revokeToken))
 	m.HandleFunc("GET /api/v1/zones", s.authed(s.listZones))
 	m.HandleFunc("POST /api/v1/zones", s.admin(s.createZone))
+	m.HandleFunc("PATCH /api/v1/zones/{id}", s.admin(s.renameZone))
 	m.HandleFunc("DELETE /api/v1/zones/{id}", s.admin(s.deleteZone))
 	m.HandleFunc("GET /api/v1/drivers", s.authed(s.listDrivers))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
@@ -143,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", "*")
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+DeviceHeader)
-			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -514,13 +516,14 @@ func (s *Server) putGrants(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		return
 	}
 	for _, g := range gs {
-		if (g.Scope != "zone" && g.Scope != "device") || g.ScopeID == "" || !g.Level.Valid() {
+		if g.ScopeID == "" || !((g.Scope == "zone" || g.Scope == "device") && g.Level.Valid() ||
+			g.Scope == "device_override" && (g.Level.Valid() || g.Level == store.LevelDeny)) {
 			fail(w, 400, "invalid grant")
 			return
 		}
-		s.aiPolicyMu.Lock()
-		defer s.aiPolicyMu.Unlock()
 	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
 	if _, err := s.st.GetUser(r.Context(), id); err != nil {
 		storeErr(w, err)
 		return
@@ -614,6 +617,27 @@ func (s *Server) deleteZone(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	}
 	s.st.Audit(r.Context(), p.User.ID, "zone.delete", id, "")
 	write(w, 204, nil)
+}
+
+func (s *Server) renameZone(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || utf8.RuneCountInString(name) > 60 {
+		fail(w, 400, "name is required (max 60 characters)")
+		return
+	}
+	z, err := s.st.RenameZone(r.Context(), r.PathValue("id"), name)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	s.st.Audit(r.Context(), p.User.ID, "zone.rename", z.ID, z.Name)
+	write(w, 200, z)
 }
 
 type driverInfo struct {
