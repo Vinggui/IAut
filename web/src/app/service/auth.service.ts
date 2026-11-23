@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, firstValueFrom, timeout } from 'rxjs';
+import { BehaviorSubject, EMPTY, catchError, exhaustMap, filter, firstValueFrom, fromEvent, merge, timeout, timer } from 'rxjs';
 
 import { isDeviceRequired } from '../core/api.interceptor';
 import { LoginResponse, PairResponse, SystemInfo, User } from '../core/models';
@@ -77,6 +77,7 @@ export class AuthService {
   /** True once the initial session check finished, so the UI can show skeletons until then. */
   readonly ready = signal(false);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
+  readonly permissionsRefreshFailed = signal(false);
 
   /** Kept for the shell components that subscribe to the current user. */
   private readonly userSubject = new BehaviorSubject<User | null>(null);
@@ -93,6 +94,39 @@ export class AuthService {
   readonly activeSystem = activeSystem;
 
   private initPromise?: Promise<void>;
+
+  constructor() {
+    effect((onCleanup) => {
+      const current = this.user();
+      const systemId = this.activeSystem()?.id;
+      const token = session.get();
+      if (!current || !systemId || !token) {
+        this.permissionsRefreshFailed.set(false);
+        return;
+      }
+      const sameSession = () => this.activeSystem()?.id === systemId && session.get() === token && this.user()?.id === current.id;
+      const refresh = merge(timer(30000, 30000), fromEvent(document, 'visibilitychange').pipe(
+        filter(() => document.visibilityState === 'visible'),
+      )).pipe(
+        exhaustMap(() => this.http.get<{ user: User }>('/api/v1/me').pipe(
+          timeout(5000),
+          catchError(() => {
+            if (sameSession()) this.permissionsRefreshFailed.set(true);
+            return EMPTY;
+          }),
+        )),
+      ).subscribe(({ user }) => {
+        if (!sameSession()) return;
+        this.permissionsRefreshFailed.set(false);
+        const previous = this.user();
+        if (previous && (previous.name !== user.name || previous.displayName !== user.displayName ||
+          previous.role !== user.role || previous.disabled !== user.disabled || previous.createdAt !== user.createdAt)) {
+          this.setUser(user);
+        }
+      });
+      onCleanup(() => refresh.unsubscribe());
+    });
+  }
 
   init(): Promise<void> {
     this.initPromise ??= this.restore();

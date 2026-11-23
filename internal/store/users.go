@@ -64,13 +64,24 @@ func (s *Store) CreateUser(ctx context.Context, name, displayName, passHash stri
 // returns ErrConflict when the system is already set up.
 func (s *Store) CreateFirstAdmin(ctx context.Context, name, displayName, passHash string) (User, error) {
 	u := User{ID: newID(), Name: name, DisplayName: displayName, PassHash: passHash, Role: RoleAdmin, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO users(`+userCols+`) SELECT ?,?,?,?,?,0,? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO users(`+userCols+`) SELECT ?,?,?,?,?,0,? WHERE NOT EXISTS (SELECT 1 FROM users)`,
 		u.ID, u.Name, u.DisplayName, u.PassHash, string(u.Role), unix(u.CreatedAt))
 	if err != nil {
 		return User{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return User{}, ErrConflict
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES('user.primary',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, u.ID); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
 	}
 	return u, nil
 }

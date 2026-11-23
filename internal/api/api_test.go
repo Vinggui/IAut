@@ -150,6 +150,27 @@ func TestLastAdminProtected(t *testing.T) {
 	e.expect(409, "PATCH", "/api/v1/users/"+id, admin, map[string]any{"disabled": true})
 }
 
+func TestUserDeletionFailsClosedWhenPrimaryUnknown(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	e := testEnv(t, New(st, auth.New(st, auth.Config{}), fakeDrivers{}))
+	admin := e.adminToken()
+	id := e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "other", "password": "password1", "role": "user"})["id"].(string)
+	if err := st.SetSetting(t.Context(), "user.primary", ""); err != nil {
+		t.Fatal(err)
+	}
+	result := e.expect(409, "DELETE", "/api/v1/users/"+id, admin, nil)
+	if result["code"] != "primary_account_unknown" {
+		t.Fatalf("unknown primary: %v", result)
+	}
+	if _, err := st.GetUser(t.Context(), id); err != nil {
+		t.Fatalf("user deleted despite unknown primary: %v", err)
+	}
+}
+
 func TestDeviceTokensAndLogout(t *testing.T) {
 	e := newEnv(t)
 	admin := e.adminToken()

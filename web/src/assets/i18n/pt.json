@@ -202,6 +202,10 @@
 		"deleteTitle": "Excluir usuário?",
 		"deleteMessage": "Excluir {{name}}? Isso não pode ser desfeito.",
 		"lastAdmin": "Deve sempre existir um administrador ativo.",
+		"primary": "Conta principal",
+		"primaryProtected": "A conta principal não pode ser excluída.",
+		"primaryUnknown": "Não foi possível identificar a conta principal. A exclusão de usuários está indisponível.",
+		"refreshFailed": "Não foi possível atualizar as permissões da conta. Tentando novamente…",
 		"loadFailed": "Não foi possível carregar os usuários."
 	},
 	"zones": {

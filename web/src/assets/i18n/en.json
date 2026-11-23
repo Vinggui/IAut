@@ -202,6 +202,10 @@
 		"deleteTitle": "Delete user?",
 		"deleteMessage": "Delete {{name}}? This cannot be undone.",
 		"lastAdmin": "There must always be one active administrator.",
+		"primary": "Primary account",
+		"primaryProtected": "The primary account cannot be deleted.",
+		"primaryUnknown": "The primary account could not be identified. User deletion is unavailable.",
+		"refreshFailed": "Could not refresh account permissions. Retrying…",
 		"loadFailed": "Could not load the users."
 	},
 	"zones": {

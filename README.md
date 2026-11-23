@@ -334,7 +334,13 @@ system keeps its own session; with a single paired system the app opens it direc
 by probing that endpoint on its own origin.
 
 After opening the host-issued setup link, create the first admin account. Afterwards administrators
-manage users, per-zone permissions, zones and connection invitations.
+manage users, per-zone permissions, zones and connection invitations. All administrators have the
+same access to automations and other admin features. Role changes appear in open sessions after
+the next account refresh (normally within 30 seconds or when returning to the app). The first
+account is the primary account and cannot be deleted. For older databases, IAUT identifies it
+from the original setup audit record; if that record is unavailable, user deletion is disabled
+until it can be identified. Restoring a backup that includes that record allows the migration to
+identify it, but a restore can roll back other data.
 
 ### Remote access (optional, no open ports)
 

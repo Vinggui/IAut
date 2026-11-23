@@ -49,6 +49,11 @@
           <mat-icon>cloud_off</mat-icon>{{ 'conn.offline' | translate }}
         </div>
       }
+      @if (auth.permissionsRefreshFailed() && !net.offline()) {
+        <div class="conn-banner" role="alert" data-testid="permissions-refresh-error">
+          {{ 'users.refreshFailed' | translate }}
+        </div>
+      }
       <router-outlet  style="margin-top: 80px;"></router-outlet>
     </main>
   </app-main-sidenav>

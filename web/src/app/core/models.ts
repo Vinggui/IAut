@@ -8,6 +8,7 @@ export interface User {
   role: Role;
   disabled: boolean;
   createdAt: string;
+  primary?: boolean;
 }
 
 export interface Grant {

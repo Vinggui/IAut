@@ -142,6 +142,10 @@ var migrations = []string{
 		PRIMARY KEY(device_key, io_id)
 	);`,
 	`ALTER TABLE rules ADD COLUMN ai_guarded INTEGER NOT NULL DEFAULT 0;`,
+	`INSERT INTO settings(key, value)
+		SELECT 'user.primary', u.id FROM audit a JOIN users u ON u.id = a.target AND u.id = a.actor
+		WHERE a.action = 'setup' ORDER BY a.id LIMIT 1
+		ON CONFLICT(key) DO NOTHING;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

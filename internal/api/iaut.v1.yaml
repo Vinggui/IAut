@@ -73,11 +73,11 @@ paths:
   /me:
     get: { summary: Current user and grants, responses: { "200": { description: ok } } }
   /users:
-    get: { summary: "List users (admin)", responses: { "200": { description: ok } } }
+    get: { summary: "List users (admin), with a primary-account flag", responses: { "200": { description: ok } } }
     post: { summary: "Create user (admin)", responses: { "201": { description: created } } }
   /users/{id}:
     patch: { summary: "Update user (admin); refuses to remove the last admin", responses: { "200": { description: ok }, "409": { description: last admin } } }
-    delete: { summary: "Delete user (admin)", responses: { "204": { description: ok }, "409": { description: last admin } } }
+    delete: { summary: "Delete user (admin); the primary account is protected", responses: { "204": { description: ok }, "409": { description: "last admin, primary account, or unknown primary account" } } }
   /users/{id}/grants:
     get: { summary: "List grants (admin)", responses: { "200": { description: ok } } }
     put: { summary: "Replace grants (admin)", responses: { "200": { description: ok } } }

@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 // Frontend flows against a mocked kernel API. A live-kernel run lives in the Go e2e job.
 
-const admin = { id: 'u1', name: 'root', displayName: 'Root', role: 'admin', disabled: false, createdAt: '2025-01-01T00:00:00Z' };
+const admin = { id: 'u1', name: 'root', displayName: 'Root', role: 'admin', disabled: false, primary: true, createdAt: '2025-01-01T00:00:00Z' };
 const kid = { id: 'u2', name: 'kid', displayName: 'Kid', role: 'user', disabled: false, createdAt: '2025-01-02T00:00:00Z' };
 
 const APP_ORIGIN = 'http://127.0.0.1:4300';
@@ -14,7 +14,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
  * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
  */
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false } = {}) {
-  const state = { setup, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
+  const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     devices: [
       { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
         { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
@@ -95,16 +95,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/auth/login') {
       state.logins++;
       if (body.password !== 'password1') return send(route, 401, { error: 'invalid credentials' });
-      return send(route, 200, { token: 'iaut_token', user, ...(deviceKey === 'test-bootstrap' ? { key: 'iautd_bootstrapped' } : {}) });
+      return send(route, 200, { token: 'iaut_token', user: state.currentUser, ...(deviceKey === 'test-bootstrap' ? { key: 'iautd_bootstrapped' } : {}) });
     }
     if (!authed) return send(route, 401, { error: 'authentication required' });
-    if (path === '/me') return send(route, 200, { user, grants: [] });
+    if (path === '/me') return state.meStatus === 200 ? send(route, 200, { user: state.currentUser, grants: [] }) : send(route, state.meStatus, { error: 'refresh failed' });
     if (path === '/auth/logout') return send(route, 204, null);
     if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
     if (path === '/devices' && m === 'GET') return send(route, 200, state.devices);
     if (path.startsWith('/devices/') && path.endsWith('/ai-security') && m === 'PUT') {
       if (state.aiSecurityError) return send(route, 400, { error: state.aiSecurityError });
-        if (user.role !== 'admin') return send(route, 403, { error: 'admin only' });
+        if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
       const key = path.slice('/devices/'.length, -'/ai-security'.length);
       state.aiSecuritySaved.push({ key, levels: body.levels });
       state.devices = state.devices.map((d) => d.key !== key ? d : { ...d, ios: d.ios.map((io) => ({
@@ -136,8 +136,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.telegramUnlinks++;
       return send(route, 204, null);
     }
-    if (user.role !== 'admin' && !['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'admin only' });
-    if (user.role === 'guest' && ['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'guests forbidden' });
+    if (state.currentUser.role !== 'admin' && !['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'admin only' });
+    if (state.currentUser.role === 'guest' && ['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'guests forbidden' });
     if (path === '/users' && m === 'GET') return send(route, 200, state.users);
     if (path === '/users' && m === 'POST') {
       const u = { id: 'u' + (state.users.length + 1), name: body.name, displayName: body.displayName || body.name, role: body.role, disabled: false, createdAt: '2025-02-01T00:00:00Z' };
@@ -443,6 +443,40 @@ test('regular users do not see admin navigation and cannot open /users', async (
   await expect(page.locator('a[href="/users"]')).toHaveCount(0);
   await page.goto('/users');
   await expect(page).toHaveURL(/\/devices$/);
+});
+
+test('additional admins can access automation but cannot delete the primary account', async ({ page }) => {
+  const secondAdmin = { ...kid, role: 'admin' };
+  const state = await mockKernel(page, { user: secondAdmin });
+  state.users = [admin, secondAdmin];
+  await login(page, 'kid');
+  await expect(page.locator('a[href="/rules"]')).toBeVisible();
+  await page.goto('/rules');
+  await expect(page.getByTestId('rule-new')).toBeVisible();
+  await page.goto('/users');
+  const primary = page.locator('mat-card', { hasText: 'Root' });
+  await expect(primary).toContainText('Primary account');
+  await expect(primary.getByRole('button', { name: /Delete/ })).toBeDisabled();
+});
+
+test('an open session refreshes changed admin permissions', async ({ page }) => {
+  await page.clock.install();
+  const state = await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await expect(page.locator('a[href="/rules"]')).toHaveCount(0);
+  state.meStatus = 500;
+  await page.clock.fastForward(31000);
+  await expect(page.getByTestId('permissions-refresh-error')).toBeVisible();
+  state.meStatus = 200;
+  state.currentUser = { ...kid, role: 'admin' };
+  await page.clock.fastForward(31000);
+  await expect(page.getByTestId('permissions-refresh-error')).toHaveCount(0);
+  await expect(page.locator('a[href="/rules"]')).toBeVisible();
+  await page.goto('/rules');
+  await expect(page.getByTestId('rule-new')).toBeVisible();
+  state.currentUser = kid;
+  await page.clock.fastForward(31000);
+  await expect(page.locator('a[href="/rules"]')).toHaveCount(0);
 });
 
 test('layout does not overflow on any page', async ({ page }) => {

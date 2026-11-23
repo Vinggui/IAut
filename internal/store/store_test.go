@@ -56,8 +56,12 @@ func TestUserCRUDAndUniqueness(t *testing.T) {
 func TestCreateFirstAdminOnlyOnce(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	if _, err := s.CreateFirstAdmin(ctx, "root", "Root", "h"); err != nil {
+	first, err := s.CreateFirstAdmin(ctx, "root", "Root", "h")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if primary, err := s.Setting(ctx, "user.primary"); err != nil || primary != first.ID {
+		t.Fatalf("primary account = %q, err = %v", primary, err)
 	}
 	if _, err := s.CreateFirstAdmin(ctx, "other", "Other", "h"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second first-admin must fail, got %v", err)
@@ -303,12 +307,16 @@ func TestRuleGuardMigrationPreservesExistingRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
-		INSERT INTO schema_migrations VALUES (6);
-		CREATE TABLE rules (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
-			graph TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
-		INSERT INTO rules VALUES ('old', 'Existing', 1, '{}', 'owner', 1);`)
+	_, err = db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (6);`)
 	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:6] {
+		if _, err := db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO rules VALUES ('old', 'Existing', 1, '{}', 'owner', 1);`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -322,5 +330,42 @@ func TestRuleGuardMigrationPreservesExistingRules(t *testing.T) {
 	got, err := s.GetRule(context.Background(), "old")
 	if err != nil || !got.Enabled || got.AIGuarded {
 		t.Fatalf("existing rule changed by migration: %+v %v", got, err)
+	}
+}
+
+func TestPrimaryAccountMigrationUsesSetupAudit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (7);`); err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:7] {
+		if _, err := db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`
+			INSERT INTO users VALUES ('secondary', 'secondary', 'Secondary', 'hash', 'admin', 0, 1);
+			INSERT INTO users VALUES ('primary', 'primary', 'Primary', 'hash', 'admin', 0, 1);
+			INSERT INTO audit (ts, actor, action, target, detail) VALUES (1, 'primary', 'setup', 'primary', '');
+		`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		primary, err := s.Setting(context.Background(), "user.primary")
+		s.Close()
+		if err != nil || primary != "primary" {
+			t.Fatalf("primary after upgrade/reopen: %q, %v", primary, err)
+		}
 	}
 }

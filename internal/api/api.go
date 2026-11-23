@@ -345,7 +345,20 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, _ *auth.Princ
 		storeErr(w, err)
 		return
 	}
-	write(w, 200, us)
+	primary, err := s.st.Setting(r.Context(), "user.primary")
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	type userView struct {
+		store.User
+		Primary bool `json:"primary"`
+	}
+	out := make([]userView, 0, len(us))
+	for _, u := range us {
+		out = append(out, userView{User: u, Primary: primary != "" && u.ID == primary})
+	}
+	write(w, 200, out)
 }
 
 type newUser struct {
@@ -444,6 +457,27 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	id := r.PathValue("id")
 	s.aiPolicyMu.Lock()
 	defer s.aiPolicyMu.Unlock()
+	primary, err := s.st.Setting(r.Context(), "user.primary")
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if primary != "" {
+		if _, err := s.st.GetUser(r.Context(), primary); errors.Is(err, store.ErrNotFound) {
+			primary = ""
+		} else if err != nil {
+			storeErr(w, err)
+			return
+		}
+	}
+	if primary == "" {
+		write(w, 409, problem{Error: "the primary account could not be identified; user deletion is unavailable", Code: "primary_account_unknown"})
+		return
+	}
+	if id == primary {
+		write(w, 409, problem{Error: "the primary account cannot be deleted", Code: "primary_account"})
+		return
+	}
 	last, err := s.wouldLoseLastAdmin(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)

@@ -67,12 +67,46 @@ func TestRulesAdminCRUDValidationAndDryRun(t *testing.T) {
 	if got := e.expectList(admin, "/api/v1/rules/runs"); len(got) != 0 {
 		t.Fatalf("%v", got)
 	}
-
 	e.expect(204, "DELETE", "/api/v1/rules/"+id, admin, nil)
 	e.expect(404, "DELETE", "/api/v1/rules/"+id, admin, nil)
 	if _, _, raw := e.do("GET", "/api/v1/audit", admin, nil); !strings.Contains(string(raw), "rule.create") || !strings.Contains(string(raw), "rule.delete") {
 		t.Fatalf("rule changes must be audited: %s", raw)
 	}
+}
+
+func TestAdditionalAdminHasAutomationAccessAndCannotDeletePrimary(t *testing.T) {
+	e := newRulesEnv(t)
+	primary := e.adminToken()
+	primaryID := e.expect(200, "GET", "/api/v1/me", primary, nil)["user"].(map[string]any)["id"].(string)
+	secondaryID := e.expect(201, "POST", "/api/v1/users", primary, map[string]string{"name": "other", "password": "password1", "role": "user"})["id"].(string)
+	secondary := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "other", "password": "password1"})["token"].(string)
+	e.expect(403, "GET", "/api/v1/rules", secondary, nil)
+	e.expect(200, "PATCH", "/api/v1/users/"+secondaryID, primary, map[string]string{"role": "admin"})
+	if me := e.expect(200, "GET", "/api/v1/me", secondary, nil); me["user"].(map[string]any)["role"] != "admin" {
+		t.Fatalf("promoted session: %v", me)
+	}
+	e.expect(200, "GET", "/api/v1/rules", secondary, nil)
+	rule := e.expect(201, "POST", "/api/v1/rules", secondary, map[string]any{"name": "Lamp", "enabled": false, "graph": jsonRaw(apiRule)})
+	e.expect(204, "DELETE", "/api/v1/rules/"+rule["id"].(string), secondary, nil)
+	e.expect(200, "GET", "/api/v1/ai/config", secondary, nil)
+	users := e.expectList(secondary, "/api/v1/users")
+	for _, raw := range users {
+		user := raw.(map[string]any)
+		if user["primary"] != (user["id"] == primaryID) {
+			t.Fatalf("incorrect primary flag: %v", user)
+		}
+	}
+	result := e.expect(409, "DELETE", "/api/v1/users/"+primaryID, secondary, nil)
+	if result["code"] != "primary_account" {
+		t.Fatalf("primary deletion: %v", result)
+	}
+	e.expect(200, "PATCH", "/api/v1/users/"+primaryID, secondary, map[string]string{"role": "user"})
+	result = e.expect(409, "DELETE", "/api/v1/users/"+primaryID, secondary, nil)
+	if result["code"] != "primary_account" {
+		t.Fatalf("demoted primary deletion: %v", result)
+	}
+	other := e.expect(201, "POST", "/api/v1/users", secondary, map[string]string{"name": "third", "password": "password1", "role": "user"})
+	e.expect(204, "DELETE", "/api/v1/users/"+other["id"].(string), secondary, nil)
 }
 
 func jsonRaw(s string) json.RawMessage { return json.RawMessage(s) }

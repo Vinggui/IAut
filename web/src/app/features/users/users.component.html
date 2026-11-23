@@ -70,6 +70,9 @@
               @if (u.id === me()?.id) {
                 · {{ 'users.you' | translate }}
               }
+              @if (u.primary) {
+                · {{ 'users.primary' | translate }}
+              }
             </mat-card-subtitle>
           </mat-card-header>
           <mat-card-content>
@@ -94,7 +97,7 @@
             <button mat-button type="button" (click)="toggleDisabled(u)" [disabled]="working() === u.id || u.id === me()?.id">
               <mat-icon>{{ u.disabled ? 'lock_open' : 'block' }}</mat-icon>{{ (u.disabled ? 'users.enable' : 'users.disable') | translate }}
             </button>
-            <button mat-button type="button" (click)="remove(u)" [disabled]="working() === u.id || u.id === me()?.id">
+            <button mat-button type="button" (click)="remove(u)" [disabled]="working() === u.id || u.id === me()?.id || u.primary">
               <mat-icon>delete</mat-icon>{{ 'common.delete' | translate }}
             </button>
           </mat-card-actions>

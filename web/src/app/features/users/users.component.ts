@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -127,7 +127,10 @@ export class UsersComponent {
       await firstValueFrom(this.http.delete(`/api/v1/users/${u.id}`));
       this.users.update((l) => l.filter((x) => x.id !== u.id));
     } catch (e) {
-      this.notify(errorKey(e) === 'error.conflict' ? 'users.lastAdmin' : errorKey(e));
+      const code = e instanceof HttpErrorResponse ? e.error?.code : undefined;
+      this.notify(code === 'primary_account' ? 'users.primaryProtected'
+        : code === 'primary_account_unknown' ? 'users.primaryUnknown'
+        : errorKey(e) === 'error.conflict' ? 'users.lastAdmin' : errorKey(e));
     } finally {
       this.working.set(null);
     }
