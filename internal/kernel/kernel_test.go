@@ -102,6 +102,21 @@ func TestRunStartsDriversAndBacksUpOnShutdown(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	for len(k.Hub.Discoveries()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("dummy device was not discovered")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, ok := k.Hub.Get("d1/dummy-1"); ok {
+		t.Fatal("new device was active without approval")
+	}
+	if err := k.Hub.Accept(ctx, "d1/dummy-1"); err != nil {
+		t.Fatalf("approve dummy: %v", err)
+	}
+	if _, err := k.Hub.Command(ctx, "d1/dummy-1", "switch", "on", "test"); err != nil {
+		t.Fatalf("command approved dummy: %v", err)
+	}
 	cancel()
 	select {
 	case err := <-done:

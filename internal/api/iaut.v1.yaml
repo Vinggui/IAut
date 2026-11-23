@@ -94,6 +94,10 @@ paths:
     delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
   /devices:
     get: { summary: "Devices the caller may read, with zoneId, canControl and aiEnabled. Each IO includes aiSecurityLevel (effective 1-3), aiSuggestedLevel (normalized driver suggestion), optional aiOverrideLevel", responses: { "200": { description: ok } } }
+  /discoveries:
+    get: { summary: "Admin-only pending discoveries grouped by physical identifiers and sorted by driver; each option names the driver and device key", responses: { "200": { description: "Array of {name,options:[{key,driverId,name,online}]}" }, "403": { description: admin only } } }
+  /discoveries/{driver}/{device}:
+    post: { summary: "Approve a discovered device using the chosen driver (admin only)", responses: { "204": { description: added }, "403": { description: admin only }, "404": { description: discovery not found }, "409": { description: already added }, "503": { description: driver offline } } }
   /devices/{driver}/{device}/ai-security:
     put: { summary: "Admin-only shared input AI policy, requires enabled AI. Body {levels:{ioId:1|2|3}} atomically replaces overrides for writable inputs. Omit an input to follow the driver; empty levels resets all. 1 direct AI control; 2 whole-action confirmation; 3 no AI control. Does not grant user permissions or change manual commands", responses: { "204": { description: saved }, "400": { description: invalid input or level }, "403": { description: admin only }, "404": { description: unknown device }, "409": { description: AI disabled } } }
   /devices/{driver}/{device}/zone:

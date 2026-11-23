@@ -91,6 +91,14 @@ message Device {
   string domain = 5;
   repeated IO inputs = 6;
   repeated IO outputs = 7;
+  // Physical identifiers shared across integrations. Do not use driver-local IDs.
+  repeated DeviceIdentifier identifiers = 8;
+}
+
+message DeviceIdentifier {
+  // "mac", "serial:<manufacturer>", or "id:<globally-scoped-namespace>".
+  string type = 1;
+  string value = 2;
 }
 
 message IO {

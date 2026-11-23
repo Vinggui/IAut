@@ -262,7 +262,7 @@ func (x IO_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IO_Type.Descriptor instead.
 func (IO_Type) EnumDescriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{8, 0}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{9, 0}
 }
 
 // Suggested AI actuation policy. Unspecified/unknown levels require confirmation.
@@ -315,7 +315,7 @@ func (x IO_AiSecurityLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IO_AiSecurityLevel.Descriptor instead.
 func (IO_AiSecurityLevel) EnumDescriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{8, 1}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{9, 1}
 }
 
 type CommandResponse_Status int32
@@ -367,7 +367,7 @@ func (x CommandResponse_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CommandResponse_Status.Descriptor instead.
 func (CommandResponse_Status) EnumDescriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{10, 0}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{11, 0}
 }
 
 type Event_Kind int32
@@ -425,7 +425,7 @@ func (x Event_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Event_Kind.Descriptor instead.
 func (Event_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{12, 0}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type InitRequest struct {
@@ -815,9 +815,11 @@ type Device struct {
 	Icon    string                 `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`
 	Address string                 `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	// Entity-style description (e.g. light, switch, climate, sensor, camera).
-	Domain        string `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
-	Inputs        []*IO  `protobuf:"bytes,6,rep,name=inputs,proto3" json:"inputs,omitempty"`
-	Outputs       []*IO  `protobuf:"bytes,7,rep,name=outputs,proto3" json:"outputs,omitempty"`
+	Domain  string `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
+	Inputs  []*IO  `protobuf:"bytes,6,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	Outputs []*IO  `protobuf:"bytes,7,rep,name=outputs,proto3" json:"outputs,omitempty"`
+	// Physical identifiers shared across integrations. Do not use driver-local IDs.
+	Identifiers   []*DeviceIdentifier `protobuf:"bytes,8,rep,name=identifiers,proto3" json:"identifiers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -901,6 +903,66 @@ func (x *Device) GetOutputs() []*IO {
 	return nil
 }
 
+func (x *Device) GetIdentifiers() []*DeviceIdentifier {
+	if x != nil {
+		return x.Identifiers
+	}
+	return nil
+}
+
+type DeviceIdentifier struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "mac", "serial:<manufacturer>", or "id:<globally-scoped-namespace>".
+	Type          string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceIdentifier) Reset() {
+	*x = DeviceIdentifier{}
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceIdentifier) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceIdentifier) ProtoMessage() {}
+
+func (x *DeviceIdentifier) ProtoReflect() protoreflect.Message {
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceIdentifier.ProtoReflect.Descriptor instead.
+func (*DeviceIdentifier) Descriptor() ([]byte, []int) {
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DeviceIdentifier) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *DeviceIdentifier) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 type IO struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -918,7 +980,7 @@ type IO struct {
 
 func (x *IO) Reset() {
 	*x = IO{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[8]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -930,7 +992,7 @@ func (x *IO) String() string {
 func (*IO) ProtoMessage() {}
 
 func (x *IO) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[8]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -943,7 +1005,7 @@ func (x *IO) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IO.ProtoReflect.Descriptor instead.
 func (*IO) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{8}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *IO) GetId() string {
@@ -1008,7 +1070,7 @@ type CommandRequest struct {
 
 func (x *CommandRequest) Reset() {
 	*x = CommandRequest{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[9]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1020,7 +1082,7 @@ func (x *CommandRequest) String() string {
 func (*CommandRequest) ProtoMessage() {}
 
 func (x *CommandRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[9]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1033,7 +1095,7 @@ func (x *CommandRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandRequest.ProtoReflect.Descriptor instead.
 func (*CommandRequest) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{9}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CommandRequest) GetCommandId() string {
@@ -1082,7 +1144,7 @@ type CommandResponse struct {
 
 func (x *CommandResponse) Reset() {
 	*x = CommandResponse{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[10]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1094,7 +1156,7 @@ func (x *CommandResponse) String() string {
 func (*CommandResponse) ProtoMessage() {}
 
 func (x *CommandResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[10]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1107,7 +1169,7 @@ func (x *CommandResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResponse.ProtoReflect.Descriptor instead.
 func (*CommandResponse) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{10}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CommandResponse) GetCommandId() string {
@@ -1139,7 +1201,7 @@ type SubscribeRequest struct {
 
 func (x *SubscribeRequest) Reset() {
 	*x = SubscribeRequest{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[11]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1213,7 @@ func (x *SubscribeRequest) String() string {
 func (*SubscribeRequest) ProtoMessage() {}
 
 func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[11]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,7 +1226,7 @@ func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{11}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{12}
 }
 
 type Event struct {
@@ -1181,7 +1243,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1255,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1268,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{12}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Event) GetKind() Event_Kind {
@@ -1260,7 +1322,7 @@ type PrepareBackupRequest struct {
 
 func (x *PrepareBackupRequest) Reset() {
 	*x = PrepareBackupRequest{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1272,7 +1334,7 @@ func (x *PrepareBackupRequest) String() string {
 func (*PrepareBackupRequest) ProtoMessage() {}
 
 func (x *PrepareBackupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1285,7 +1347,7 @@ func (x *PrepareBackupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareBackupRequest.ProtoReflect.Descriptor instead.
 func (*PrepareBackupRequest) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{13}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PrepareBackupRequest) GetTargetDir() string {
@@ -1305,7 +1367,7 @@ type PrepareBackupResponse struct {
 
 func (x *PrepareBackupResponse) Reset() {
 	*x = PrepareBackupResponse{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1379,7 @@ func (x *PrepareBackupResponse) String() string {
 func (*PrepareBackupResponse) ProtoMessage() {}
 
 func (x *PrepareBackupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1392,7 @@ func (x *PrepareBackupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareBackupResponse.ProtoReflect.Descriptor instead.
 func (*PrepareBackupResponse) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{14}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PrepareBackupResponse) GetOk() bool {
@@ -1357,7 +1419,7 @@ type ShutdownRequest struct {
 
 func (x *ShutdownRequest) Reset() {
 	*x = ShutdownRequest{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1369,7 +1431,7 @@ func (x *ShutdownRequest) String() string {
 func (*ShutdownRequest) ProtoMessage() {}
 
 func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1382,7 +1444,7 @@ func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownRequest.ProtoReflect.Descriptor instead.
 func (*ShutdownRequest) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{15}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ShutdownRequest) GetReason() string {
@@ -1409,7 +1471,7 @@ type ShutdownResponse struct {
 
 func (x *ShutdownResponse) Reset() {
 	*x = ShutdownResponse{}
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +1483,7 @@ func (x *ShutdownResponse) String() string {
 func (*ShutdownResponse) ProtoMessage() {}
 
 func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_iaut_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_iaut_driver_v1_driver_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +1496,7 @@ func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownResponse.ProtoReflect.Descriptor instead.
 func (*ShutdownResponse) Descriptor() ([]byte, []int) {
-	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{16}
+	return file_iaut_driver_v1_driver_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ShutdownResponse) GetOk() bool {
@@ -1488,7 +1550,7 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\x0eSTATUS_FAILING\x10\x04\"\x11\n" +
 	"\x0fDiscoverRequest\"D\n" +
 	"\x10DiscoverResponse\x120\n" +
-	"\adevices\x18\x01 \x03(\v2\x16.iaut.driver.v1.DeviceR\adevices\"\xcc\x01\n" +
+	"\adevices\x18\x01 \x03(\v2\x16.iaut.driver.v1.DeviceR\adevices\"\x90\x02\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1496,7 +1558,11 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x16\n" +
 	"\x06domain\x18\x05 \x01(\tR\x06domain\x12*\n" +
 	"\x06inputs\x18\x06 \x03(\v2\x12.iaut.driver.v1.IOR\x06inputs\x12,\n" +
-	"\aoutputs\x18\a \x03(\v2\x12.iaut.driver.v1.IOR\aoutputs\"\xc4\x04\n" +
+	"\aoutputs\x18\a \x03(\v2\x12.iaut.driver.v1.IOR\aoutputs\x12B\n" +
+	"\videntifiers\x18\b \x03(\v2 .iaut.driver.v1.DeviceIdentifierR\videntifiers\"<\n" +
+	"\x10DeviceIdentifier\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xc4\x04\n" +
 	"\x02IO\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12+\n" +
@@ -1607,7 +1673,7 @@ func file_iaut_driver_v1_driver_proto_rawDescGZIP() []byte {
 }
 
 var file_iaut_driver_v1_driver_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_iaut_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_iaut_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_iaut_driver_v1_driver_proto_goTypes = []any{
 	(Permission)(0),               // 0: iaut.driver.v1.Permission
 	(Capability)(0),               // 1: iaut.driver.v1.Capability
@@ -1624,50 +1690,52 @@ var file_iaut_driver_v1_driver_proto_goTypes = []any{
 	(*DiscoverRequest)(nil),       // 12: iaut.driver.v1.DiscoverRequest
 	(*DiscoverResponse)(nil),      // 13: iaut.driver.v1.DiscoverResponse
 	(*Device)(nil),                // 14: iaut.driver.v1.Device
-	(*IO)(nil),                    // 15: iaut.driver.v1.IO
-	(*CommandRequest)(nil),        // 16: iaut.driver.v1.CommandRequest
-	(*CommandResponse)(nil),       // 17: iaut.driver.v1.CommandResponse
-	(*SubscribeRequest)(nil),      // 18: iaut.driver.v1.SubscribeRequest
-	(*Event)(nil),                 // 19: iaut.driver.v1.Event
-	(*PrepareBackupRequest)(nil),  // 20: iaut.driver.v1.PrepareBackupRequest
-	(*PrepareBackupResponse)(nil), // 21: iaut.driver.v1.PrepareBackupResponse
-	(*ShutdownRequest)(nil),       // 22: iaut.driver.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),      // 23: iaut.driver.v1.ShutdownResponse
-	nil,                           // 24: iaut.driver.v1.InitRequest.ConfigEntry
+	(*DeviceIdentifier)(nil),      // 15: iaut.driver.v1.DeviceIdentifier
+	(*IO)(nil),                    // 16: iaut.driver.v1.IO
+	(*CommandRequest)(nil),        // 17: iaut.driver.v1.CommandRequest
+	(*CommandResponse)(nil),       // 18: iaut.driver.v1.CommandResponse
+	(*SubscribeRequest)(nil),      // 19: iaut.driver.v1.SubscribeRequest
+	(*Event)(nil),                 // 20: iaut.driver.v1.Event
+	(*PrepareBackupRequest)(nil),  // 21: iaut.driver.v1.PrepareBackupRequest
+	(*PrepareBackupResponse)(nil), // 22: iaut.driver.v1.PrepareBackupResponse
+	(*ShutdownRequest)(nil),       // 23: iaut.driver.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),      // 24: iaut.driver.v1.ShutdownResponse
+	nil,                           // 25: iaut.driver.v1.InitRequest.ConfigEntry
 }
 var file_iaut_driver_v1_driver_proto_depIdxs = []int32{
-	24, // 0: iaut.driver.v1.InitRequest.config:type_name -> iaut.driver.v1.InitRequest.ConfigEntry
+	25, // 0: iaut.driver.v1.InitRequest.config:type_name -> iaut.driver.v1.InitRequest.ConfigEntry
 	9,  // 1: iaut.driver.v1.InitResponse.manifest:type_name -> iaut.driver.v1.Manifest
 	0,  // 2: iaut.driver.v1.Manifest.permissions:type_name -> iaut.driver.v1.Permission
 	1,  // 3: iaut.driver.v1.Manifest.capabilities:type_name -> iaut.driver.v1.Capability
 	2,  // 4: iaut.driver.v1.HealthResponse.status:type_name -> iaut.driver.v1.HealthResponse.Status
 	14, // 5: iaut.driver.v1.DiscoverResponse.devices:type_name -> iaut.driver.v1.Device
-	15, // 6: iaut.driver.v1.Device.inputs:type_name -> iaut.driver.v1.IO
-	15, // 7: iaut.driver.v1.Device.outputs:type_name -> iaut.driver.v1.IO
-	3,  // 8: iaut.driver.v1.IO.type:type_name -> iaut.driver.v1.IO.Type
-	4,  // 9: iaut.driver.v1.IO.ai_security_level:type_name -> iaut.driver.v1.IO.AiSecurityLevel
-	5,  // 10: iaut.driver.v1.CommandResponse.status:type_name -> iaut.driver.v1.CommandResponse.Status
-	6,  // 11: iaut.driver.v1.Event.kind:type_name -> iaut.driver.v1.Event.Kind
-	14, // 12: iaut.driver.v1.Event.device:type_name -> iaut.driver.v1.Device
-	7,  // 13: iaut.driver.v1.Driver.Init:input_type -> iaut.driver.v1.InitRequest
-	10, // 14: iaut.driver.v1.Driver.Health:input_type -> iaut.driver.v1.HealthRequest
-	12, // 15: iaut.driver.v1.Driver.Discover:input_type -> iaut.driver.v1.DiscoverRequest
-	16, // 16: iaut.driver.v1.Driver.Command:input_type -> iaut.driver.v1.CommandRequest
-	18, // 17: iaut.driver.v1.Driver.Subscribe:input_type -> iaut.driver.v1.SubscribeRequest
-	20, // 18: iaut.driver.v1.Driver.PrepareBackup:input_type -> iaut.driver.v1.PrepareBackupRequest
-	22, // 19: iaut.driver.v1.Driver.Shutdown:input_type -> iaut.driver.v1.ShutdownRequest
-	8,  // 20: iaut.driver.v1.Driver.Init:output_type -> iaut.driver.v1.InitResponse
-	11, // 21: iaut.driver.v1.Driver.Health:output_type -> iaut.driver.v1.HealthResponse
-	13, // 22: iaut.driver.v1.Driver.Discover:output_type -> iaut.driver.v1.DiscoverResponse
-	17, // 23: iaut.driver.v1.Driver.Command:output_type -> iaut.driver.v1.CommandResponse
-	19, // 24: iaut.driver.v1.Driver.Subscribe:output_type -> iaut.driver.v1.Event
-	21, // 25: iaut.driver.v1.Driver.PrepareBackup:output_type -> iaut.driver.v1.PrepareBackupResponse
-	23, // 26: iaut.driver.v1.Driver.Shutdown:output_type -> iaut.driver.v1.ShutdownResponse
-	20, // [20:27] is the sub-list for method output_type
-	13, // [13:20] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	16, // 6: iaut.driver.v1.Device.inputs:type_name -> iaut.driver.v1.IO
+	16, // 7: iaut.driver.v1.Device.outputs:type_name -> iaut.driver.v1.IO
+	15, // 8: iaut.driver.v1.Device.identifiers:type_name -> iaut.driver.v1.DeviceIdentifier
+	3,  // 9: iaut.driver.v1.IO.type:type_name -> iaut.driver.v1.IO.Type
+	4,  // 10: iaut.driver.v1.IO.ai_security_level:type_name -> iaut.driver.v1.IO.AiSecurityLevel
+	5,  // 11: iaut.driver.v1.CommandResponse.status:type_name -> iaut.driver.v1.CommandResponse.Status
+	6,  // 12: iaut.driver.v1.Event.kind:type_name -> iaut.driver.v1.Event.Kind
+	14, // 13: iaut.driver.v1.Event.device:type_name -> iaut.driver.v1.Device
+	7,  // 14: iaut.driver.v1.Driver.Init:input_type -> iaut.driver.v1.InitRequest
+	10, // 15: iaut.driver.v1.Driver.Health:input_type -> iaut.driver.v1.HealthRequest
+	12, // 16: iaut.driver.v1.Driver.Discover:input_type -> iaut.driver.v1.DiscoverRequest
+	17, // 17: iaut.driver.v1.Driver.Command:input_type -> iaut.driver.v1.CommandRequest
+	19, // 18: iaut.driver.v1.Driver.Subscribe:input_type -> iaut.driver.v1.SubscribeRequest
+	21, // 19: iaut.driver.v1.Driver.PrepareBackup:input_type -> iaut.driver.v1.PrepareBackupRequest
+	23, // 20: iaut.driver.v1.Driver.Shutdown:input_type -> iaut.driver.v1.ShutdownRequest
+	8,  // 21: iaut.driver.v1.Driver.Init:output_type -> iaut.driver.v1.InitResponse
+	11, // 22: iaut.driver.v1.Driver.Health:output_type -> iaut.driver.v1.HealthResponse
+	13, // 23: iaut.driver.v1.Driver.Discover:output_type -> iaut.driver.v1.DiscoverResponse
+	18, // 24: iaut.driver.v1.Driver.Command:output_type -> iaut.driver.v1.CommandResponse
+	20, // 25: iaut.driver.v1.Driver.Subscribe:output_type -> iaut.driver.v1.Event
+	22, // 26: iaut.driver.v1.Driver.PrepareBackup:output_type -> iaut.driver.v1.PrepareBackupResponse
+	24, // 27: iaut.driver.v1.Driver.Shutdown:output_type -> iaut.driver.v1.ShutdownResponse
+	21, // [21:28] is the sub-list for method output_type
+	14, // [14:21] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_iaut_driver_v1_driver_proto_init() }
@@ -1681,7 +1749,7 @@ func file_iaut_driver_v1_driver_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_iaut_driver_v1_driver_proto_rawDesc), len(file_iaut_driver_v1_driver_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

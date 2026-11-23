@@ -4,6 +4,8 @@
   padding-top: 1rem;
 }
 
+.header-actions { display: flex; align-items: center; gap: 0.5rem; }
+
 .group-title {
   margin: var(--iaut-space-3) 0 var(--iaut-space-2);
   font: var(--mat-sys-title-medium);

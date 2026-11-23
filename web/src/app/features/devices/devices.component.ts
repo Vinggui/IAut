@@ -15,6 +15,7 @@ import { AuthService } from '../../service/auth.service';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { CardCommand, DeviceCardComponent } from './device-card.component';
 import { InputAiSecurityDialogComponent } from './input-ai-security-dialog.component';
+import { DiscoveredDevicesDialogComponent } from './discovered-devices-dialog.component';
 
 @Component({
   selector: 'app-devices',
@@ -88,6 +89,10 @@ export class DevicesComponent implements OnDestroy {
     if (await firstValueFrom(ref.afterClosed())) {
       await this.store.load();
     }
+  }
+
+  protected discover(): void {
+    this.dialog.open(DiscoveredDevicesDialogComponent, { width: '600px', maxWidth: '95vw', maxHeight: '90dvh' });
   }
 
   private notify(key: string): void {

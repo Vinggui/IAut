@@ -129,9 +129,9 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 		return nil, fmt.Errorf("initialize identity: %w", err)
 	}
 	k.Au = auth.New(st, auth.Config{})
-	k.Hub = devices.New(k.Sup, log)
-	k.Eng = automation.NewEngine(k.Hub, st, log)
+	var driverIDs []string
 	for _, d := range cfg.Drivers {
+		driverIDs = append(driverIDs, d.ID)
 		if !d.Enabled {
 			continue
 		}
@@ -140,6 +140,12 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 			return nil, err
 		}
 	}
+	k.Hub, err = devices.NewManaged(k.Sup, log, st, driverIDs)
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("initialize device approvals: %w", err)
+	}
+	k.Eng = automation.NewEngine(k.Hub, st, log)
 	return k, nil
 }
 

@@ -25,6 +25,51 @@ type fakeHub struct {
 	err  error
 }
 
+type fakeDiscoveryHub struct {
+	*fakeHub
+	accepted string
+	err      error
+}
+
+func (f *fakeDiscoveryHub) Discoveries() []devices.Discovery {
+	return []devices.Discovery{{Name: "Lamp", Options: []devices.DiscoveryOption{{Key: "d/lamp", DriverID: "d", Name: "Lamp", Online: true}}}}
+}
+
+func (f *fakeDiscoveryHub) Accept(_ context.Context, key string) error {
+	f.accepted = key
+	return f.err
+}
+
+func TestDiscoveryRequiresAdminAndHandlesConflicts(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	h := &fakeDiscoveryHub{fakeHub: &fakeHub{}}
+	srv := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(h)
+	defer srv.Stop()
+	e := testEnv(t, srv)
+	admin := e.adminToken()
+	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "viewer", "password": "password1", "role": "user"})
+	viewer := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "viewer", "password": "password1"})["token"].(string)
+	e.expect(401, "GET", "/api/v1/discoveries", "", nil)
+	e.expect(403, "GET", "/api/v1/discoveries", viewer, nil)
+	e.expect(403, "POST", "/api/v1/discoveries/d/lamp", viewer, nil)
+	code, _, raw := e.do("GET", "/api/v1/discoveries", admin, nil)
+	if code != 200 || !strings.Contains(string(raw), `"driverId":"d"`) {
+		t.Fatalf("discovery: %d %s", code, raw)
+	}
+	e.expect(204, "POST", "/api/v1/discoveries/d/lamp", admin, nil)
+	if h.accepted != "d/lamp" {
+		t.Fatalf("wrong device accepted: %s", h.accepted)
+	}
+	h.err = devices.ErrConflict
+	e.expect(409, "POST", "/api/v1/discoveries/d/lamp", admin, nil)
+	h.err = devices.ErrOffline
+	e.expect(503, "POST", "/api/v1/discoveries/d/lamp", admin, nil)
+}
+
 func (f *fakeHub) List() []devices.Device {
 	out := []devices.Device{}
 	for _, d := range f.devs {

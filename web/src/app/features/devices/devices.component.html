@@ -1,9 +1,16 @@
 <section class="page">
   <header class="page-header">
     <h1 class="iaut-headline">{{ 'devices.title' | translate }}</h1>
-    <span class="live" [class.on]="store.live()" data-testid="live-indicator" [attr.title]="(store.live() ? 'devices.live' : 'devices.connecting') | translate">
-      <mat-icon>{{ store.live() ? 'sensors' : 'sync' }}</mat-icon>
-    </span>
+    <div class="header-actions">
+      <span class="live" [class.on]="store.live()" data-testid="live-indicator" [attr.title]="(store.live() ? 'devices.live' : 'devices.connecting') | translate">
+        <mat-icon>{{ store.live() ? 'sensors' : 'sync' }}</mat-icon>
+      </span>
+      @if (auth.isAdmin()) {
+        <button mat-icon-button type="button" (click)="discover()" [attr.aria-label]="'discovery.open' | translate" data-testid="discover-devices">
+          <mat-icon>add</mat-icon>
+        </button>
+      }
+    </div>
   </header>
 
   @if (store.loading()) {

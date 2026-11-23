@@ -258,6 +258,21 @@
 		"httpsBlocked": "This app is served over HTTPS and cannot open a plain http:// address. Turn on Remote access on the system and use its pairing code, or open the system's own address instead.",
 		"needsPairing": "This system requires device authorization before login. Ask an administrator for a connection invitation."
 	},
+	"discovery": {
+		"title": "Discovered devices",
+		"open": "Add discovered devices",
+		"hint": "Devices found by installed drivers. Choose which driver to use, then confirm. Results are sorted by driver.",
+		"filter": "Filter by driver",
+		"allDrivers": "All drivers",
+		"loading": "Loading discovered devices…",
+		"empty": "No new devices found. Check your drivers or refresh.",
+		"addUsing": "Add",
+		"offline": "Offline",
+		"refresh": "Refresh",
+		"confirmTitle": "Add this device?",
+		"confirmMessage": "Add {{name}} using driver {{driver}}?",
+		"confirm": "Add device"
+	},
 	"devices": {
 		"title": "Devices",
 		"offline": "Offline",

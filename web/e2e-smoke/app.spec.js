@@ -36,7 +36,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
-    commands: [], commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '' };
+    commands: [], commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '',
+    discoveries: [], discoveryAdds: [], discoveryStatus: 200 };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     await route.fulfill({ status, json, headers: cors });
@@ -103,6 +104,21 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/auth/logout') return send(route, 204, null);
     if (path === '/drivers') return send(route, 200, [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }]);
     if (path === '/devices' && m === 'GET') return state.devicesStatus === 200 ? send(route, 200, state.devices) : send(route, state.devicesStatus, { error: 'device load failed' });
+    if (path === '/discoveries' && m === 'GET') {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      return state.discoveryStatus === 200 ? send(route, 200, state.discoveries) : send(route, state.discoveryStatus, { error: 'discovery failed' });
+    }
+    if (path.startsWith('/discoveries/') && m === 'POST') {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      const key = path.slice('/discoveries/'.length);
+      const item = state.discoveries.find((d) => d.options.some((o) => o.key === key));
+      if (!item) return send(route, 409, { error: 'already added' });
+      const option = item.options.find((o) => o.key === key);
+      state.discoveryAdds.push(key);
+      state.devices.push({ key, driverId: option.driverId, id: key.split('/')[1], name: option.name, online: true, canControl: true, ios: [] });
+      state.discoveries = state.discoveries.filter((d) => d !== item);
+      return send(route, 204, null);
+    }
     if (path.startsWith('/devices/') && path.endsWith('/ai-security') && m === 'PUT') {
       if (state.aiSecurityError) return send(route, 400, { error: state.aiSecurityError });
         if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
@@ -364,6 +380,63 @@ test('header: user badge is centered in the toolbar and opens its menu', async (
   expect(Math.abs((badgeBox.x + badgeBox.width / 2) - (buttonBox.x + buttonBox.width / 2))).toBeLessThan(1);
   await button.click();
   await expect(page.getByRole('menuitem', { name: /Logout/ })).toBeVisible();
+});
+
+test('devices: discover, filter drivers and confirm an addition', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.discoveries = [
+    { name: 'Lamp', options: [{ key: 'alpha/lamp', driverId: 'alpha', name: 'Lamp', online: true }, { key: 'beta/light', driverId: 'beta', name: 'Light', online: true }] },
+    { name: 'Sensor', options: [{ key: 'beta/sensor', driverId: 'beta', name: 'Sensor', online: true }] },
+  ];
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('discover-devices').click();
+  await expect(page.getByTestId('discovery-device')).toHaveCount(2);
+  await expect(page.getByTestId('discovery-device').first()).toContainText('alpha');
+  await expect(page.getByTestId('discovery-device').first()).toContainText('beta');
+  await page.getByTestId('discovery-filter').selectOption('alpha');
+  await expect(page.getByTestId('discovery-device')).toHaveCount(1);
+  await page.getByTestId('discovery-add-beta/light').click();
+  await expect(page.getByRole('dialog').last()).toContainText('Light');
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel' }).click();
+  expect(state.discoveryAdds).toEqual([]);
+  await page.getByTestId('discovery-add-beta/light').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect.poll(() => state.discoveryAdds).toEqual(['beta/light']);
+  await expect(page.getByTestId('discovery-empty')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).last().click();
+  await expect(page.getByTestId('device-beta/light')).toContainText('Light');
+});
+
+test('devices: non-admins cannot open discovery', async ({ page }) => {
+  await mockKernel(page, { user: kid });
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('discover-devices')).toHaveCount(0);
+});
+
+test('devices: discovery failures can be retried', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.discoveryStatus = 500;
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('discover-devices').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  state.discoveryStatus = 200;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('discovery-empty')).toBeVisible();
+});
+
+test('sidebar: zones follows devices', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  const menu = page.locator('button.show-xs-only');
+  if (await menu.isVisible()) await menu.click();
+  const links = await page.locator('mat-nav-list a[href]').evaluateAll((items) => items.map((item) => item.getAttribute('href')));
+  expect(links.indexOf('/devices')).toBeGreaterThanOrEqual(0);
+  expect(links.indexOf('/zones')).toBe(links.indexOf('/devices') + 1);
 });
 
 test('first run shows setup, validates passwords, creates the admin and signs in', async ({ page }) => {

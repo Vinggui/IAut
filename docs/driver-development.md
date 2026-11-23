@@ -21,6 +21,17 @@ available.
 - `Health` reports readiness. `Discover` returns devices with stable IDs, names
   and domains. Inputs are readings; outputs are writable controls. The same IO
   ID may appear in both when a control is also readable.
+- Emit `DEVICE_ADDED` with the full device when a new device appears after
+  `Discover`, and `DEVICE_REMOVED` when it disappears. Newly discovered devices
+  require administrator approval before becoming active.
+- To identify the same physical device across drivers, provide `identifiers`
+  using `mac`, `serial:<manufacturer>`, or `id:<global-namespace>`. Values
+  must be stable and identify the physical device, not a local driver entity.
+  MAC addresses in `address` are also recognized. IAUT normalizes case and MAC
+  formatting and ignores malformed or unscoped identifiers; driver-local IDs,
+  names, and IP addresses are not evidence of physical identity. Only supply
+  identifiers when they are reliable: matching devices are offered as a single
+  choice of drivers.
 - `Command` returns its command ID and an accepted, done, or failed status.
   Unknown devices or IOs should return a failed status with an error. Publish
   state changes through `Subscribe` with the device ID, IO ID and value. If

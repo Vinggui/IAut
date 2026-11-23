@@ -29,11 +29,50 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	s.hub = h
 	m := s.mux
 	m.HandleFunc("GET /api/v1/devices", s.authed(s.listDevices))
+	m.HandleFunc("GET /api/v1/discoveries", s.admin(s.listDiscoveries))
+	m.HandleFunc("POST /api/v1/discoveries/{driver}/{device}", s.admin(s.acceptDiscovery))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/ai-security", s.admin(s.setInputAISecurity))
 	m.HandleFunc("GET /api/v1/events", s.authed(s.events))
 	return s
+}
+
+type discoveryHub interface {
+	Discoveries() []devices.Discovery
+	Accept(context.Context, string) error
+}
+
+func (s *Server) listDiscoveries(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+	h, ok := s.hub.(discoveryHub)
+	if !ok {
+		fail(w, 503, "device discovery is unavailable")
+		return
+	}
+	write(w, 200, h.Discoveries())
+}
+
+func (s *Server) acceptDiscovery(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	h, ok := s.hub.(discoveryHub)
+	if !ok {
+		fail(w, 503, "device discovery is unavailable")
+		return
+	}
+	key := r.PathValue("driver") + "/" + r.PathValue("device")
+	switch err := h.Accept(r.Context(), key); {
+	case errors.Is(err, devices.ErrNotFound):
+		fail(w, 404, "discovered device not found")
+	case errors.Is(err, devices.ErrOffline):
+		fail(w, 503, "driver is not ready")
+	case errors.Is(err, devices.ErrConflict):
+		fail(w, 409, "device already added")
+	case err != nil:
+		log.Printf("accept discovered device: %v", err)
+		fail(w, 500, "could not add device")
+	default:
+		s.st.Audit(r.Context(), p.User.ID, "device.add", key, "")
+		write(w, 204, nil)
+	}
 }
 
 type deviceView struct {

@@ -159,6 +159,16 @@ var migrations = []string{
 	INSERT INTO grants_new SELECT user_id,scope,scope_id,level FROM grants;
 	DROP TABLE grants;
 	ALTER TABLE grants_new RENAME TO grants;`,
+	`CREATE TABLE accepted_devices (device_key TEXT PRIMARY KEY);
+	CREATE TABLE accepted_device_identifiers (
+		device_key TEXT NOT NULL REFERENCES accepted_devices(device_key) ON DELETE CASCADE,
+		identifier TEXT NOT NULL,
+		PRIMARY KEY(device_key, identifier)
+	);
+	CREATE TABLE legacy_device_drivers (driver_id TEXT PRIMARY KEY);
+	INSERT INTO settings(key, value)
+		SELECT 'devices.legacy_pending', '1'
+		WHERE EXISTS (SELECT 1 FROM users);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

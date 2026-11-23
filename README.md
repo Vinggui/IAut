@@ -87,11 +87,20 @@ no proxy is needed. To reach the dev server from a phone on your LAN: `npx ng se
 
 ### Devices
 
-The **Devices** page (the landing page) shows one generic card per device discovered from the
-running drivers: toggles, sliders, buttons and read-outs are picked from each IO's type. Values
-update live over `GET /api/v1/events` (Server-Sent Events). Admins can place a device in a zone;
-users only see and control devices their grants allow. With the dummy driver enabled you get a
-`dummy-1` lamp to try it.
+The **Devices** page (the landing page) shows one generic card per approved device:
+toggles, sliders, buttons and read-outs are picked from each IO's type. Admins
+use **+** to review discoveries from installed drivers, select a driver and
+confirm adding a device. Approvals persist across restarts. Matching reliable
+physical identifiers groups discoveries across drivers; devices without shared
+identifiers cannot be automatically deduplicated. Values update live over
+`GET /api/v1/events` (Server-Sent Events). Admins can place a device in a zone;
+users only see and control devices their grants allow. With the dummy driver
+enabled, add its `dummy-1` lamp to try it.
+
+On upgrade, the first successful discovery snapshot of each previously configured
+driver is imported as already approved to preserve existing controls and rules.
+If a driver was offline during the upgrade, its import occurs when it reconnects;
+devices absent from that snapshot will need approval if discovered later.
 
 Driver authors can develop drivers in separate repositories. See the
 [driver development guide](docs/driver-development.md) for the gRPC contract,

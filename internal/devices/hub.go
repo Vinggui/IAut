@@ -13,6 +13,7 @@ import (
 	"time"
 
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
+	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
 
@@ -20,6 +21,7 @@ var (
 	ErrNotFound    = errors.New("device not found")
 	ErrNotWritable = errors.New("io is not controllable")
 	ErrOffline     = errors.New("driver is not ready")
+	ErrConflict    = errors.New("device already added")
 )
 
 // Source is the part of the supervisor the hub needs.
@@ -42,14 +44,15 @@ type IO struct {
 }
 
 type Device struct {
-	Key      string `json:"key"` // "<driver>/<device>", stable and unique across drivers
-	DriverID string `json:"driverId"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Icon     string `json:"icon,omitempty"`
-	Domain   string `json:"domain,omitempty"`
-	IOs      []IO   `json:"ios"`
-	Online   bool   `json:"online"`
+	Key         string   `json:"key"` // "<driver>/<device>", stable and unique across drivers
+	DriverID    string   `json:"driverId"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Icon        string   `json:"icon,omitempty"`
+	Domain      string   `json:"domain,omitempty"`
+	IOs         []IO     `json:"ios"`
+	Online      bool     `json:"online"`
+	Identifiers []string `json:"-"`
 }
 
 // Event is pushed to subscribers. Kind is "state" (Device/IO/Value set) or "catalog"
@@ -67,15 +70,33 @@ type Hub struct {
 	log      *slog.Logger
 	interval time.Duration
 
-	mu      sync.RWMutex
-	devices map[string]*Device
-	conns   map[string]*conn // by driver id
+	mu       sync.RWMutex
+	devices  map[string]*Device
+	conns    map[string]*conn // by driver id
+	registry *store.Store
+	accepted map[string][]string
+	legacy   map[string]bool
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
 
 	commandsMu sync.Mutex
 	commands   map[InputTarget]*commandState
+}
+
+// NewManaged enables persistent device approvals, retaining existing devices on upgrade.
+func NewManaged(src Source, log *slog.Logger, st *store.Store, driverIDs []string) (*Hub, error) {
+	ctx := context.Background()
+	if err := st.InitializeDevices(ctx, driverIDs); err != nil {
+		return nil, err
+	}
+	accepted, legacy, err := st.AcceptedDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h := New(src, log)
+	h.registry, h.accepted, h.legacy = st, accepted, legacy
+	return h, nil
 }
 
 type conn struct {
@@ -165,11 +186,37 @@ func (h *Hub) attach(ctx context.Context, id string, c driverv1.DriverClient) {
 		h.log.Warn("discover failed", "driver", id, "err", err)
 		return
 	}
+	h.mu.RLock()
+	legacy := h.legacy[id]
+	h.mu.RUnlock()
+	if h.registry != nil && legacy {
+		imported := map[string][]string{}
+		for _, d := range resp.GetDevices() {
+			if d.GetId() != "" {
+				dev := convert(id, d)
+				imported[dev.Key] = dev.Identifiers
+			}
+		}
+		if err := h.registry.SaveAcceptedDevices(ctx, imported, id); err != nil {
+			h.log.Error("legacy device import failed", "driver", id, "err", err)
+			return
+		}
+		h.mu.Lock()
+		for key, identifiers := range imported {
+			h.accepted[key] = identifiers
+		}
+		delete(h.legacy, id)
+		h.mu.Unlock()
+	}
 	sctx, scancel := context.WithCancel(ctx)
 	h.mu.Lock()
 	h.conns[id] = &conn{client: c, cancel: scancel}
 	seen := map[string]bool{}
 	for _, d := range resp.GetDevices() {
+		if d.GetId() == "" {
+			h.log.Warn("driver returned device without id", "driver", id)
+			continue
+		}
 		dev := convert(id, d)
 		seen[dev.Key] = true
 		h.devices[dev.Key] = dev
@@ -203,7 +250,7 @@ func (h *Hub) listen(ctx context.Context, driverID string, c driverv1.DriverClie
 			}
 		case driverv1.Event_KIND_DEVICE_ADDED, driverv1.Event_KIND_DEVICE_REMOVED:
 			h.mu.Lock()
-			if d := ev.GetDevice(); d != nil && ev.GetKind() == driverv1.Event_KIND_DEVICE_ADDED {
+			if d := ev.GetDevice(); d != nil && d.GetId() != "" && ev.GetKind() == driverv1.Event_KIND_DEVICE_ADDED {
 				dev := convert(driverID, d)
 				h.devices[dev.Key] = dev
 			} else if ev.GetKind() == driverv1.Event_KIND_DEVICE_REMOVED {
@@ -225,7 +272,8 @@ func (h *Hub) setValue(key, io, value string) bool {
 	for i := range d.IOs {
 		if d.IOs[i].ID == io {
 			d.IOs[i].Value = value
-			return true
+			_, accepted := h.accepted[key]
+			return h.registry == nil || accepted
 		}
 	}
 	return false
@@ -234,6 +282,7 @@ func (h *Hub) setValue(key, io, value string) bool {
 func clone(d *Device) Device {
 	cp := *d
 	cp.IOs = append([]IO(nil), d.IOs...)
+	cp.Identifiers = append([]string(nil), d.Identifiers...)
 	return cp
 }
 
@@ -243,6 +292,11 @@ func (h *Hub) List() []Device {
 	defer h.mu.RUnlock()
 	out := make([]Device, 0, len(h.devices))
 	for _, d := range h.devices {
+		if h.registry != nil {
+			if _, ok := h.accepted[d.Key]; !ok {
+				continue
+			}
+		}
 		out = append(out, clone(d))
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -258,7 +312,7 @@ func (h *Hub) Get(key string) (Device, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	d, ok := h.devices[key]
-	if !ok {
+	if !ok || (h.registry != nil && !h.isAcceptedLocked(key)) {
 		return Device{}, false
 	}
 	return clone(d), true
@@ -345,6 +399,14 @@ func (h *Hub) publish(e Event) {
 
 func convert(driverID string, d *driverv1.Device) *Device {
 	dev := &Device{Key: driverID + "/" + d.GetId(), DriverID: driverID, ID: d.GetId(), Name: d.GetName(), Icon: d.GetIcon(), Domain: d.GetDomain(), Online: true}
+	if value := normalizeIdentifier(&driverv1.DeviceIdentifier{Type: "mac", Value: d.GetAddress()}); value != "" {
+		dev.Identifiers = append(dev.Identifiers, value)
+	}
+	for _, identifier := range d.GetIdentifiers() {
+		if value := normalizeIdentifier(identifier); value != "" {
+			dev.Identifiers = append(dev.Identifiers, value)
+		}
+	}
 	if dev.Name == "" {
 		dev.Name = d.GetId()
 	}

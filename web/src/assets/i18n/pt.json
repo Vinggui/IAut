@@ -258,6 +258,21 @@
 		"httpsBlocked": "Este app é servido por HTTPS e não consegue abrir um endereço http:// simples. Ative o Acesso remoto no sistema e use o código de pareamento dele, ou abra o endereço do próprio sistema.",
 		"needsPairing": "Este sistema exige autorização do dispositivo antes do login. Peça um convite de conexão ao administrador."
 	},
+	"discovery": {
+		"title": "Dispositivos descobertos",
+		"open": "Adicionar dispositivos descobertos",
+		"hint": "Dispositivos encontrados pelos drivers instalados. Escolha o driver e confirme. Os resultados são ordenados por driver.",
+		"filter": "Filtrar por driver",
+		"allDrivers": "Todos os drivers",
+		"loading": "Carregando dispositivos descobertos…",
+		"empty": "Nenhum dispositivo novo encontrado. Verifique os drivers ou atualize.",
+		"addUsing": "Adicionar",
+		"offline": "Offline",
+		"refresh": "Atualizar",
+		"confirmTitle": "Adicionar este dispositivo?",
+		"confirmMessage": "Adicionar {{name}} usando o driver {{driver}}?",
+		"confirm": "Adicionar dispositivo"
+	},
 	"devices": {
 		"title": "Dispositivos",
 		"offline": "Offline",
