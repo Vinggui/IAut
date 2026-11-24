@@ -14,6 +14,7 @@ import {
   deviceKeyFor,
   bootstrapKey,
   connectionLink,
+  isLoopbackOrigin,
   localConnectionOrigin,
   parseConnectionFragment,
   PairingLink,
@@ -67,11 +68,15 @@ export class AuthService {
     const c = this.connection();
     const active = this.activeSystem();
     if (!this.invitation && active && c?.systemId !== active.id) return '';
+    const route = activeRoute();
+    const usingOrigin = route === '' || (route === null && (this.embedded() ||
+      !!this.invitation && [c?.url, c?.publicUrl].includes(location.origin)));
+    if (isLoopbackOrigin(usingOrigin ? location.origin : route)) return '';
     const local = localConnectionOrigin(c?.url);
     return local && local !== location.origin && local !== c?.publicUrl ? local : '';
   });
   private invitation?: string;
-  private stayOnRemote = false;
+  readonly stayOnRemote = signal(sessionStorage.getItem('iaut.stayRemote') === '1');
   /** True while the public (tunnel) address is in use instead of the home one. */
   readonly remoteRoute = computed(() => {
     const sys = activeSystem();
@@ -248,11 +253,11 @@ export class AuthService {
   /** Best effort: browser policy can block HTTP LAN probes even when the kernel is online. */
   private async tryLocal(code: string): Promise<boolean> {
     const c = this.connection();
-    if (!c || !this.localAddress() || this.stayOnRemote || sessionStorage.getItem('iaut.stayRemote') === '1') return false;
+    if (!c || !this.localAddress() || this.stayOnRemote()) return false;
     this.probingLocal.set(true);
     try {
       const info = await firstValueFrom(this.http.post<SystemInfo>(`${c.url}/api/v1/connections/probe`, { code }).pipe(timeout(2000)));
-      if (info.id === c.systemId && !this.stayOnRemote) {
+      if (info.id === c.systemId && !this.stayOnRemote()) {
         location.assign(connectionLink({ ...c, code }, c.url));
         return true;
       }
@@ -265,7 +270,7 @@ export class AuthService {
   }
 
   private async preferLocal(): Promise<void> {
-    if (!this.localAddress() || this.stayOnRemote || sessionStorage.getItem('iaut.stayRemote') === '1') return;
+    if (!this.localAddress() || this.stayOnRemote()) return;
     try {
       const r = await firstValueFrom(this.http.post<{ code: string; system?: SystemInfo }>('/api/v1/connections/handoff', {}));
       const id = this.connection()?.systemId;
@@ -277,7 +282,7 @@ export class AuthService {
   }
 
   stayRemote(): void {
-    this.stayOnRemote = true;
+    this.stayOnRemote.set(true);
     sessionStorage.setItem('iaut.stayRemote', '1');
   }
 

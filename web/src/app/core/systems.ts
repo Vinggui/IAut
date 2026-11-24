@@ -167,13 +167,20 @@ export function connectionOrigin(raw: string | null | undefined): string | null 
   }
 }
 
+/** Loopback addresses refer to this browser's own machine. */
+export function isLoopbackOrigin(raw: string | null | undefined): boolean {
+  const origin = connectionOrigin(raw);
+  if (!origin) return false;
+  const host = new URL(origin).hostname.toLowerCase();
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || host.startsWith('127.');
+}
+
 /** A loopback or wildcard origin is not useful to a different device. */
 export function localConnectionOrigin(raw: string | null | undefined): string | null {
   const origin = connectionOrigin(raw);
-  if (!origin) return null;
+  if (!origin || isLoopbackOrigin(origin)) return null;
   const host = new URL(origin).hostname.toLowerCase();
-  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' ||
-    host === '[::]' || host === '0.0.0.0' || host.startsWith('127.') ? null : origin;
+  return host === '[::]' || host === '0.0.0.0' ? null : origin;
 }
 
 /**

@@ -34,7 +34,13 @@
 
   <app-main-sidenav class="grow">
     <main>
-      @if (auth.localAddress()) {
+      @if (updates.pageLoadFailed()) {
+        <div class="conn-banner connection-error" role="alert" data-testid="page-load-failed">
+          <span>{{ 'update.pageLoadFailed' | translate }}</span>
+          <button mat-button type="button" (click)="updates.reload()" data-testid="page-reload">{{ 'update.reload' | translate }}</button>
+        </div>
+      }
+      @if (auth.localAddress() && !auth.stayOnRemote()) {
         <div class="conn-banner connection-options" role="status" data-testid="connection-options">
           <span>{{ (auth.probingLocal() ? 'connection.probing' : 'connection.localAvailable') | translate }}</span>
           <button mat-button type="button" (click)="auth.openLocal()" data-testid="open-local">{{ 'connection.openLocal' | translate }}</button>

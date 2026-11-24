@@ -260,6 +260,16 @@ func TestServesWebAppWithSPAFallback(t *testing.T) {
 	if c, b := get("/drivers"); c != 200 || !strings.Contains(b, "app") {
 		t.Fatalf("spa fallback: %d %s", c, b)
 	}
+	for _, p := range []string{"/missing.js", "/assets/missing.css", "/ngsw.json"} {
+		if c, b := get(p); c != 404 || strings.Contains(b, "<html>") {
+			t.Fatalf("missing asset %s: %d %s", p, c, b)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/main.js", nil))
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("asset must revalidate: %q", got)
+	}
 	if c, b := get("/api/v1/nope"); c != 401 || strings.Contains(b, "<html>") {
 		t.Fatalf("api must not fall back to the app: %d %s", c, b)
 	}

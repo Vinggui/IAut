@@ -429,7 +429,8 @@ When opening a public invitation, the page first probes the current local addres
 checking the expected system ID without consuming the invitation. If successful, it redirects locally
 and redeems there. Otherwise it stays remote. Browsers can block HTTPS-to-HTTP LAN probes, so this is
 **best effort**, not proof that the LAN is offline. **Open locally** and **Stay remote** remain available.
-Selecting Stay remote suppresses automatic local switching in that tab.
+Selecting Stay remote hides the prompt and suppresses automatic local switching for the rest of that
+browser tab's session, including after reload.
 
 Local and public websites have separate browser storage. Switching to local uses a fresh one-time
 handoff invitation, not a permanent key in the URL; you may need to sign in again there. Local HTTP
@@ -489,6 +490,10 @@ links instead navigate to the system directly, with best-effort local probing as
 ```bash
 cd web && npx ng build --configuration production   # output: web/dist/local-frontend/browser
 ```
+
+If a browser was open while the frontend was rebuilt, an older page may request a removed JavaScript
+file. Use **Reload** in the page-load warning (or reload the browser) to load the current app. Use a
+production build for the installed PWA; development builds do not include its service worker.
 
 ## Tests
 

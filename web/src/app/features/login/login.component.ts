@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -37,6 +38,7 @@ export class LoginComponent {
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly errorStatus = signal<number | null>(null);
 
   protected readonly loginForm = this.fb.group({
     name: ['', Validators.required],
@@ -96,11 +98,23 @@ export class LoginComponent {
   private async run(action: () => Promise<unknown>): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
+    this.errorStatus.set(null);
     try {
       await action();
-      await this.router.navigate(['/devices']);
+      try {
+        await this.router.navigate(['/devices']);
+      } catch {
+        this.error.set('login.navigationFailed');
+      }
     } catch (e) {
-      this.error.set(errorKey(e) === 'error.unauthorized' ? 'login.invalid' : errorKey(e));
+      if (e instanceof HttpErrorResponse && e.status >= 400 && errorKey(e) === 'error.generic') {
+        this.errorStatus.set(e.status);
+        this.error.set('login.serverFailure');
+      } else if (e instanceof HttpErrorResponse && e.status >= 200 && e.status < 300) {
+        this.error.set('login.invalidResponse');
+      } else {
+        this.error.set(errorKey(e) === 'error.unauthorized' ? 'login.invalid' : errorKey(e));
+      }
     } finally {
       this.busy.set(false);
     }

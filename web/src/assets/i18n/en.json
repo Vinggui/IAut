@@ -48,7 +48,10 @@
 		"username": "Username",
 		"password": "Password",
 		"submit": "Sign in",
-		"invalid": "Wrong username or password."
+		"invalid": "Wrong username or password.",
+		"serverFailure": "Sign-in failed: the server or remote connection returned HTTP {{status}}. Please try again.",
+		"invalidResponse": "Sign-in failed: the server returned an invalid response. Reload the page and check the remote connection.",
+		"navigationFailed": "You signed in, but the next page could not load. Reload the app to continue."
 	},
 	"ai": {
 		"title": "AI assistant",
@@ -476,6 +479,7 @@
 	},
 	"update": {
 		"ready": "A new version of IAUT is available.",
+		"pageLoadFailed": "This page could not load. The app may have been updated or the connection interrupted. Reload to try again.",
 		"reload": "Reload"
 	}
 }

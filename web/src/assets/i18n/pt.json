@@ -48,7 +48,10 @@
 		"username": "Usuário",
 		"password": "Senha",
 		"submit": "Entrar",
-		"invalid": "Usuário ou senha incorretos."
+		"invalid": "Usuário ou senha incorretos.",
+		"serverFailure": "Falha ao entrar: o servidor ou a conexão remota retornou HTTP {{status}}. Tente novamente.",
+		"invalidResponse": "Falha ao entrar: o servidor retornou uma resposta inválida. Recarregue a página e verifique a conexão remota.",
+		"navigationFailed": "Você entrou, mas não foi possível carregar a próxima página. Recarregue o aplicativo para continuar."
 	},
 	"ai": {
 		"title": "Assistente de IA",
@@ -476,6 +479,7 @@
 	},
 	"update": {
 		"ready": "Uma nova versão do IAUT está disponível.",
+		"pageLoadFailed": "Não foi possível carregar esta página. O aplicativo pode ter sido atualizado ou a conexão interrompida. Recarregue para tentar novamente.",
 		"reload": "Recarregar"
 	}
 }

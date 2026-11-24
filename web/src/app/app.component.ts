@@ -28,7 +28,7 @@ export class AppComponent {
     public chat: AiChatService,
     public net: NetworkStateService,
     private mainSidenav: MainSidenavService,
-    updates: AppUpdateService
+    public updates: AppUpdateService
   ) {
     lang.init();
     updates.init();

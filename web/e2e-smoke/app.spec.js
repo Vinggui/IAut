@@ -28,7 +28,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
-    pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [], selfPairings: 0,
+    pairCode: 'iautp_good', deviceHeaders: [], pairRequests: [], selfPairings: 0, handoffs: 0, probes: 0,
     myDevices: [
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z', lastUsedAt: '2026-01-02T00:00:00Z', current: true },
       { id: 'pd2', userId: 'u1', userName: 'root', name: 'Android · Chrome', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
@@ -58,6 +58,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (deviceKey) state.deviceHeaders.push({ path, key: deviceKey });
 
     if (path === '/connections/probe' && m === 'POST') {
+      state.probes++;
       return send(route, body.code === state.pairCode ? 200 : 401, body.code === state.pairCode ? { id: 'sys-home', name: 'Beach House' } : { error: 'invalid invitation' });
     }
     if (path === '/pair' && m === 'POST') {
@@ -68,13 +69,14 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
     if (gated && !deviceKey && !authed) return send(route, 401, { error: 'invitation required', code: 'device_required' });
-    if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House' });
+    if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl });
     if (path === '/connections/invitation' && m === 'POST') {
       state.invitedUser = body.userId;
       state.pairCode = 'iautp_fresh';
       return send(route, 201, { code: state.pairCode, expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: state.remote.status.url || '' });
     }
     if (path === '/connections/handoff' && m === 'POST') {
+      state.handoffs++;
       return send(route, 201, { code: 'iautp_handoff', expiresAt: new Date(Date.now() + 600000).toISOString() });
     }
     if (path === '/me/pairing' && m === 'POST') {
@@ -854,6 +856,7 @@ test('away from home: a paired phone learns a changed LAN address from the tunne
   await page.goto('/drivers');
   await expect(page.getByTestId('drivers-list')).toContainText('Gate');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].url)).toBe(updated);
+  await expect(page.getByTestId('open-local')).toBeVisible();
 });
 
 test('away from home: a phone that was never paired is told to pair at home', async ({ page }) => {
@@ -882,6 +885,22 @@ async function hostApp(page, origin) {
     }
     const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
     return route.fulfill({ status: 200, contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  });
+}
+
+for (const status of [200, 404]) {
+  test(`direct access: login module failure (${status}) offers reload and recovers`, async ({ page }) => {
+    const origin = 'http://remote.test';
+    await hostApp(page, origin);
+    await mockKernel(page);
+    const pattern = `${origin}/login.component-*.js`;
+    await page.route(pattern, (route) => route.fulfill({ status, contentType: 'text/html', body: '<html>stale fallback</html>' }));
+    await page.goto(`${origin}/login`);
+    await expect(page.getByTestId('page-load-failed')).toContainText('could not load');
+    await page.unroute(pattern);
+    await page.getByTestId('page-reload').click();
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await expect(page.getByTestId('page-load-failed')).toHaveCount(0);
   });
 }
 
@@ -942,6 +961,54 @@ function directConnection(destination, { local = APP_ORIGIN, publicUrl, code = '
   return `${destination}/#connect?${q}`;
 }
 
+for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+  test(`direct access: ${host} stays local despite a different saved LAN address`, async ({ page }) => {
+    const origin = `http://${host}:4300`;
+    await hostApp(page, origin);
+    const state = await mockKernel(page);
+    await seedSession(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('iaut.connection', 'iaut://pair?url=http%3A%2F%2Fhome.test%3A8080&sys=sys-home');
+    });
+    await page.goto(`${origin}/devices`);
+    await expect(page.getByTestId('devices-list').first()).toBeVisible();
+    await expect(page.getByTestId('open-local')).toHaveCount(0);
+    expect(state.handoffs).toBe(0);
+    expect(state.probes).toBe(0);
+    expect(new URL(page.url()).origin).toBe(origin);
+  });
+}
+
+test('direct access: loopback does not switch when the server reports a LAN address', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.25:8080';
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('open-local')).toHaveCount(0);
+  expect(state.handoffs).toBe(0);
+  expect(state.probes).toBe(0);
+  await page.reload();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('open-local')).toHaveCount(0);
+  expect(state.handoffs).toBe(0);
+  expect(state.probes).toBe(0);
+});
+
+test('direct access: a standalone app using a loopback kernel does not offer a LAN handoff', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  await page.addInitScript(() => {
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: 'http://localhost:48123', token: 'iaut_token' }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+    localStorage.setItem('iaut.connection', 'iaut://pair?url=http%3A%2F%2Fhome.test%3A8080&sys=sys-home');
+  });
+  await page.goto('/devices');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('open-local')).toHaveCount(0);
+  expect(state.handoffs).toBe(0);
+  expect(state.probes).toBe(0);
+});
+
 test('direct access: a bare local address does not expose the login form', async ({ page }) => {
   const state = await mockKernel(page, { gated: true });
   await page.goto('/login');
@@ -983,6 +1050,87 @@ test('direct access: remote QR falls back remotely when local probing is blocked
   await expect(page.getByTestId('stay-remote')).toBeVisible();
   expect(seen.filter((r) => r.path === '/pair')).toHaveLength(1);
   expect(page.url()).not.toContain('iautp_');
+});
+
+test('direct access: Stay remote hides the offer for this tab, including after reload', async ({ page, context }) => {
+  const remote = 'https://home.example.com';
+  await hostApp(page, remote);
+  await mockTunnel(page, remote, { keys: {}, pair: true });
+  await page.route(`${HOME}/**`, (r) => r.abort());
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await page.getByTestId('stay-remote').click();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
+
+  const other = await context.newPage();
+  await hostApp(other, remote);
+  await mockTunnel(other, remote, { keys: { iautd_hosted: 'root' } });
+  await other.route(`${HOME}/**`, (r) => r.abort());
+  await other.goto(`${remote}/login`);
+  await expect(other.getByTestId('open-local')).toBeVisible();
+  await other.close();
+});
+
+test('direct access: a paired remote browser can stay remote and sign in', async ({ page }) => {
+  const remote = 'https://home.example.com';
+  await hostApp(page, remote);
+  const state = await mockKernel(page, { gated: true });
+  await page.route(`${HOME}/**`, (route) => route.abort());
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await page.getByTestId('stay-remote').click();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
+  expect(state.logins).toBe(1);
+  expect(state.deviceHeaders.some((entry) => entry.path === '/auth/login' && entry.key === 'iautd_new')).toBe(true);
+});
+
+for (const response of [
+  { status: 400, contentType: 'text/plain', body: 'Bad request', message: 'HTTP 400' },
+  { status: 502, contentType: 'text/plain', body: 'Bad gateway', message: 'HTTP 502' },
+  { status: 200, contentType: 'text/html', body: '<html>not an API response</html>', message: 'invalid response' },
+]) {
+  test(`direct access: remote login explains an invalid server response (${response.status})`, async ({ page }) => {
+    const remote = 'https://home.example.com';
+    await hostApp(page, remote);
+    await mockKernel(page, { gated: true });
+    await page.route(`${HOME}/**`, (route) => route.abort());
+    await page.route(`${remote}/api/v1/auth/login`, (route) => route.fulfill(response));
+    await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await page.getByTestId('login-name').fill('root');
+    await page.getByTestId('login-password').fill('password1');
+    await page.getByTestId('login-submit').click();
+    await expect(page.getByTestId('login-error')).toContainText(response.message);
+  });
+}
+
+test('direct access: a failed devices module after login does not report a login failure', async ({ page }) => {
+  const remote = 'https://home.example.com';
+  await hostApp(page, remote);
+  const state = await mockKernel(page, { gated: true });
+  await page.route(`${HOME}/**`, (route) => route.abort());
+  const pattern = `${remote}/devices.component-*.js`;
+  await page.route(pattern, (route) => route.fulfill({ status: 404, body: 'not found' }));
+  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await page.getByTestId('stay-remote').click();
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('login-error')).toContainText('You signed in');
+  await expect(page.getByTestId('page-load-failed')).toBeVisible();
+  expect(state.logins).toBe(1);
+  await page.unroute(pattern);
+  await page.getByTestId('page-reload').click();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
 });
 
 test('direct access: remote invitation refreshes its stale LAN address before offering a local connection', async ({ page }) => {
@@ -1145,8 +1293,10 @@ test('direct access: Stay remote overrides an in-flight successful local probe',
   await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
   await request;
   await page.getByTestId('stay-remote').click();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
   release();
   await expect(page.getByTestId('login-form')).toBeVisible();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
   expect(new URL(page.url()).origin).toBe(remote);
 });
 

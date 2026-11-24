@@ -56,7 +56,7 @@
             }
           </mat-form-field>
           @if (error(); as e) {
-            <p class="error" role="alert">{{ e | translate }}</p>
+            <p class="error" role="alert">{{ e | translate: { status: errorStatus() } }}</p>
           }
           <button mat-flat-button type="submit" [disabled]="busy() || setupForm.invalid || mismatch" data-testid="setup-submit">
             @if (busy()) {
@@ -76,7 +76,7 @@
             <input matInput type="password" formControlName="password" autocomplete="current-password" data-testid="login-password" />
           </mat-form-field>
           @if (error(); as e) {
-            <p class="error" role="alert" data-testid="login-error">{{ e | translate }}</p>
+            <p class="error" role="alert" data-testid="login-error">{{ e | translate: { status: errorStatus() } }}</p>
           }
           <button mat-flat-button type="submit" [disabled]="busy() || loginForm.invalid" data-testid="login-submit">
             @if (busy()) {
