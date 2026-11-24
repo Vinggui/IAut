@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -68,8 +68,12 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
                   </button>
                 }
                 @case ('slider') {
-                  <mat-slider class="slider" [min]="range(io)[0]" [max]="range(io)[1]" [step]="range(io)[2]" [disabled]="busy(io)">
-                    <input matSliderThumb [value]="+(io.value || 0)" (valueChange)="slide(io, $event)" [attr.aria-label]="io.name || io.id" />
+                  <mat-slider class="slider" [min]="range(io)[0]" [max]="range(io)[1]" [step]="range(io)[2]">
+                    <input matSliderThumb [value]="sliderValues()[io.id] ?? +(io.value || 0)"
+                      (input)="slide(io, +$any($event.target).value)" (valueChange)="slide(io, $event)"
+                      (dragStart)="startSliding(io)" (dragEnd)="stopSliding(io, $event.value)"
+                      (pointercancel)="stopSliding(io, +$any($event.target).value)"
+                      [attr.aria-label]="io.name || io.id" />
                   </mat-slider>
                 }
                 @default {
@@ -141,6 +145,23 @@ export class DeviceCardComponent {
 
   protected readonly on = isOn;
   protected readonly canAct = computed(() => this.device().canControl && this.device().online);
+  protected readonly sliderValues = signal<Record<string, number>>({});
+  private readonly dragging = signal<ReadonlySet<string>>(new Set());
+
+  constructor() {
+    effect(() => {
+      const pending = this.pending();
+      const dragging = this.dragging();
+      const key = this.device().key;
+      this.sliderValues.update((values) => {
+        const next = { ...values };
+        for (const id of Object.keys(next)) {
+          if (!dragging.has(id) && !pending.has(key + '|' + id)) delete next[id];
+        }
+        return next;
+      });
+    });
+  }
 
   protected enabled(io: DeviceIO): boolean {
     return io.writable && this.canAct() && io.type !== 'image' && io.type !== 'stream';
@@ -156,8 +177,23 @@ export class DeviceCardComponent {
   }
 
   protected slide(io: DeviceIO, v: number): void {
-    if (String(v) !== (io.value ?? '')) {
+    if (this.sliderValues()[io.id] === v) return;
+    this.sliderValues.update((values) => ({ ...values, [io.id]: v }));
+    if (String(v) !== (io.value ?? '') || this.busy(io)) {
       this.send.emit({ io: io.id, value: String(v) });
     }
+  }
+
+  protected startSliding(io: DeviceIO): void {
+    this.dragging.update((values) => new Set(values).add(io.id));
+  }
+
+  protected stopSliding(io: DeviceIO, value: number): void {
+    this.slide(io, value);
+    this.dragging.update((values) => {
+      const next = new Set(values);
+      next.delete(io.id);
+      return next;
+    });
   }
 }

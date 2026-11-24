@@ -2,15 +2,23 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { apiBase, apiHeaders } from './systems';
+import { activeSystem, apiBase, apiHeaders } from './systems';
 import { Device } from './models';
 import { NetworkStateService } from './network-state.service';
+import { session } from './session';
 
 interface StreamEvent {
   kind: 'state' | 'catalog';
   device?: string;
   io?: string;
   value?: string;
+}
+
+interface SliderCommand {
+  next?: string;
+  systemId: string | undefined;
+  base: string;
+  token: string | null;
 }
 
 /** Device catalogue plus live state. Commands are optimistic-free: the UI shows "pending" until the driver answers. */
@@ -29,6 +37,7 @@ export class DeviceStore {
 
   private abort?: AbortController;
   private watching = false;
+  private readonly sliderCommands = new Map<string, SliderCommand>();
 
   async load(): Promise<void> {
     this.loading.set(true);
@@ -59,6 +68,43 @@ export class DeviceStore {
 
   async command(device: Device, io: string, value: string): Promise<void> {
     const k = device.key + '|' + io;
+    if (device.ios.find((item) => item.id === io)?.type === 'slider') {
+      const systemId = activeSystem()?.id;
+      const base = apiBase();
+      const token = session.get();
+      const current = this.sliderCommands.get(k);
+      if (current && current.systemId === systemId && current.base === base && current.token === token) {
+        current.next = value;
+        return;
+      }
+      const state: SliderCommand = { systemId, base, token };
+      this.sliderCommands.set(k, state);
+      this.pending.update((s) => new Set(s).add(k));
+      try {
+        let next: string | undefined = value;
+        while (next !== undefined) {
+          const currentDevice = this.devices().find((item) => item.key === device.key);
+          if (activeSystem()?.id !== systemId || apiBase() !== base || session.get() !== token ||
+              !currentDevice?.online || !currentDevice.canControl ||
+              !currentDevice.ios.some((item) => item.id === io && item.writable && item.type === 'slider')) {
+            break;
+          }
+          state.next = undefined;
+          await firstValueFrom(this.http.post(`/api/v1/devices/${device.key}/commands`, { io, value: next }));
+          next = state.next;
+        }
+      } finally {
+        if (this.sliderCommands.get(k) === state) {
+          this.sliderCommands.delete(k);
+          this.pending.update((s) => {
+            const n = new Set(s);
+            n.delete(k);
+            return n;
+          });
+        }
+      }
+      return;
+    }
     this.pending.update((s) => new Set(s).add(k));
     try {
       await firstValueFrom(this.http.post(`/api/v1/devices/${device.key}/commands`, { io, value }));

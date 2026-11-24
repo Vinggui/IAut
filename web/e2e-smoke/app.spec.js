@@ -36,7 +36,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
-    commands: [], commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '',
+    commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
     discoveries: [], discoveryAdds: [], discoveryStatus: 200,
     drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
     driverConfigs: {}, driverConfigSaved: [] };
@@ -142,10 +142,17 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       })) });
       return send(route, 204, null);
     }
-    if (path === '/events') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' + state.events });
+    if (path === '/events') {
+      if (state.eventsGate) await state.eventsGate;
+      return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' + state.events });
+    }
     if (path.startsWith('/devices/') && path.endsWith('/commands') && m === 'POST') {
+      state.commandStarted.push({ path, ...body });
+      state.commandActive++;
+      state.commandMaxActive = Math.max(state.commandMaxActive, state.commandActive);
       if (state.commandDelay) await new Promise((r) => setTimeout(r, state.commandDelay));
       state.commands.push({ path, ...body });
+      state.commandActive--;
       return send(route, state.commandStatus, state.commandStatus === 200 ? { status: 'ok' } : { error: 'driver said no' });
     }
     if (path.startsWith('/devices/') && path.endsWith('/zone') && m === 'PUT') {
@@ -1364,6 +1371,165 @@ test('toggling a device sends the command, shows pending and reports failures', 
   state.commandStatus = 502;
   await sw.click();
   await expect(page.locator('simple-snack-bar, .mat-mdc-snack-bar-label').first()).toBeVisible();
+});
+
+test('slider stays interactive and sends the latest value while dragging', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.commandDelay = 350;
+  await seedSession(page);
+  await page.goto('/devices');
+  const slider = page.getByTestId('device-dummy/lamp').getByTestId('io-level').getByRole('slider');
+  const box = await page.getByTestId('device-dummy/lamp').getByTestId('io-level').locator('mat-slider').boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2, { steps: 4 });
+  await expect.poll(() => state.commandStarted.length).toBeGreaterThan(0);
+  await expect(slider).toBeEnabled();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 4 });
+  await expect.poll(() => state.commandStarted.length).toBeGreaterThan(1);
+  const selected = await slider.inputValue();
+  await page.mouse.up();
+  await expect.poll(() => state.commands.at(-1)?.value).toBe(selected);
+  expect(state.commandMaxActive).toBe(1);
+});
+
+test('touch dragging sends slider changes before release', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'desktop', 'Touch viewport only');
+  const state = await mockKernel(page);
+  state.commandDelay = 350;
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const slider = card.getByTestId('io-level').getByRole('slider');
+  const box = await card.getByTestId('io-level').locator('mat-slider').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const point = (fraction) => ({ x: box.x + box.width * fraction, y: box.y + box.height / 2 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0.1)] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(0.4)] });
+  await expect.poll(() => state.commandStarted.length).toBeGreaterThan(0);
+  await expect(slider).toBeEnabled();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(0.8)] });
+  const selected = await slider.inputValue();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => state.commands.at(-1)?.value).toBe(selected);
+  expect(state.commandMaxActive).toBe(1);
+  await cdp.detach();
+});
+
+test('cancelled touch releases the slider to follow device state', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'desktop', 'Touch viewport only');
+  const state = await mockKernel(page);
+  state.commandDelay = 250;
+  let releaseEvents;
+  state.eventsGate = new Promise((resolve) => { releaseEvents = resolve; });
+  state.events = 'event: state\ndata: {"kind":"state","device":"dummy/lamp","io":"level","value":"20"}\n\n' +
+    'event: state\ndata: {"kind":"state","device":"dummy/lamp","io":"lux","value":"99"}\n\n';
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const slider = card.getByTestId('io-level').getByRole('slider');
+  const box = await card.getByTestId('io-level').locator('mat-slider').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const point = (fraction) => ({ x: box.x + box.width * fraction, y: box.y + box.height / 2 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0.1)] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(0.7)] });
+  await expect.poll(() => state.commandStarted.length).toBeGreaterThan(0);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect(card.getByTestId('io-level').locator('mat-progress-bar')).toHaveCount(0);
+  releaseEvents();
+  await expect(card.getByTestId('io-lux')).toContainText('99');
+  await expect(slider).toHaveValue('20');
+  await cdp.detach();
+});
+
+test('slider keeps the dragged value when older device events arrive', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.commandDelay = 1200;
+  let releaseEvents;
+  state.eventsGate = new Promise((resolve) => { releaseEvents = resolve; });
+  state.events = 'event: state\ndata: {"kind":"state","device":"dummy/lamp","io":"level","value":"20"}\n\n' +
+    'event: state\ndata: {"kind":"state","device":"dummy/lamp","io":"lux","value":"99"}\n\n';
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const slider = card.getByTestId('io-level').getByRole('slider');
+  const box = await card.getByTestId('io-level').locator('mat-slider').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 5 });
+  await expect.poll(() => state.commandStarted.length).toBeGreaterThan(0);
+  const selected = await slider.inputValue();
+  releaseEvents();
+  await expect(card.getByTestId('io-lux')).toContainText('99');
+  await expect(slider).toHaveValue(selected);
+  await page.mouse.up();
+  await expect.poll(() => state.commands.at(-1)?.value).toBe(selected);
+});
+
+test('slider reports failed commands and remains usable', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.commandStatus = 502;
+  await seedSession(page);
+  await page.goto('/devices');
+  const slider = page.getByTestId('device-dummy/lamp').getByTestId('io-level').getByRole('slider');
+  await slider.focus();
+  await slider.press('ArrowRight');
+  await expect(page.locator('simple-snack-bar, .mat-mdc-snack-bar-label').first()).toBeVisible();
+  await expect(slider).toBeEnabled();
+  state.commandStatus = 200;
+  await slider.focus();
+  await slider.press('ArrowRight');
+  await expect.poll(() => state.commands.length).toBe(2);
+});
+
+test('queued slider changes do not cross system switches', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  state.commandDelay = 2500;
+  const gardenCommands = [];
+  await page.route('http://garden.test:9000/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (path === '/system') return route.fulfill({ status: 200, headers: cors, json: { id: 'sys-garden', name: 'Garden' } });
+    if (path === '/setup') return route.fulfill({ status: 200, headers: cors, json: { needsSetup: false } });
+    if (path === '/me') return route.fulfill({ status: 200, headers: cors, json: { user: admin, grants: [] } });
+    if (path === '/devices') return route.fulfill({ status: 200, headers: cors, json: state.devices });
+    if (path === '/zones') return route.fulfill({ status: 200, headers: cors, json: [] });
+    if (path === '/events') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: ': connected\n\n' });
+    if (path.endsWith('/commands')) {
+      gardenCommands.push(request.postDataJSON());
+      await new Promise((resolve) => setTimeout(resolve, 3500));
+      return route.fulfill({ status: 200, headers: cors, json: { status: 'ok' } });
+    }
+    return route.fulfill({ status: 200, headers: cors, json: {} });
+  });
+  await page.addInitScript((home) => {
+    localStorage.setItem('iaut.systems', JSON.stringify([
+      { id: 'sys-home', name: 'Beach House', url: home, token: 'iaut_token' },
+      { id: 'sys-garden', name: 'Garden', url: 'http://garden.test:9000', token: 'garden_token' },
+    ]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  }, HOME);
+  await page.goto('/devices');
+  const homeSlider = page.getByTestId('device-dummy/lamp').getByTestId('io-level').getByRole('slider');
+  await homeSlider.focus();
+  await homeSlider.press('ArrowRight');
+  await homeSlider.press('ArrowRight');
+  await expect.poll(() => state.commandStarted.length).toBe(1);
+  await openSidebar(page);
+  await page.getByTestId('switch-environment').click();
+  await page.getByTestId('system-sys-garden').getByTestId('system-open').click();
+  const gardenSlider = page.getByTestId('device-dummy/lamp').getByTestId('io-level').getByRole('slider');
+  await gardenSlider.focus();
+  await gardenSlider.press('ArrowRight');
+  await expect.poll(() => gardenCommands.length).toBe(1);
+  await expect.poll(() => state.commands.length).toBe(1);
+  await expect(page.getByTestId('device-dummy/lamp').getByTestId('io-level').locator('mat-progress-bar')).toBeVisible();
+  await expect.poll(() => state.commandStarted.length).toBe(1);
+  await expect(page.getByTestId('device-dummy/lamp').getByTestId('io-level').locator('mat-progress-bar')).toHaveCount(0, { timeout: 6000 });
+  expect(gardenCommands).toHaveLength(1);
 });
 
 test('live events update values and read-only users get no controls', async ({ page }) => {
