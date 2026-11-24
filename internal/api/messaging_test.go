@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -168,7 +172,14 @@ func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Online: true, IOs: []devices.IO{{ID: "power", Writable: true, Value: "off"}}}}}
+	zone, err := st.CreateZone(ctx, "Kitchen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDeviceZone(ctx, "d/lamp", zone.ID); err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Lamp", DriverID: "d", Online: true, IOs: []devices.IO{{ID: "power", Name: "Power", Writable: true, Value: "off"}}}}}
 	response := `{"reply":"Proposed turning on lamp","actions":[{"device":"d/lamp","io":"power","value":"on"}]}`
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": response}})
@@ -196,6 +207,14 @@ func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	reply, err := s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("turn on lamp"))
 	if err != nil || len(hub.sent) != 0 || !strings.Contains(reply, "/confirm ") {
 		t.Fatalf("%s %v", reply, err)
+	}
+	for _, want := range []string{"Lamp", "Kitchen", "d", "Power", "on", "/confirm 1"} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("confirmation missing %q: %s", want, reply)
+		}
+	}
+	if strings.Contains(reply, `"device"`) {
+		t.Fatalf("confirmation contains raw JSON: %s", reply)
 	}
 	confirm := strings.Split(reply, "/confirm ")[1]
 	reply, err = s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("/confirm "+confirm))
@@ -227,6 +246,421 @@ func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	st.SetSetting(ctx, "telegram.generation."+u.ID, "revoked")
 	if _, err := restarted.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("state?")); err == nil {
 		t.Fatal("revoked binding accepted")
+	}
+}
+
+func TestTelegramConfirmationButtons(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, err := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone, err := st.CreateZone(ctx, "Kitchen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDeviceZone(ctx, "d/lamp", zone.ID); err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Lamp", DriverID: "d", Online: true, IOs: []devices.IO{
+		{ID: "power", Name: "Power", Writable: true}, {ID: "brightness", Name: "Brightness", Writable: true},
+	}}}}
+	var updates []ai.TelegramUpdate
+	var sent []map[string]any
+	answers := 0
+	modelLanguage := ""
+	lastPrompt := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/chat":
+			var request struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			lastPrompt = request.Messages[0].Content
+			content, _ := json.Marshal(map[string]any{"reply": "Proposed", "language": modelLanguage, "actions": []aiAction{{Device: "d/lamp", IO: "power", Value: "on"}, {Device: "d/lamp", IO: "brightness", Value: "50"}}})
+			json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": string(content)}})
+		case "/bottest/getUpdates":
+			var request struct {
+				Allowed []string `json:"allowed_updates"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			if !strings.Contains(strings.Join(request.Allowed, ","), "callback_query") {
+				t.Error("callback updates not requested")
+			}
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": updates})
+		case "/bottest/sendMessage":
+			var message map[string]any
+			json.NewDecoder(r.Body).Decode(&message)
+			sent = append(sent, message)
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
+		case "/bottest/answerCallbackQuery":
+			answers++
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyActuate, Local: ai.Endpoint{Endpoint: server.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test"}}
+	raw, _ := json.Marshal(cfg)
+	if err := st.SetSetting(ctx, aiSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	if err := st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding)); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	client := ai.Telegram{Token: "test", Base: server.URL}
+	updateID := int64(0)
+	poll := func(message *ai.TelegramMessage, callback *ai.TelegramCallback) {
+		t.Helper()
+		updateID++
+		updates = []ai.TelegramUpdate{{ID: updateID, Message: message, CallbackQuery: callback}}
+		if err := s.pollTelegramWith(ctx, client); err != nil {
+			t.Fatal(err)
+		}
+	}
+	callback := func(command string, from int64) *ai.TelegramCallback {
+		message := privateMessage("")
+		query := &ai.TelegramCallback{ID: "callback", Data: command, Message: &message}
+		query.From.ID = from
+		return query
+	}
+	poll(ptrMessage(privateMessage("turn on lamp")), nil)
+	if len(sent) != 2 || sent[1]["text"] != "/confirm 1" {
+		t.Fatalf("expected separate summary and command: %+v", sent)
+	}
+	for _, want := range []string{"Lamp", "Kitchen", "Power: on", "Brightness: 50"} {
+		if !strings.Contains(sent[0]["text"].(string), want) {
+			t.Fatalf("summary missing %q: %+v", want, sent[0])
+		}
+	}
+	markup, _ := json.Marshal(sent[1]["reply_markup"])
+	if !strings.Contains(string(markup), `"callback_data":"/confirm 1"`) {
+		t.Fatalf("missing inline button: %s", markup)
+	}
+	if !strings.Contains(string(markup), `"callback_data":"/deny 1"`) {
+		t.Fatalf("missing deny button: %s", markup)
+	}
+	poll(nil, callback("/deny 1", 123))
+	poll(nil, callback("/confirm 1", 123))
+	if len(hub.sent) != 0 {
+		t.Fatal("denied proposal executed")
+	}
+	poll(ptrMessage(privateMessage("turn on lamp again")), nil)
+	if sent[len(sent)-1]["text"] != "/confirm 2" {
+		t.Fatalf("proposal numbers were reused: %+v", sent)
+	}
+	poll(nil, callback("/confirm 1", 123))
+	poll(ptrMessage(privateMessage("/confirm 1")), nil)
+	poll(nil, callback("/confirm 2", 999))
+	poll(nil, callback("/deny 2", 999))
+	if len(hub.sent) != 0 {
+		t.Fatal("old or other user's button executed commands")
+	}
+	poll(nil, callback("/confirm 2", 123))
+	if len(hub.sent) != 2 {
+		t.Fatalf("button did not confirm both inputs: %+v", hub.sent)
+	}
+	poll(nil, callback("/confirm 2", 123))
+	if len(hub.sent) != 2 || answers != 7 {
+		t.Fatalf("button replay or missing acknowledgement: %+v, %d", hub.sent, answers)
+	}
+	s = New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	poll(ptrMessage(privateMessage("turn on lamp")), nil)
+	if sent[len(sent)-1]["text"] != "/confirm 3" {
+		t.Fatalf("proposal number reused after restart: %+v", sent)
+	}
+	s.workflow.mu.Lock()
+	for key, pending := range s.workflow.pending {
+		pending.Until = time.Now().Add(-time.Second)
+		s.workflow.pending[key] = pending
+	}
+	s.workflow.mu.Unlock()
+	poll(nil, callback("/confirm 3", 123))
+	if len(hub.sent) != 2 || !strings.Contains(sent[len(sent)-1]["text"].(string), "invalid or expired") {
+		t.Fatalf("expired button accepted: %+v, %+v", hub.sent, sent)
+	}
+	modelLanguage = "pt"
+	poll(ptrMessage(privateMessage("ligue a luz")), nil)
+	summary := sent[len(sent)-2]["text"].(string)
+	markup, _ = json.Marshal(sent[len(sent)-1]["reply_markup"])
+	if !strings.Contains(summary, "Confirme") || !strings.Contains(string(markup), "Confirmar") || !strings.Contains(string(markup), "Negar") {
+		t.Fatalf("Portuguese confirmation not localized: %s %s", summary, markup)
+	}
+	poll(nil, callback("/deny 4", 123))
+	if !strings.Contains(sent[len(sent)-1]["text"].(string), "negado") || len(hub.sent) != 2 {
+		t.Fatalf("Portuguese denial: %+v", sent[len(sent)-1])
+	}
+	poll(ptrMessage(privateMessage("ligue novamente")), nil)
+	poll(nil, callback("/confirm 5", 123))
+	if len(hub.sent) != 4 || !strings.Contains(sent[len(sent)-1]["text"].(string), "Comandos confirmados") {
+		t.Fatalf("Portuguese confirmation: %+v, %+v", hub.sent, sent[len(sent)-1])
+	}
+	s = New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	modelLanguage = "en"
+	poll(ptrMessage(privateMessage("Please speak English")), nil)
+	if !strings.Contains(lastPrompt, `Previous chat language (JSON string, empty if unknown): "pt"`) {
+		t.Fatalf("language was not retained across restart: %s", lastPrompt)
+	}
+	if !strings.Contains(sent[len(sent)-2]["text"].(string), "Confirm all changes") {
+		t.Fatalf("language switch not reflected in summary: %+v", sent[len(sent)-2])
+	}
+	markup, _ = json.Marshal(sent[len(sent)-1]["reply_markup"])
+	if !strings.Contains(string(markup), `"text":"Deny"`) {
+		t.Fatalf("language switch not reflected in buttons: %s", markup)
+	}
+	poll(nil, callback("/confirm 6", 123))
+	if len(hub.sent) != 6 || !strings.Contains(sent[len(sent)-1]["text"].(string), "Confirmed device commands completed") {
+		t.Fatalf("confirmation after language switch failed: %+v, %+v", hub.sent, sent[len(sent)-1])
+	}
+}
+
+func TestTelegramConfirmationDisambiguatesNames(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	hub := &fakeHub{devs: map[string]devices.Device{
+		"d/one": {Key: "d/one", Name: "Lamp", DriverID: "d", IOs: []devices.IO{{ID: "first", Name: "Power"}, {ID: "second", Name: "Power"}}},
+		"d/two": {Key: "d/two", Name: "Lamp", DriverID: "d"},
+	}}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	reply, err := s.describeTelegramActions(ctx, "1", "en", []aiAction{{Device: "d/one", IO: "first", Value: "on\n/confirm 2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Lamp (d/one)", "Unassigned", "Power (first)", `"on\n/confirm 2"`} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("summary missing %q: %s", want, reply)
+		}
+	}
+}
+
+func TestTelegramLanguageIsChatScoped(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	first := privateMessage("hello")
+	second := privateMessage("hello")
+	second.From.ID = 456
+	second.Chat.ID = 456
+	second.From.LanguageCode = "pt-BR"
+	if err := st.SetSetting(ctx, telegramLanguageKey("bot", 123), "en"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.telegramLanguage(ctx, "bot", first); got != "en" {
+		t.Fatalf("first chat language: %q", got)
+	}
+	if got := s.telegramLanguage(ctx, "bot", second); got != "pt" {
+		t.Fatalf("second chat language: %q", got)
+	}
+	message := telegramError("pt", errors.New("AI control is blocked for d/lamp / power; no commands were sent"))
+	if !strings.Contains(message, "d/lamp / power") || !strings.Contains(message, "nenhum comando") {
+		t.Fatalf("translated policy error: %s", message)
+	}
+}
+
+func TestTelegramRuleDiagram(t *testing.T) {
+	graph, err := automation.ParseGraph([]byte(draftGraphJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Lamp", IOs: []devices.IO{{ID: "lux", Name: "Brightness"}, {ID: "power", Name: "Power"}}}}}
+	server := New(nil, nil, fakeDrivers{}).SetDevices(hub)
+	image, err := server.telegramRuleDiagram(context.Background(), "en", ruleDraftResponse{Name: "Lamp rule", Graph: &graph})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(image))
+	if err != nil || decoded.Bounds().Dx() < 100 || decoded.Bounds().Dy() < 100 {
+		t.Fatalf("invalid diagram: %v", err)
+	}
+	label := server.telegramRuleNodeLabel("pt", graph.Nodes[0])
+	for _, want := range []string{"Gatilho de estado", "Lamp (d/lamp)", "Brightness (lux)", "40"} {
+		if !strings.Contains(label, want) {
+			t.Fatalf("diagram label missing %q: %s", want, label)
+		}
+	}
+	if !strings.Contains(label, "Condição: >") {
+		t.Fatalf("operator missing from diagram: %s", label)
+	}
+	branching := automation.Graph{Nodes: []automation.Node{
+		{ID: "trigger", Type: automation.TriggerState, Data: map[string]string{"device": "d/lamp", "io": "lux", "op": "any"}},
+		{ID: "condition", Type: automation.CondIf, Data: map[string]string{"device": "d/lamp", "io": "lux", "op": "gt", "value": "40"}},
+		{ID: "yes", Type: automation.ActCommand, Data: map[string]string{"device": "d/lamp", "io": "power", "value": "on"}},
+		{ID: "no", Type: automation.ActCommand, Data: map[string]string{"device": "d/lamp", "io": "power", "value": "off"}},
+	}, Edges: []automation.Edge{{From: "trigger", To: "condition"}, {From: "condition", To: "yes", Branch: "true"}, {From: "condition", To: "no", Branch: "false"}}}
+	image, err = server.telegramRuleDiagram(context.Background(), "pt", ruleDraftResponse{Name: "Luz", Graph: &branching})
+	if err != nil {
+		t.Fatalf("branch diagram: %v", err)
+	}
+	if _, err := png.Decode(bytes.NewReader(image)); err != nil {
+		t.Fatalf("branch diagram PNG: %v", err)
+	}
+	for index := 0; index < maxRuleDraftNodes; index++ {
+		branching.Nodes = append(branching.Nodes, automation.Node{ID: "extra" + strconv.Itoa(index), Type: automation.ActDelay, Data: map[string]string{"seconds": "1"}})
+	}
+	if _, err := server.telegramRuleDiagram(context.Background(), "en", ruleDraftResponse{Graph: &branching}); err == nil {
+		t.Fatal("oversized diagram accepted")
+	}
+	large := automation.Graph{Nodes: []automation.Node{{ID: "start", Type: automation.TriggerState, Data: map[string]string{"device": "d/lamp", "io": "lux"}}}}
+	for index := 1; index < maxRuleDraftNodes; index++ {
+		id := "node" + strconv.Itoa(index)
+		previous := large.Nodes[len(large.Nodes)-1].ID
+		large.Nodes = append(large.Nodes, automation.Node{ID: id, Type: automation.ActCommand, Data: map[string]string{"device": "d/lamp", "io": "power", "value": strings.Repeat("long value ", 90)}})
+		large.Edges = append(large.Edges, automation.Edge{From: previous, To: id})
+	}
+	image, err = server.telegramRuleDiagram(context.Background(), "en", ruleDraftResponse{Name: "Long rule", Graph: &large})
+	if err != nil {
+		t.Fatalf("maximum-size diagram: %v", err)
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(image))
+	if err != nil || len(image) > 10<<20 || config.Width+config.Height > 10000 || config.Width > config.Height*20 || config.Height > config.Width*20 {
+		t.Fatalf("diagram exceeds Telegram limits: %+v, %d bytes, %v", config, len(image), err)
+	}
+}
+
+func TestTelegramPollSendsRulePreview(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, err := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Lamp", Online: true, IOs: []devices.IO{
+		{ID: "power", Type: "toggle", Writable: true, AISecurityLevel: 1},
+		{ID: "lux", Type: "int", Value: "55", AISecurityLevel: 2},
+	}}}}
+	var updates []ai.TelegramUpdate
+	var messages []string
+	photos := 0
+	failPhoto := false
+	queryOnly := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/chat":
+			var request struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			content := `{"reply":"Here is a draft.","ruleRequest":true,"actions":[]}`
+			if strings.Contains(request.Messages[0].Content, "You create DRAFTS") {
+				content = `{"name":"Lamp rule","graph":` + draftGraphJSON + `}`
+			} else if queryOnly {
+				content = `{"reply":"The lamp is on.","actions":[]}`
+			}
+			json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": content}})
+		case "/bottest/getUpdates":
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": updates})
+		case "/bottest/getFile":
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"file_path": "voice.ogg", "file_size": 4}})
+		case "/file/bottest/voice.ogg":
+			w.Write([]byte("OggS"))
+		case "/transcriptions":
+			json.NewEncoder(w).Encode(map[string]string{"text": "Create a lamp rule"})
+		case "/bottest/sendMessage":
+			var message struct {
+				Text string `json:"text"`
+			}
+			json.NewDecoder(r.Body).Decode(&message)
+			messages = append(messages, message.Text)
+			json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		case "/bottest/sendPhoto":
+			photos++
+			if len(messages) == 0 || !strings.Contains(messages[len(messages)-1], "/save ") {
+				t.Error("photo sent before draft and save instructions")
+			}
+			file, _, err := r.FormFile("photo")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			data, _ := io.ReadAll(file)
+			file.Close()
+			if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+				t.Errorf("invalid uploaded PNG: %v", err)
+			}
+			if failPhoto {
+				http.Error(w, "failure", http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyActuate, Local: ai.Endpoint{Endpoint: server.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test", TranscriptionURL: server.URL + "/transcriptions", TranscriptionModel: "whisper"}}
+	raw, _ := json.Marshal(cfg)
+	if err := st.SetSetting(ctx, aiSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	if err := st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding)); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub).SetRules(automation.NewEngine(hub, st, nil))
+	defer s.Stop()
+	client := ai.Telegram{Token: "test", Base: server.URL}
+	updates = []ai.TelegramUpdate{{ID: 1, Message: ptrMessage(privateMessage("Create a lamp rule"))}}
+	if err := s.pollTelegramWith(ctx, client); err != nil || photos != 1 || len(messages) != 1 || !strings.Contains(messages[0], "/confirm ") {
+		t.Fatalf("draft preview: photos=%d messages=%v error=%v", photos, messages, err)
+	}
+	queryOnly = true
+	updates = []ai.TelegramUpdate{{ID: 2, Message: ptrMessage(privateMessage("Is the lamp on?"))}}
+	if err := s.pollTelegramWith(ctx, client); err != nil || photos != 1 {
+		t.Fatalf("ordinary query sent image: photos=%d error=%v", photos, err)
+	}
+	queryOnly = false
+	voice := privateMessage("")
+	if err := json.Unmarshal([]byte(`{"file_id":"voice-id","duration":5,"file_size":4}`), &voice.Voice); err != nil {
+		t.Fatal(err)
+	}
+	updates = []ai.TelegramUpdate{{ID: 3, Message: &voice}}
+	if err := s.pollTelegramWith(ctx, client); err != nil || photos != 2 {
+		t.Fatalf("voice draft preview: photos=%d error=%v", photos, err)
+	}
+	if err := st.SetInputAISecurity(ctx, "d/lamp", map[string]int{"power": 2}); err != nil {
+		t.Fatal(err)
+	}
+	updates = []ai.TelegramUpdate{{ID: 4, Message: ptrMessage(privateMessage("Create a lamp rule"))}}
+	if err := s.pollTelegramWith(ctx, client); err != nil || photos != 3 || strings.Contains(messages[len(messages)-1], "/confirm ") {
+		t.Fatalf("blocked draft preview: photos=%d error=%v", photos, err)
+	}
+	if err := st.SetInputAISecurity(ctx, "d/lamp", map[string]int{"power": 1}); err != nil {
+		t.Fatal(err)
+	}
+	failPhoto = true
+	updates = []ai.TelegramUpdate{{ID: 5, Message: ptrMessage(privateMessage("Create a lamp rule"))}}
+	if err := s.pollTelegramWith(ctx, client); err == nil || photos != 4 || !strings.Contains(messages[len(messages)-1], "/confirm ") {
+		t.Fatalf("photo failure lost text fallback: photos=%d messages=%v error=%v", photos, messages, err)
+	}
+	if len(hub.sent) != 0 {
+		t.Fatal("draft executed device commands")
 	}
 }
 

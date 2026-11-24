@@ -60,14 +60,16 @@ func checkChatLanguage(ctx context.Context, language string) error {
 }
 
 type pendingAI struct {
-	UserID   string
-	Scope    string
-	Until    time.Time
-	Actions  []aiAction
-	Sequence []aiStep
-	Mode     string
-	Rule     *ruleDraftResponse
-	Attempts int
+	UserID         string
+	Scope          string
+	Until          time.Time
+	Actions        []aiAction
+	Sequence       []aiStep
+	Mode           string
+	Rule           *ruleDraftResponse
+	Attempts       int
+	TelegramCode   string
+	TelegramSecret string
 }
 type aiWorkflow struct {
 	mu      sync.Mutex

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/auth"
@@ -101,6 +102,90 @@ type savedBotBinding struct {
 	Generation string `json:"generation"`
 }
 
+var telegramPortuguese = map[string]string{
+	"Confirm": "Confirmar",
+	"Deny":    "Negar",
+	"Request %s. Confirm all changes within 2 minutes:": "Pedido %s. Confirme todas as alterações em até 2 minutos:",
+	"Unassigned": "Sem zona",
+	"Draft preview - see text for full details":                                                          "Prévia do rascunho - veja o texto para todos os detalhes",
+	"Request denied. No device commands were sent.":                                                      "Pedido negado. Nenhum comando foi enviado aos dispositivos.",
+	"confirmation is invalid or expired":                                                                 "confirmação inválida ou expirada",
+	"Device commands completed.":                                                                         "Comandos dos dispositivos concluídos.",
+	"Confirmed device commands completed.":                                                               "Comandos confirmados dos dispositivos concluídos.",
+	"Device commands submitted. Some drivers complete asynchronously; verify device state.":              "Comandos enviados. Alguns drivers concluem de forma assíncrona; verifique o estado dos dispositivos.",
+	"a device command failed; earlier commands may have completed; inspect device state before retrying": "um comando falhou; comandos anteriores podem ter sido concluídos; verifique os dispositivos antes de tentar novamente",
+	"device control permission denied":                                                                   "permissão para controlar o dispositivo negada",
+	"device is unavailable":                                                                              "dispositivo indisponível",
+	"unknown or read-only device input":                                                                  "entrada desconhecida ou somente leitura",
+	"AI control is no longer enabled":                                                                    "o controle por IA não está mais habilitado",
+	"AI is busy; try again after the current requests finish":                                            "a IA está ocupada; tente novamente após a conclusão das solicitações atuais",
+	"model did not return valid structured JSON":                                                         "o modelo não retornou uma resposta estruturada válida",
+	"model did not return a valid chat language":                                                         "o modelo não retornou um idioma válido para a conversa",
+	"model reply exceeds workflow limits or is empty":                                                    "a resposta do modelo está vazia ou excede os limites",
+	"message is required (max 4000 characters)":                                                          "é necessário enviar uma mensagem (máximo de 4000 caracteres)",
+	"device hub is unavailable":                                                                          "o serviço de dispositivos está indisponível",
+	"repeated writes to the same input require a timed sequence":                                         "alterações repetidas na mesma entrada exigem uma sequência temporizada",
+	"model proposed actions in query-only mode; nothing was executed":                                    "o modelo propôs ações no modo somente consulta; nada foi executado",
+	"too many pending confirmations":                                                                     "há confirmações pendentes demais",
+	"account is unavailable":                                                                             "conta indisponível",
+	"this Telegram connection was revoked; link again":                                                   "esta conexão do Telegram foi revogada; vincule novamente",
+	"link code is invalid or expired; create another in IAUT":                                            "código de vínculo inválido ou expirado; crie outro no IAUT",
+	"link code has been revoked":                                                                         "o código de vínculo foi revogado",
+	"Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection.": "Conta vinculada. Envie uma pergunta ou mensagem de voz. Entradas de segurança baixa são executadas diretamente; média exige confirmação; alta bloqueia o controle por IA. /unlink remove esta conexão.",
+	"Link your account first: create a Telegram link code inside IAUT, then send /link CODE here.":                                                                                "Vincule sua conta primeiro: crie um código do Telegram no IAUT e envie /link CODE aqui.",
+	"Account unlinked.": "Conta desvinculada.",
+	"Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.": "Pergunte sobre dispositivos ou solicite uma alteração. Entradas de segurança baixa são executadas diretamente. Se alguma for média, confirme ou negue toda a ação em até 2 minutos pelos botões ou com /confirm CODE e /deny CODE; alta bloqueia toda a ação. Administradores podem solicitar rascunhos de automação: use /save CODE para salvar desativado, /confirm CODE para ativar uma regra elegível ou diga confirmar automação CODE. /unlink desconecta sua conta. Mencione o dispositivo explicitamente; o histórico não é mantido.",
+	"voice messages are limited to 2 minutes and 10 MiB":                 "mensagens de voz são limitadas a 2 minutos e 10 MiB",
+	"voice input is not configured; send text":                           "entrada de voz não configurada; envie texto",
+	"send confirmation commands as text, not audio":                      "envie comandos de confirmação como texto, não por áudio",
+	"speak the eight-digit automation confirmation code":                 "diga os oito dígitos do código de confirmação da automação",
+	"automation drafting is unavailable for this account or request":     "a criação de rascunhos de automação não está disponível para esta conta ou solicitação",
+	"confirmation is only available for the current automation proposal": "a confirmação está disponível apenas para a proposta atual de automação",
+	"administrator permission is required":                               "é necessária permissão de administrador",
+	"AI control mode must be enabled before activating a rule.":          "o modo de controle por IA deve estar habilitado antes de ativar uma regra.",
+	"Automation draft: %s\n":                                             "Rascunho de automação: %s\n",
+	"Preview only; nothing is saved or enabled yet.":                     "Apenas uma prévia; nada foi salvo ou ativado ainda.",
+	"Cannot activate from chat: ":                                        "Não é possível ativar pelo chat: ",
+	"To save disabled for review in the automation editor, send /save %s within 2 minutes. If later enabled manually, it becomes a normal rule with kernel authority.": "Para salvar desativada e revisar no editor de automações, envie /save %s em até 2 minutos. Se ativada manualmente depois, ela será uma regra normal com autoridade do sistema.",
+	"To activate within 2 minutes, send /confirm %s or say: confirm automation %s":                                                                                     "Para ativar em até 2 minutos, envie /confirm %s ou diga: confirmar automação %s",
+	"Automation activated: ":                               "Automação ativada: ",
+	"Automation saved disabled for review in the editor: ": "Automação salva desativada para revisão no editor: ",
+}
+
+func telegramText(language, text string) string {
+	if language == "pt" || strings.HasPrefix(language, "pt-") {
+		if translated, ok := telegramPortuguese[text]; ok {
+			return translated
+		}
+	}
+	return text
+}
+
+func telegramError(language string, err error) string {
+	message := err.Error()
+	if (language == "pt" || strings.HasPrefix(language, "pt-")) && strings.HasPrefix(message, "AI control is blocked for ") && strings.HasSuffix(message, "; no commands were sent") {
+		target := strings.TrimSuffix(strings.TrimPrefix(message, "AI control is blocked for "), "; no commands were sent")
+		return "o controle por IA está bloqueado para " + target + "; nenhum comando foi enviado"
+	}
+	return telegramText(language, message)
+}
+
+func telegramLanguageKey(bot string, chatID int64) string {
+	return "telegram.language." + bot + "." + strconv.FormatInt(chatID, 10)
+}
+
+func (s *Server) telegramLanguage(ctx context.Context, bot string, m ai.TelegramMessage) string {
+	language, err := s.st.Setting(ctx, telegramLanguageKey(bot, m.From.ID))
+	if err == nil && validChatLanguage(language) {
+		return language
+	}
+	language = strings.ToLower(strings.Split(m.From.LanguageCode, "-")[0])
+	if validChatLanguage(language) {
+		return language
+	}
+	return "en"
+}
+
 var spokenRuleConfirm = regexp.MustCompile(`(?i)^(?:confirm automation|confirmar automação|confirmar automacao)\s+(.+)$`)
 
 func spokenRuleCode(text string) (string, bool, error) {
@@ -175,7 +260,7 @@ func (s *Server) pollTelegramWith(ctx context.Context, t ai.Telegram) error {
 		}
 	}
 	var updates []ai.TelegramUpdate
-	if err := t.Call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 20, "limit": 10, "allowed_updates": []string{"message"}}, &updates); err != nil {
+	if err := t.Call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 20, "limit": 10, "allowed_updates": []string{"message", "callback_query"}}, &updates); err != nil {
 		return err
 	}
 	for _, update := range updates {
@@ -194,6 +279,29 @@ func (s *Server) pollTelegramWith(ctx context.Context, t ai.Telegram) error {
 			return nil
 		}
 		m := update.Message
+		if callback := update.CallbackQuery; callback != nil {
+			if err := t.Call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": callback.ID}, nil); err != nil {
+				return err
+			}
+			if callback.Message == nil || callback.Message.Chat.Type != "private" || callback.From.Bot || callback.From.ID != callback.Message.Chat.ID ||
+				!telegramDecisionCommand.MatchString(callback.Data) {
+				continue
+			}
+			message := *callback.Message
+			message.From.ID = callback.From.ID
+			message.From.Bot = callback.From.Bot
+			message.From.LanguageCode = callback.From.LanguageCode
+			message.Text = callback.Data
+			message.Voice = nil
+			_, code, _ := strings.Cut(callback.Data, " ")
+			if !s.telegramPendingCode(scope, message.From.ID, code) {
+				if err := t.Send(ctx, message.Chat.ID, "IAUT: "+telegramText(s.telegramLanguage(ctx, scope, message), "confirmation is invalid or expired")); err != nil {
+					return err
+				}
+				continue
+			}
+			m = &message
+		}
 		if m == nil || m.Chat.Type != "private" || m.From.Bot || m.From.ID != m.Chat.ID {
 			continue
 		}
@@ -201,12 +309,22 @@ func (s *Server) pollTelegramWith(ctx context.Context, t ai.Telegram) error {
 		if time.Now().Unix()-m.Date > 120 {
 			continue
 		}
-		reply, err := s.telegramMessage(ctx, scope, current, t, *m)
+		var preview *ruleDraftResponse
+		reply, err := s.telegramMessageWithPreview(ctx, scope, current, t, *m, &preview)
 		if err != nil {
-			reply = "IAUT: " + err.Error()
+			reply = "IAUT: " + telegramError(s.telegramLanguage(ctx, scope, *m), err)
 		}
 		if reply != "" {
-			if err := t.Send(ctx, m.Chat.ID, reply); err != nil {
+			if err := s.sendTelegramReply(ctx, t, scope, *m, reply); err != nil {
+				return err
+			}
+		}
+		if preview != nil {
+			image, err := s.telegramRuleDiagram(ctx, s.telegramLanguage(ctx, scope, *m), *preview)
+			if err != nil {
+				return err
+			}
+			if err := t.SendPhoto(ctx, m.Chat.ID, image); err != nil {
 				return err
 			}
 		}
@@ -214,11 +332,50 @@ func (s *Server) pollTelegramWith(ctx context.Context, t ai.Telegram) error {
 	return nil
 }
 
+var telegramConfirmCommand = regexp.MustCompile(`^/confirm [0-9]+$`)
+var telegramDecisionCommand = regexp.MustCompile(`^/(confirm|deny) [0-9]+$`)
+
+func (s *Server) telegramPendingCode(bot string, chatID int64, code string) bool {
+	scopePrefix := "telegram:" + bot + ":" + strconv.FormatInt(chatID, 10) + ":"
+	s.workflow.mu.Lock()
+	defer s.workflow.mu.Unlock()
+	for _, pending := range s.workflow.pending {
+		if strings.HasPrefix(pending.Scope, scopePrefix) && pending.TelegramCode == code && time.Now().Before(pending.Until) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) sendTelegramReply(ctx context.Context, t ai.Telegram, bot string, m ai.TelegramMessage, reply string) error {
+	summary, command, found := strings.Cut(reply, "\n/confirm ")
+	command = "/confirm " + command
+	if found && telegramConfirmCommand.MatchString(command) {
+		code := strings.TrimPrefix(command, "/confirm ")
+		if s.telegramPendingCode(bot, m.From.ID, code) {
+			if err := t.Send(ctx, m.Chat.ID, summary); err != nil {
+				return err
+			}
+			language := s.telegramLanguage(ctx, bot, m)
+			return t.Call(ctx, "sendMessage", map[string]any{
+				"chat_id": m.Chat.ID, "text": command,
+				"reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": telegramText(language, "Confirm"), "callback_data": command}, {"text": telegramText(language, "Deny"), "callback_data": "/deny " + code}}}},
+			}, nil)
+		}
+	}
+	return t.Send(ctx, m.Chat.ID, reply)
+}
+
 func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config, t ai.Telegram, m ai.TelegramMessage) (string, error) {
+	return s.telegramMessageWithPreview(ctx, bot, cfg, t, m, nil)
+}
+
+func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg ai.Config, t ai.Telegram, m ai.TelegramMessage, preview **ruleDraftResponse) (string, error) {
 	if m.Chat.Type != "private" || m.From.Bot || m.From.ID != m.Chat.ID {
 		return "", nil
 	}
 	key := "telegram.binding." + bot + "." + strconv.FormatInt(m.From.ID, 10)
+	language := s.telegramLanguage(ctx, bot, m)
 	text := strings.TrimSpace(m.Text)
 	if strings.HasPrefix(text, "/link ") {
 		hash := auth.HashSecret(strings.TrimSpace(strings.TrimPrefix(text, "/link ")))
@@ -246,14 +403,14 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 			return "", err
 		}
 		s.st.Audit(ctx, link.UserID, "telegram.link", strconv.FormatInt(m.From.ID, 10), "")
-		return "Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection.", nil
+		return telegramText(language, "Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection."), nil
 	}
 	raw, err := s.st.Setting(ctx, key)
 	if err != nil {
 		return "", err
 	}
 	if raw == "" {
-		return "Link your account first: create a Telegram link code inside IAUT, then send /link CODE here.", nil
+		return telegramText(language, "Link your account first: create a Telegram link code inside IAUT, then send /link CODE here."), nil
 	}
 	var binding savedBotBinding
 	if err := json.Unmarshal([]byte(raw), &binding); err != nil {
@@ -283,10 +440,10 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 			}
 		}
 		s.workflow.mu.Unlock()
-		return "Account unlinked.", nil
+		return telegramText(language, "Account unlinked."), nil
 	}
 	if text == "/start" || text == "/help" {
-		return "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm the whole action with /confirm CODE within 2 minutes. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.", nil
+		return telegramText(language, "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained."), nil
 	}
 	if m.Voice != nil {
 		if m.Voice.Size > 10<<20 || m.Voice.Duration > 120 {
@@ -309,6 +466,19 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 	}
 	confirm := ""
 	scope := "telegram:" + bot + ":" + strconv.FormatInt(m.From.ID, 10) + ":" + binding.Generation
+	if m.Voice == nil && strings.HasPrefix(text, "/deny ") {
+		code := strings.TrimSpace(strings.TrimPrefix(text, "/deny "))
+		s.workflow.mu.Lock()
+		for key, pending := range s.workflow.pending {
+			if pending.UserID == binding.UserID && pending.Scope == scope && pending.TelegramCode != "" && pending.TelegramCode == code && time.Now().Before(pending.Until) {
+				delete(s.workflow.pending, key)
+				s.workflow.mu.Unlock()
+				return telegramText(language, "Request denied. No device commands were sent."), nil
+			}
+		}
+		s.workflow.mu.Unlock()
+		return "", errors.New("confirmation is invalid or expired")
+	}
 	if m.Voice != nil {
 		code, matched, err := spokenRuleCode(text)
 		if err != nil {
@@ -322,6 +492,14 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 	}
 	if strings.HasPrefix(text, "/confirm ") {
 		confirm = strings.TrimSpace(strings.TrimPrefix(text, "/confirm "))
+		s.workflow.mu.Lock()
+		for _, pending := range s.workflow.pending {
+			if pending.UserID == binding.UserID && pending.Scope == scope && pending.TelegramCode != "" && pending.TelegramCode == confirm {
+				confirm = pending.TelegramSecret
+				break
+			}
+		}
+		s.workflow.mu.Unlock()
 		text = ""
 	}
 	if m.Voice == nil && strings.HasPrefix(text, "/save ") {
@@ -329,33 +507,167 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 		text = ""
 		ctx = context.WithValue(ctx, saveRuleKey{}, true)
 	}
+	storedLanguage, err := s.st.Setting(ctx, telegramLanguageKey(bot, m.From.ID))
+	if err != nil {
+		return "", err
+	}
+	if validChatLanguage(storedLanguage) || m.From.LanguageCode != "" {
+		ctx = context.WithValue(ctx, chatLanguageKey{}, language)
+	}
 	result, err := s.runAI(ctx, binding.UserID, scope, text, confirm)
 	if err != nil {
 		return "", err
 	}
+	if validChatLanguage(result.Language) {
+		language = result.Language
+		_ = s.st.SetSetting(ctx, telegramLanguageKey(bot, m.From.ID), language)
+	}
 	reply := result.Reply
-	if result.RuleDraft != nil {
-		reply += "\n\n" + describeRuleDraft(*result.RuleDraft)
-		if result.RuleBlocked != "" {
-			reply += "\nCannot activate from chat: " + result.RuleBlocked
+	if len(result.Actions) > 0 && result.Confirmation == "" {
+		first, rest, found := strings.Cut(reply, "\n")
+		reply = telegramText(language, first)
+		if found {
+			reply += "\n" + rest
 		}
-		reply += "\nTo save disabled for review in the automation editor, send /save " + result.SaveConfirmation + " within 2 minutes. If later enabled manually, it becomes a normal rule with kernel authority."
+	}
+	for _, prefix := range []string{"Automation activated: ", "Automation saved disabled for review in the editor: "} {
+		if strings.HasPrefix(reply, prefix) {
+			reply = telegramText(language, prefix) + strings.TrimPrefix(reply, prefix)
+			break
+		}
+	}
+	if result.RuleDraft != nil {
+		if preview != nil {
+			*preview = result.RuleDraft
+		}
+		reply += "\n\n" + describeRuleDraft(language, *result.RuleDraft)
+		if result.RuleBlocked != "" {
+			reply += "\n" + telegramText(language, "Cannot activate from chat: ") + telegramText(language, result.RuleBlocked)
+		}
+		reply += "\n" + fmt.Sprintf(telegramText(language, "To save disabled for review in the automation editor, send /save %s within 2 minutes. If later enabled manually, it becomes a normal rule with kernel authority."), result.SaveConfirmation)
 	}
 	if result.Confirmation != "" {
 		if result.RuleDraft != nil {
-			reply += "\nTo activate within 2 minutes, send /confirm " + result.Confirmation +
-				" or say: confirm automation " + result.Confirmation
+			reply += "\n" + fmt.Sprintf(telegramText(language, "To activate within 2 minutes, send /confirm %s or say: confirm automation %s"), result.Confirmation, result.Confirmation)
 		} else {
-			b, _ := json.Marshal(result.Actions)
-			reply += "\nProposed commands: " + string(b) + "\nTo execute within 2 minutes, send:\n/confirm " + result.Confirmation
+			code, err := s.telegramConfirmationCode(ctx, bot, m.From.ID, binding.UserID, scope, result.Confirmation)
+			if err != nil {
+				return "", err
+			}
+			reply, err = s.describeTelegramActions(ctx, code, language, result.Actions)
+			if err != nil {
+				return "", err
+			}
+			reply += "\n/confirm " + code
 		}
 	}
 	return reply, nil
 }
 
-func describeRuleDraft(d ruleDraftResponse) string {
+func (s *Server) telegramConfirmationCode(ctx context.Context, bot string, chatID int64, userID, scope, secret string) (string, error) {
+	s.workflow.mu.Lock()
+	defer s.workflow.mu.Unlock()
+	hash := auth.HashSecret(secret)
+	pending, ok := s.workflow.pending[hash]
+	if !ok || pending.UserID != userID || pending.Scope != scope {
+		return "", errors.New("confirmation is invalid or expired")
+	}
+	key := "telegram.confirmation." + bot + "." + strconv.FormatInt(chatID, 10)
+	raw, err := s.st.Setting(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	var number uint64
+	if raw != "" {
+		number, err = strconv.ParseUint(raw, 10, 64)
+		if err != nil || number >= 9999999 {
+			return "", errors.New("stored Telegram confirmation number is invalid")
+		}
+	}
+	code := strconv.FormatUint(number+1, 10)
+	if err := s.st.SetSetting(ctx, key, code); err != nil {
+		return "", err
+	}
+	pending.TelegramCode, pending.TelegramSecret = code, secret
+	s.workflow.pending[hash] = pending
+	return code, nil
+}
+
+func telegramDisplay(value string) string {
+	if value == "" || strings.TrimSpace(value) != value || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
+func (s *Server) describeTelegramActions(ctx context.Context, code, language string, actions []aiAction) (string, error) {
+	zones, err := s.st.DeviceZones(ctx)
+	if err != nil {
+		return "", err
+	}
+	zoneNames, err := s.st.ListZones(ctx)
+	if err != nil {
+		return "", err
+	}
+	names := make(map[string]string, len(zoneNames))
+	for _, zone := range zoneNames {
+		names[zone.ID] = zone.Name
+	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "Automation draft: %s\n", d.Name)
+	fmt.Fprintf(&out, telegramText(language, "Request %s. Confirm all changes within 2 minutes:"), code)
+	allDevices := s.hub.List()
+	for _, action := range actions {
+		device, ok := s.hub.Get(action.Device)
+		if !ok {
+			return "", errors.New("device is unavailable")
+		}
+		name := device.Name
+		if name == "" {
+			name = device.Key
+		}
+		zone := names[zones[device.Key]]
+		if zone == "" {
+			zone = telegramText(language, "Unassigned")
+		}
+		driver := device.DriverID
+		if driver == "" {
+			driver, _, _ = strings.Cut(device.Key, "/")
+		}
+		for _, other := range allDevices {
+			otherDriver := other.DriverID
+			if otherDriver == "" {
+				otherDriver, _, _ = strings.Cut(other.Key, "/")
+			}
+			if other.Key != device.Key && other.Name == device.Name && zones[other.Key] == zones[device.Key] && otherDriver == driver {
+				name += " (" + device.Key + ")"
+				break
+			}
+		}
+		input := action.IO
+		for _, io := range device.IOs {
+			if io.ID == action.IO && io.Name != "" {
+				input = io.Name
+				break
+			}
+		}
+		for _, io := range device.IOs {
+			otherName := io.Name
+			if otherName == "" {
+				otherName = io.ID
+			}
+			if io.ID != action.IO && otherName == input {
+				input += " (" + action.IO + ")"
+				break
+			}
+		}
+		fmt.Fprintf(&out, "\n%s | %s | %s\n%s: %s", telegramDisplay(name), telegramDisplay(zone), telegramDisplay(driver), telegramDisplay(input), telegramDisplay(action.Value))
+	}
+	return out.String(), nil
+}
+
+func describeRuleDraft(language string, d ruleDraftResponse) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, telegramText(language, "Automation draft: %s\n"), d.Name)
 	if d.Graph == nil {
 		return out.String()
 	}
@@ -370,6 +682,6 @@ func describeRuleDraft(d ruleDraftResponse) string {
 		}
 		out.WriteByte('\n')
 	}
-	out.WriteString("Preview only; nothing is saved or enabled yet.")
+	out.WriteString(telegramText(language, "Preview only; nothing is saved or enabled yet."))
 	return out.String()
 }

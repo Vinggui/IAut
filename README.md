@@ -294,10 +294,16 @@ not implemented.
    and sends `/link CODE` in a **private** chat with that bot. Codes expire after ten minutes
    and can be used once. Normal users do not need access to administrator settings.
 4. Ask a question or request a change. All-Low actions execute directly, including voice requests.
-   If any input is Medium, inspect the **whole** proposed action and send the
-   exact `/confirm CODE` as text within two minutes. High blocks the whole action. Voice
-   confirmation is not supported for ordinary device commands. For an eligible automation
-   draft only, send `/confirm CODE` or say `confirm automation CODE` (or
+   If any input is Medium, inspect all proposed inputs and tap **Confirm** to approve the whole
+   proposal, **Deny** to discard it, or send the separate short command (for example `/confirm 1`)
+   within two minutes. Each number identifies one proposal and is not reused. Inputs are checked
+   together, then commands are sent sequentially; if a command fails, earlier ones may have completed.
+   High blocks the whole action. Telegram remembers the chat language; built-in messages currently
+   support English and Portuguese. Voice
+   confirmation is not supported for ordinary device commands. Automation drafts include an image
+   of their graph when possible; the text remains available if image generation or upload fails.
+   Diagram labels may be shortened, so review the full text before confirming. For an eligible
+   automation draft only, send `/confirm CODE` or say `confirm automation CODE` (or
    `confirmar automação CODE`); speak the eight digits individually if needed. Wrong codes
    are limited to five attempts. A linked Telegram account authenticates the chat, not the
    speaker, so anyone able to send from that account can approve. `/help` shows usage;

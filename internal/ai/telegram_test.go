@@ -3,12 +3,58 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf16"
 )
+
+func TestTelegramSendPhoto(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bottest/sendPhoto" {
+			t.Errorf("unexpected endpoint: %s", r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatal(err)
+		}
+		if r.FormValue("chat_id") != "123" {
+			t.Error("wrong chat")
+		}
+		photo, header, err := r.FormFile("photo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer photo.Close()
+		data, err := io.ReadAll(photo)
+		if err != nil || string(data) != "test png" || header.Filename != "rule.png" {
+			t.Fatalf("photo: %q, %v, %v", data, header, err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]int{"message_id": 1}})
+	}))
+	defer server.Close()
+	if err := (Telegram{Token: "test", Base: server.URL}).SendPhoto(context.Background(), 123, []byte("test png")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTelegramSendPhotoRejectsInvalidUpload(t *testing.T) {
+	bot := Telegram{Token: "secret-token", Base: "http://127.0.0.1:1"}
+	for _, data := range [][]byte{nil, make([]byte, (10<<20)+1)} {
+		if err := bot.SendPhoto(context.Background(), 123, data); err == nil {
+			t.Fatal("invalid photo accepted")
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "secret-token", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	bot.Base = server.URL
+	if err := bot.SendPhoto(context.Background(), 123, []byte("png")); err == nil || strings.Contains(err.Error(), bot.Token) {
+		t.Fatalf("unsafe photo upload error: %v", err)
+	}
+}
 
 func TestTelegramAndVoiceTranscription(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

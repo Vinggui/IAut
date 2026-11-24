@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -128,6 +129,35 @@ func TestDriverConfigurationModesAndSecretProtection(t *testing.T) {
 	_, cfg, err := s.driverConfiguration(context.Background(), "test")
 	if err != nil || cfg.Mode != "none" {
 		t.Fatalf("old driver: %+v %v", cfg, err)
+	}
+}
+
+func TestDriverConfigurationWriteOnlyLogin(t *testing.T) {
+	client := &configClient{config: &driverv1.Configuration{Mode: driverv1.Configuration_MODE_FORM, Fields: []*driverv1.ConfigurationField{
+		{Key: "username", Type: driverv1.ConfigurationField_TYPE_TEXT},
+		{Key: "password", Type: driverv1.ConfigurationField_TYPE_PASSWORD},
+	}}}
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := testEnv(t, New(st, auth.New(st, auth.Config{}), configurableDrivers{client}))
+	admin := e.adminToken()
+	path := "/api/v1/drivers/test/configuration"
+	e.expect(http.StatusOK, "PUT", path, admin, map[string]any{"values": map[string]any{
+		"username": "user@example.test", "password": "test-secret",
+	}})
+	if client.values["username"] != "user@example.test" || client.values["password"] != "test-secret" {
+		t.Fatal("credentials did not reach driver")
+	}
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" ||
+		strings.Contains(rec.Body.String(), "user@example.test") || strings.Contains(rec.Body.String(), "test-secret") {
+		t.Fatalf("configuration exposed credentials or was cacheable: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -30,8 +31,9 @@ type TelegramMessage struct {
 		Type string `json:"type"`
 	} `json:"chat"`
 	From struct {
-		ID  int64 `json:"id"`
-		Bot bool  `json:"is_bot"`
+		ID           int64  `json:"id"`
+		Bot          bool   `json:"is_bot"`
+		LanguageCode string `json:"language_code"`
 	} `json:"from"`
 	Voice *struct {
 		FileID   string `json:"file_id"`
@@ -40,7 +42,18 @@ type TelegramMessage struct {
 	} `json:"voice"`
 }
 type TelegramUpdate struct {
-	ID      int64            `json:"update_id"`
+	ID            int64             `json:"update_id"`
+	Message       *TelegramMessage  `json:"message"`
+	CallbackQuery *TelegramCallback `json:"callback_query"`
+}
+type TelegramCallback struct {
+	ID   string `json:"id"`
+	Data string `json:"data"`
+	From struct {
+		ID           int64  `json:"id"`
+		Bot          bool   `json:"is_bot"`
+		LanguageCode string `json:"language_code"`
+	} `json:"from"`
 	Message *TelegramMessage `json:"message"`
 }
 
@@ -66,6 +79,9 @@ func (t Telegram) Call(ctx context.Context, method string, in, out any) error {
 		return errors.New("invalid Telegram configuration")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return t.do(req, out)
+}
+func (t Telegram) do(req *http.Request, out any) error {
 	res, err := t.client().Do(req)
 	if err != nil {
 		return errors.New("Telegram request failed or timed out")
@@ -88,6 +104,32 @@ func (t Telegram) Call(ctx context.Context, method string, in, out any) error {
 		return json.Unmarshal(envelope.Result, out)
 	}
 	return nil
+}
+func (t Telegram) SendPhoto(ctx context.Context, chatID int64, photo []byte) error {
+	if len(photo) == 0 || len(photo) > 10<<20 {
+		return errors.New("Telegram photo is empty or exceeds 10 MiB")
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
+		return err
+	}
+	file, err := form.CreateFormFile("photo", "rule.png")
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(photo); err != nil {
+		return err
+	}
+	if err := form.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.base()+"/bot"+t.Token+"/sendPhoto", &body)
+	if err != nil {
+		return errors.New("invalid Telegram configuration")
+	}
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	return t.do(req, nil)
 }
 func (t Telegram) Send(ctx context.Context, chatID int64, text string) error {
 	runes := []rune(text)
