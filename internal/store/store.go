@@ -169,6 +169,12 @@ var migrations = []string{
 	INSERT INTO settings(key, value)
 		SELECT 'devices.legacy_pending', '1'
 		WHERE EXISTS (SELECT 1 FROM users);`,
+	`CREATE TABLE ai_personalization (
+		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+		data TEXT NOT NULL DEFAULT '',
+		revision INTEGER NOT NULL DEFAULT 0
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

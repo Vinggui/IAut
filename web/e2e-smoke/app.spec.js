@@ -24,7 +24,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
-    aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0,
+    aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0, memoryEnabled: true, memoryClears: 0,
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
@@ -84,6 +84,15 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 201, { code: 'iautp_fresh', expiresAt: new Date(Date.now() + 600000).toISOString(), system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
     if (path === '/me/devices' && m === 'GET') return send(route, 200, state.myDevices);
+    if (path === '/me/ai-memory' && m === 'GET') return send(route, 200, { enabled: state.memoryEnabled });
+    if (path === '/me/ai-memory' && m === 'PUT') {
+      state.memoryEnabled = body.enabled;
+      return send(route, 200, { enabled: state.memoryEnabled });
+    }
+    if (path === '/me/ai-memory' && m === 'DELETE') {
+      state.memoryClears++;
+      return send(route, 204, null);
+    }
     if (path.startsWith('/me/devices/') && m === 'DELETE') {
       state.myDevices = state.myDevices.filter((d) => d.id !== path.split('/')[3]);
       return send(route, 204, null);
@@ -210,7 +219,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       if (body.mode === 'local' && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
       state.ai = { mode: body.mode, autonomy: body.autonomy, local: body.local,
         provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
-        messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel },
+        messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel, telegramHistoryExchanges: body.messaging.telegramHistoryExchanges, telegramHistoryHours: body.messaging.telegramHistoryHours },
         localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && !!body.local.endpoint, connected: false };
       return send(route, 200, state.ai);
     }
@@ -1324,6 +1333,23 @@ test('my account: no extra QR, manage my paired devices', async ({ page }) => {
   await page.getByTestId('confirm-ok').click();
   await expect(page.getByTestId('paired-device')).toHaveCount(1);
   expect(state.myDevices.map((d) => d.id)).toEqual(['pd1']);
+});
+
+test('my account: pause and clear AI personalization', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  await login(page, 'kid');
+  await page.goto('/account');
+  const toggle = page.getByTestId('account-memory-toggle').getByRole('switch');
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(state.memoryEnabled).toBe(false);
+  await page.getByTestId('account-memory-clear').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect.poll(() => state.memoryClears).toBe(1);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(state.memoryEnabled).toBe(true);
 });
 
 test('connections: one invitation QR and admins manage paired devices', async ({ page }) => {
@@ -2521,6 +2547,26 @@ test('AI tab: Telegram settings redact token and account links can be revoked', 
   await page.getByRole('button', { name: 'Revoke my Telegram connections' }).click();
   await expect(page.getByTestId('ai-telegram-command')).toHaveCount(0);
   expect(state.telegramUnlinks).toBe(1);
+});
+
+test('AI tab: Telegram conversation limits can be configured', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', local: { endpoint: 'http://127.0.0.1:11434', model: 'test' }, messaging: { telegramEnabled: true } };
+  await seedSession(page);
+  await page.goto('/ai');
+  const exchanges = page.getByTestId('ai-telegram-history-exchanges');
+  const hours = page.getByTestId('ai-telegram-history-hours');
+  await expect(exchanges).toHaveValue('200');
+  await expect(hours).toHaveValue('24');
+  await exchanges.fill('201');
+  await expect(page.getByTestId('ai-save')).toBeDisabled();
+  await exchanges.fill('25');
+  await hours.fill('6');
+  await page.getByTestId('ai-save').click();
+  await expect.poll(() => state.aiSaved.length).toBe(1);
+  expect(state.aiSaved[0].messaging).toMatchObject({ telegramHistoryExchanges: 25, telegramHistoryHours: 6 });
+  await expect(exchanges).toHaveValue('25');
+  await expect(hours).toHaveValue('6');
 });
 
 test('My account: ordinary users can link Telegram without admin settings access', async ({ page }) => {

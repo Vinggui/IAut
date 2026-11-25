@@ -20,6 +20,48 @@ func newStore(t *testing.T) *Store {
 	return s
 }
 
+func TestAIMemoryIsScopedAndRevocable(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	alice, _ := st.CreateUser(ctx, "alice", "Alice", "unused", RoleUser)
+	bob, _ := st.CreateUser(ctx, "bob", "Bob", "unused", RoleUser)
+	memory, err := st.GetAIMemory(ctx, alice.ID)
+	if err != nil || !memory.Enabled || memory.Revision != 0 {
+		t.Fatalf("default memory: %+v %v", memory, err)
+	}
+	saved, err := st.UpdateAIMemory(ctx, alice.ID, memory.Revision, `{"name":"Alice"}`)
+	if err != nil || !saved {
+		t.Fatalf("save memory: %v %v", saved, err)
+	}
+	bobMemory, err := st.GetAIMemory(ctx, bob.ID)
+	if err != nil || bobMemory.Data != "" {
+		t.Fatalf("memory leaked between users: %+v %v", bobMemory, err)
+	}
+	memory, _ = st.GetAIMemory(ctx, alice.ID)
+	if err := st.ClearAIMemory(ctx, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := st.UpdateAIMemory(ctx, alice.ID, memory.Revision, `{"name":"stale"}`); err != nil || saved {
+		t.Fatalf("stale update survived clear: %v %v", saved, err)
+	}
+	if err := st.SetAIMemoryEnabled(ctx, alice.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	memory, _ = st.GetAIMemory(ctx, alice.ID)
+	if memory.Enabled || memory.Data != "" {
+		t.Fatalf("memory not disabled or cleared: %+v", memory)
+	}
+	if saved, err := st.UpdateAIMemory(ctx, alice.ID, memory.Revision, `{"name":"blocked"}`); err != nil || saved {
+		t.Fatalf("disabled memory accepted update: %v %v", saved, err)
+	}
+	if err := st.SetAIMemoryEnabled(ctx, alice.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := st.UpdateAIMemory(ctx, alice.ID, memory.Revision, `{"name":"stale"}`); err != nil || saved {
+		t.Fatalf("stale update survived re-enabling: %v %v", saved, err)
+	}
+}
+
 func TestUserCRUDAndUniqueness(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

@@ -118,6 +118,10 @@
 		"telegramEnable": "Ativar bot do Telegram",
 		"telegramToken": "Token do bot",
 		"telegramRemoveToken": "Remover token salvo do bot",
+		"telegramHistoryExchanges": "Trocas na conversa",
+		"telegramHistoryExchangesError": "Informe um número inteiro de 1 a 200.",
+		"telegramHistoryHours": "Tempo de inatividade (horas)",
+		"telegramHistoryHoursError": "Informe um número inteiro de 1 a 168.",
 		"transcriptionUrl": "Endpoint local de transcrição (opcional)",
 		"transcriptionModel": "Modelo de transcrição",
 		"workflowLimits": "Voz: até 2 minutos / 10 MiB, exige serviço local de transcrição compatível com OpenAI. Respostas em texto. Entradas de segurança Baixa executam diretamente; Média exige confirmação; Alta bloqueia a IA.",
@@ -422,7 +426,14 @@
 	},
 	"account": {
 		"title": "Minha conta",
-		"viaPublic": "conectado pelo endereço público"
+		"viaPublic": "conectado pelo endereço público",
+		"memoryTitle": "Personalização da IA",
+		"memoryHint": "Compartilhada entre suas conversas na web e no Telegram. Preferências e padrões de solicitações são armazenados neste sistema e enviados ao provedor de IA configurado. Desativar pausa seu uso e aprendizado; limpar os apaga.",
+		"memoryEnabled": "Personalização ativada",
+		"memoryClear": "Limpar memória",
+		"memoryClearConfirm": "Limpar sua personalização da IA? Novas preferências podem ser aprendidas enquanto a personalização estiver ativada.",
+		"memoryCleared": "Memória da IA limpa",
+		"memoryLoadFailed": "Não foi possível carregar a personalização da IA."
 	},
 	"pairing": {
 		"title": "Parear um dispositivo",

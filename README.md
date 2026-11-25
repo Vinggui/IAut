@@ -272,7 +272,7 @@ a pending confirmed proposal. Confirmations expire after two minutes, are single
 bound to the user and channel/session. Up to five commands per proposal and two simultaneous
 model requests are allowed. Drivers may accept commands asynchronously; a submitted command is
 not yet proof of the final device state. A failed multi-command execution can have partially
-completed; inspect the devices before retrying. Conversations are stateless: name the device explicitly.
+completed; inspect the devices before retrying. General web chat does not retain a conversation transcript; name the device explicitly.
 
 The *AI prompt* automation block uses the rule creator's current permissions, runs read-only,
 requires local AI and stops its branch on failure. Dry-run never contacts a model. Ordinary
@@ -283,6 +283,23 @@ Anthropic Claude API. *Local + external provider* currently stays local: automat
 is deliberately unavailable, with no silent cloud fallback. *Full control* currently has the
 same input-policy-controlled capabilities as control mode; generating/installing drivers is
 not implemented.
+
+#### Personalization and privacy
+
+For each admin or regular account, AI personalization is enabled by default and shared across
+web and Telegram chat. The model may learn an explicitly requested form of address, response
+style, tone, temperature unit, or lighting preference, and classify requests into broad topics
+with UTC-hour counts. These are constrained categories, not an unrestricted record of every
+preference; learning depends on the selected model. Full conversations and confirmation codes
+are not stored in this profile. It is context only, never permission or approval to act.
+
+In **My account**, turn personalization off to pause its use and learning without deleting it,
+or select **Clear memory** to delete the current profile. Clearing does not disable future
+learning. Telegram `/clear` clears that chat's short-term conversation, not this profile.
+The profile is stored in the IAUT SQLite database without encryption at rest and is included in
+database backups; clearing it does not erase existing backups or guarantee secure erasure of disk
+contents. It is sent to the configured model endpoint when personalization is enabled, including
+external providers in external mode. Protect the database, backups, and model endpoint accordingly.
 
 #### Telegram text and voice
 
@@ -298,7 +315,14 @@ not implemented.
    proposal, **Deny** to discard it, or send the separate short command (for example `/confirm 1`)
    within two minutes. Each number identifies one proposal and is not reused. Inputs are checked
    together, then commands are sent sequentially; if a command fails, earlier ones may have completed.
-   High blocks the whole action. Telegram remembers the chat language; built-in messages currently
+   High blocks the whole action. Telegram keeps up to 200 recent exchanges in memory for 24 hours
+   after the latest exchange by default, scoped to the linked account and private chat. Administrators
+   can adjust these limits under **AI assistant**. History is capped at 64 KiB per chat, so fewer long
+   exchanges may fit; longer prompts can increase model latency and provider costs. `/clear` forgets the
+   conversation and cancels pending confirmations. History is also cleared on restart, unlink,
+   AI configuration changes, or on the next request after permissions change; it is not saved to the database. Recent
+   conversation is sent to the configured AI provider along with the next request. Telegram remembers
+   the chat language; built-in messages currently
    support English and Portuguese. Voice
    confirmation is not supported for ordinary device commands. Automation drafts include an image
    of their graph when possible; the text remains available if image generation or upload fails.
@@ -335,7 +359,7 @@ Local models/transcribers keep inference local **only when their configured endp
 Telegram still transports messages/audio through its cloud; this is not fully local messaging.
 Bot tokens and provider keys are write-only through the API, but currently stored in the local
 database, not encrypted at rest; protect the database and backups. Never share link/confirmation
-codes. WhatsApp Business webhooks, spoken replies, conversation history and agent-driven
+codes. WhatsApp Business webhooks, spoken replies and agent-driven
 driver authoring are future work, not supported by this connector.
 
 Tests use fake model/Telegram/transcription services. An optional localhost-only integration test

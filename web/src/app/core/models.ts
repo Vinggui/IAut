@@ -132,6 +132,8 @@ export interface AiConfig {
   messaging?: {
     telegramEnabled: boolean;
     hasTelegramToken: boolean;
+    telegramHistoryExchanges?: number;
+    telegramHistoryHours?: number;
     transcriptionUrl: string;
     transcriptionModel: string;
   };

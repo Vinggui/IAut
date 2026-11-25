@@ -161,6 +161,210 @@ func TestSpokenRuleCodes(t *testing.T) {
 	}
 }
 
+func TestTelegramConversationFollowsClarification(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, err := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		json.NewDecoder(r.Body).Decode(&request)
+		prompts = append(prompts, request.Messages[0].Content)
+		response := `{"reply":"Which lamp?","actions":[]}`
+		if len(prompts) > 1 {
+			response = `{"reply":"I understand the kitchen lamp.","actions":[]}`
+		}
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": response}})
+	}))
+	defer model.Close()
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	defer s.Stop()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: model.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test"}}
+	raw, _ := json.Marshal(cfg)
+	if err := st.SetSetting(ctx, aiSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	if err := st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding)); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("Turn on the light")); err != nil || reply != "Which lamp?" {
+		t.Fatalf("initial question: %q %v", reply, err)
+	}
+	if _, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("The kitchen lamp")); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "Turn on the light") || !strings.Contains(prompts[1], "Which lamp?") {
+		t.Fatalf("follow-up lacked the conversation: %v", prompts)
+	}
+	if reply, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("/clear")); err != nil || reply != "Conversation cleared." {
+		t.Fatalf("clear: %q %v", reply, err)
+	}
+	if _, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("A new question")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(prompts[2], "Turn on the light") || strings.Contains(prompts[2], "Which lamp?") {
+		t.Fatal("cleared history was reused")
+	}
+}
+
+func TestTelegramConversationRuleClarification(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, _ := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	var drafts, chats []string
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		json.NewDecoder(r.Body).Decode(&request)
+		prompt := request.Messages[0].Content
+		response := `{"reply":"Preparing a draft.","ruleRequest":true,"actions":[]}`
+		if strings.Contains(prompt, "You create DRAFTS") {
+			drafts = append(drafts, prompt)
+			response = `{"clarification":"What brightness threshold?"}`
+			if len(drafts) > 1 {
+				response = `{"name":"Lamp rule","graph":` + draftGraphJSON + `}`
+			}
+		} else {
+			chats = append(chats, prompt)
+			if strings.Contains(prompt, `User message (JSON encoded): "Which action was in that draft?"`) {
+				response = `{"reply":"It turns on the lamp.","actions":[]}`
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": response}})
+	}))
+	defer model.Close()
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Lamp", Online: true, IOs: []devices.IO{
+		{ID: "power", Type: "toggle", Writable: true, AISecurityLevel: 1},
+		{ID: "lux", Type: "int", Value: "55", AISecurityLevel: 2},
+	}}}}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub).SetRules(automation.NewEngine(hub, st, nil))
+	defer s.Stop()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyActuate, Local: ai.Endpoint{Endpoint: model.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test"}}
+	raw, _ := json.Marshal(cfg)
+	st.SetSetting(ctx, aiSettingKey, string(raw))
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding))
+	if reply, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("Create a lamp automation")); err != nil || reply != "What brightness threshold?" {
+		t.Fatalf("clarification: %q %v", reply, err)
+	}
+	if reply, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("40")); err != nil || !strings.Contains(reply, "/save ") {
+		t.Fatalf("follow-up draft: %q %v", reply, err)
+	}
+	if len(drafts) != 2 || !strings.Contains(drafts[1], "Create a lamp automation") || !strings.Contains(drafts[1], "What brightness threshold?") {
+		t.Fatalf("draft generator lacked clarification context: %v", drafts)
+	}
+	if _, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("Which action was in that draft?")); err != nil {
+		t.Fatal(err)
+	}
+	if len(chats) != 3 || !strings.Contains(chats[2], "trigger.state") || !strings.Contains(chats[2], "action.command") ||
+		strings.Contains(chats[2], "/confirm ") || strings.Contains(chats[2], "/save ") {
+		t.Fatal("draft history lacked its graph or contained a confirmation code")
+	}
+	if len(hub.sent) != 0 {
+		t.Fatal("draft executed device commands")
+	}
+}
+
+func TestTelegramConversationDropsHistoryAfterPermissionsChange(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, _ := st.CreateUser(ctx, "member", "Member", "unused", store.RoleUser)
+	if err := st.SetGrants(ctx, user.ID, []store.Grant{{Scope: "device", ScopeID: "d/lamp", Level: store.LevelRead}}); err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		json.NewDecoder(r.Body).Decode(&request)
+		prompts = append(prompts, request.Messages[0].Content)
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"The private lamp is on.","actions":[]}`}})
+	}))
+	defer model.Close()
+	hub := &fakeHub{devs: map[string]devices.Device{"d/lamp": {Key: "d/lamp", Name: "Private lamp", Online: true}}}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	defer s.Stop()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: model.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test"}}
+	raw, _ := json.Marshal(cfg)
+	st.SetSetting(ctx, aiSettingKey, string(raw))
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding))
+	if _, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("What is the private lamp status?")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetGrants(ctx, user.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("What now?")); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 2 || strings.Contains(prompts[1], "private lamp") || strings.Contains(prompts[1], "Private lamp") {
+		t.Fatal("history retained a device after access was revoked")
+	}
+}
+
+func TestTelegramClearCancelsOnlyCurrentChat(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, _ := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	defer s.Stop()
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding))
+	scope := "telegram:" + bot + ":123:"
+	other := "telegram:" + bot + ":456:"
+	s.workflow.pending = map[string]pendingAI{
+		"one": {UserID: user.ID, Scope: scope},
+		"two": {UserID: user.ID, Scope: other},
+	}
+	cfg := ai.Config{Mode: ai.ModeLocal}
+	s.workflow.rememberTelegram(user.ID, scope, cfg, "access", "one", "one reply")
+	s.workflow.rememberTelegram(user.ID, other, cfg, "access", "two", "two reply")
+	if reply, err := s.telegramMessage(ctx, bot, cfg, ai.Telegram{}, privateMessage("/clear")); err != nil || reply != "Conversation cleared." {
+		t.Fatalf("clear: %q %v", reply, err)
+	}
+	if _, ok := s.workflow.pending["one"]; ok || len(s.workflow.telegramContext(user.ID, scope, cfg, "access").Turns) != 0 {
+		t.Fatal("clear retained current chat history or pending approval")
+	}
+	if _, ok := s.workflow.pending["two"]; !ok || len(s.workflow.telegramContext(user.ID, other, cfg, "access").Turns) == 0 {
+		t.Fatal("clear affected another chat")
+	}
+}
+
 func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.OpenMemory()
@@ -220,6 +424,15 @@ func TestTelegramLinkQueryConfirmationAndRevocation(t *testing.T) {
 	reply, err = s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("/confirm "+confirm))
 	if err != nil || len(hub.sent) != 1 {
 		t.Fatalf("%s %v", reply, err)
+	}
+	access, err := s.telegramAccessFingerprint(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := s.workflow.telegramContext(u.ID, "telegram:"+scope+":123:", cfg, access)
+	historyJSON, _ := json.Marshal(history.Turns)
+	if strings.Contains(string(historyJSON), "/confirm ") || !strings.Contains(string(historyJSON), "explicitly confirmed") {
+		t.Fatal("confirmation history was missing or contained the command")
 	}
 	if _, err := s.telegramMessage(ctx, scope, cfg, ai.Telegram{}, privateMessage("/confirm "+confirm)); err == nil {
 		t.Fatal("action replay")
@@ -353,6 +566,15 @@ func TestTelegramConfirmationButtons(t *testing.T) {
 		t.Fatalf("missing deny button: %s", markup)
 	}
 	poll(nil, callback("/deny 1", 123))
+	access, err := s.telegramAccessFingerprint(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := s.workflow.telegramContext(user.ID, "telegram:"+bot+":123:", cfg, access)
+	historyJSON, _ := json.Marshal(history.Turns)
+	if strings.Contains(string(historyJSON), "/deny ") || !strings.Contains(string(historyJSON), "user denied") {
+		t.Fatal("denial history was missing or contained the command")
+	}
 	poll(nil, callback("/confirm 1", 123))
 	if len(hub.sent) != 0 {
 		t.Fatal("denied proposal executed")
@@ -715,6 +937,48 @@ func TestTelegramPollPersistsDeduplicationOffset(t *testing.T) {
 		t.Fatal(offset)
 	}
 }
+
+func TestTelegramFailedReplyDoesNotRetainUnseenConversation(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, _ := st.CreateUser(ctx, "owner", "Owner", "unused", store.RoleAdmin)
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bottest/getUpdates":
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": []ai.TelegramUpdate{{ID: 1, Message: ptrMessage(privateMessage("Hello"))}}})
+		case "/bottest/sendMessage":
+			http.Error(w, "send failed", http.StatusInternalServerError)
+		case "/api/chat":
+			json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"Which device?","actions":[]}`}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer service.Close()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: service.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test"}}
+	raw, _ := json.Marshal(cfg)
+	st.SetSetting(ctx, aiSettingKey, string(raw))
+	bot := auth.HashSecret("test")
+	binding, _ := json.Marshal(savedBotBinding{botBinding: botBinding{UserID: user.ID, ChatID: 123}})
+	st.SetSetting(ctx, "telegram.binding."+bot+".123", string(binding))
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	defer s.Stop()
+	if err := s.pollTelegramWith(ctx, ai.Telegram{Token: "test", Base: service.URL}); err == nil {
+		t.Fatal("expected Telegram send failure")
+	}
+	access, err := s.telegramAccessFingerprint(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.workflow.telegramContext(user.ID, "telegram:"+bot+":123:", cfg, access).Turns) != 0 {
+		t.Fatal("history retained a response the user did not receive")
+	}
+}
+
 func ptrMessage(m ai.TelegramMessage) *ai.TelegramMessage { return &m }
 
 func TestTelegramVoiceWorkflow(t *testing.T) {
@@ -730,6 +994,7 @@ func TestTelegramVoiceWorkflow(t *testing.T) {
 	}
 	transcript := "Is the lamp on?"
 	inferences, downloads := 0, 0
+	var prompt string
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/bottest/getFile":
@@ -744,6 +1009,13 @@ func TestTelegramVoiceWorkflow(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]string{"text": transcript})
 		case "/api/chat":
 			inferences++
+			var request struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			json.NewDecoder(r.Body).Decode(&request)
+			prompt = request.Messages[0].Content
 			json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"The lamp is off.","actions":[]}`}})
 		default:
 			http.NotFound(w, r)
@@ -751,6 +1023,7 @@ func TestTelegramVoiceWorkflow(t *testing.T) {
 	}))
 	defer service.Close()
 	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	defer s.Stop()
 	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: service.URL, Model: "test"}, Messaging: ai.Messaging{TelegramEnabled: true, TelegramToken: "test", TranscriptionURL: service.URL + "/transcriptions", TranscriptionModel: "whisper"}}
 	raw, _ := json.Marshal(cfg)
 	st.SetSetting(ctx, aiSettingKey, string(raw))
@@ -769,8 +1042,13 @@ func TestTelegramVoiceWorkflow(t *testing.T) {
 	if err != nil || reply != "The lamp is off." || inferences != 1 || downloads != 1 {
 		t.Fatalf("%s %v requests=%d/%d", reply, err, inferences, downloads)
 	}
+	transcript = "And now?"
+	if _, err := s.telegramMessage(ctx, bot, cfg, client, m); err != nil || inferences != 2 ||
+		!strings.Contains(prompt, "Is the lamp on?") || !strings.Contains(prompt, "The lamp is off.") {
+		t.Fatalf("voice follow-up lacked conversation context: %v", err)
+	}
 	transcript = "/confirm any-code"
-	if _, err := s.telegramMessage(ctx, bot, cfg, client, m); err == nil || inferences != 1 {
+	if _, err := s.telegramMessage(ctx, bot, cfg, client, m); err == nil || inferences != 2 {
 		t.Fatal("voice confirmation accepted")
 	}
 	cfg.Messaging.TranscriptionURL = ""

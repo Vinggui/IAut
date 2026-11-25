@@ -5,6 +5,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -21,7 +22,7 @@ import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 @Component({
   selector: 'app-account',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule, PairedDevicesComponent, SkeletonComponent, TelegramLinkComponent],
+  imports: [MatButtonModule, MatCardModule, MatIconModule, MatSlideToggleModule, TranslateModule, PairedDevicesComponent, SkeletonComponent, TelegramLinkComponent],
   templateUrl: './account.component.html',
   styleUrl: './account.component.scss',
 })
@@ -36,9 +37,55 @@ export class AccountComponent {
   protected readonly devices = signal<PairedDevice[] | null>(null);
   protected readonly devicesFailed = signal(false);
   protected readonly removing = signal<string | null>(null);
+  protected readonly memoryEnabled = signal<boolean | null>(null);
+  protected readonly memoryBusy = signal(false);
+  protected readonly memoryFailed = signal(false);
 
   constructor() {
     void this.loadDevices();
+    if (this.auth.user()?.role !== 'guest') void this.loadMemory();
+  }
+
+  protected async loadMemory(): Promise<void> {
+    this.memoryFailed.set(false);
+    try {
+      const state = await firstValueFrom(this.http.get<{ enabled: boolean }>('/api/v1/me/ai-memory'));
+      this.memoryEnabled.set(state.enabled);
+    } catch {
+      this.memoryFailed.set(true);
+    }
+  }
+
+  protected async setMemory(enabled: boolean): Promise<void> {
+    this.memoryBusy.set(true);
+    try {
+      const state = await firstValueFrom(this.http.put<{ enabled: boolean }>('/api/v1/me/ai-memory', { enabled }));
+      this.memoryEnabled.set(state.enabled);
+    } catch (e) {
+      this.snack.open(this.t.instant(errorKey(e)), this.t.instant('common.close'), { duration: 5000 });
+      this.memoryEnabled.set(null);
+      await this.loadMemory();
+    } finally {
+      this.memoryBusy.set(false);
+    }
+  }
+
+  protected async clearMemory(): Promise<void> {
+    const confirmed = await firstValueFrom(this.dialog.open(ConfirmDialogComponent, { data: {
+      title: this.t.instant('account.memoryClear'),
+      message: this.t.instant('account.memoryClearConfirm'),
+      confirm: this.t.instant('account.memoryClear'),
+    } }).afterClosed());
+    if (!confirmed) return;
+    this.memoryBusy.set(true);
+    try {
+      await firstValueFrom(this.http.delete('/api/v1/me/ai-memory'));
+      this.snack.open(this.t.instant('account.memoryCleared'), undefined, { duration: 2000 });
+    } catch (e) {
+      this.snack.open(this.t.instant(errorKey(e)), this.t.instant('common.close'), { duration: 5000 });
+    } finally {
+      this.memoryBusy.set(false);
+    }
   }
 
   protected async loadDevices(): Promise<void> {

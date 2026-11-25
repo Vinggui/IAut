@@ -107,6 +107,7 @@ func (s *Server) Stop() {
 	s.once.Do(func() {
 		close(s.done)
 		s.stopSequences()
+		s.workflow.clearTelegramHistory(func(string, *telegramConversation) bool { return true })
 	})
 }
 

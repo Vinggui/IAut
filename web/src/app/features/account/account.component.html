@@ -19,6 +19,25 @@
     </mat-card-content>
   </mat-card>
 
+  @if (auth.user()?.role !== 'guest') {
+    <mat-card appearance="outlined" data-testid="account-ai-memory">
+      <mat-card-header>
+        <mat-card-title>{{ 'account.memoryTitle' | translate }}</mat-card-title>
+        <mat-card-subtitle>{{ 'account.memoryHint' | translate }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (memoryFailed()) {
+          <p class="hint">{{ 'account.memoryLoadFailed' | translate }} <button mat-button type="button" (click)="loadMemory()">{{ 'common.retry' | translate }}</button></p>
+        } @else if (memoryEnabled() !== null) {
+          <mat-slide-toggle data-testid="account-memory-toggle" [checked]="memoryEnabled()" [disabled]="memoryBusy()" (change)="setMemory($event.checked)">{{ 'account.memoryEnabled' | translate }}</mat-slide-toggle>
+          <button mat-button type="button" data-testid="account-memory-clear" [disabled]="memoryBusy()" (click)="clearMemory()"><mat-icon>delete_outline</mat-icon>{{ 'account.memoryClear' | translate }}</button>
+        } @else {
+          <app-skeleton width="100%" height="3rem" />
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+
   <mat-card appearance="outlined" data-testid="account-devices">
     <mat-card-header>
       <mat-card-title>{{ 'pairing.myDevices' | translate }}</mat-card-title>

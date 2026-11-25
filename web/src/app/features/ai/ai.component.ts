@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -71,6 +71,8 @@ export class AiComponent {
     telegramEnabled: false,
     telegramToken: '',
     clearTelegramToken: false,
+    telegramHistoryExchanges: [200, [Validators.required, Validators.min(1), Validators.max(200), Validators.pattern(/^\d+$/)]],
+    telegramHistoryHours: [24, [Validators.required, Validators.min(1), Validators.max(168), Validators.pattern(/^\d+$/)]],
     transcriptionUrl: '',
     transcriptionModel: 'whisper-1',
   });
@@ -116,13 +118,15 @@ export class AiComponent {
       telegramEnabled: c.messaging?.telegramEnabled ?? false,
       telegramToken: '',
       clearTelegramToken: false,
+      telegramHistoryExchanges: c.messaging?.telegramHistoryExchanges ?? 200,
+      telegramHistoryHours: c.messaging?.telegramHistoryHours ?? 24,
       transcriptionUrl: c.messaging?.transcriptionUrl ?? '',
       transcriptionModel: c.messaging?.transcriptionModel || 'whisper-1',
     });
   }
 
   protected async save(): Promise<void> {
-    if (this.saving()) {
+    if (this.saving() || this.form.invalid) {
       return;
     }
     this.saving.set(true);
@@ -134,7 +138,9 @@ export class AiComponent {
       provider: { name: f.providerName, endpoint: f.providerEndpoint, model: f.providerModel, apiKey: f.apiKey },
       clearKey: f.clearKey,
       clearTelegramToken: f.clearTelegramToken,
-      messaging: { telegramEnabled: this.mode() !== 'disabled' && f.telegramEnabled, telegramToken: f.telegramToken, transcriptionUrl: f.transcriptionUrl, transcriptionModel: f.transcriptionModel },
+      messaging: { telegramEnabled: this.mode() !== 'disabled' && f.telegramEnabled, telegramToken: f.telegramToken,
+        telegramHistoryExchanges: f.telegramHistoryExchanges, telegramHistoryHours: f.telegramHistoryHours,
+        transcriptionUrl: f.transcriptionUrl, transcriptionModel: f.transcriptionModel },
     };
     try {
       this.apply(await firstValueFrom(this.http.put<AiConfig>('/api/v1/ai/config', body)));

@@ -22,6 +22,13 @@ const (
 	AutonomyFull    = "full"    // reserved expansion; currently same input policy as actuate
 )
 
+const (
+	DefaultTelegramHistoryExchanges = 200
+	DefaultTelegramHistoryHours     = 24
+	MaxTelegramHistoryExchanges     = 200
+	MaxTelegramHistoryHours         = 168
+)
+
 type Endpoint struct {
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
@@ -43,10 +50,26 @@ type Config struct {
 }
 
 type Messaging struct {
-	TelegramEnabled    bool   `json:"telegramEnabled"`
-	TelegramToken      string `json:"telegramToken,omitempty"`
-	TranscriptionURL   string `json:"transcriptionUrl"`
-	TranscriptionModel string `json:"transcriptionModel"`
+	TelegramEnabled          bool   `json:"telegramEnabled"`
+	TelegramToken            string `json:"telegramToken,omitempty"`
+	TelegramHistoryExchanges *int   `json:"telegramHistoryExchanges,omitempty"`
+	TelegramHistoryHours     *int   `json:"telegramHistoryHours,omitempty"`
+	TranscriptionURL         string `json:"transcriptionUrl"`
+	TranscriptionModel       string `json:"transcriptionModel"`
+}
+
+func (m Messaging) HistoryExchanges() int {
+	if m.TelegramHistoryExchanges != nil {
+		return *m.TelegramHistoryExchanges
+	}
+	return DefaultTelegramHistoryExchanges
+}
+
+func (m Messaging) HistoryHours() int {
+	if m.TelegramHistoryHours != nil {
+		return *m.TelegramHistoryHours
+	}
+	return DefaultTelegramHistoryHours
 }
 
 // Default is the state of a fresh install: no AI.
@@ -73,6 +96,12 @@ func (c *Config) Normalize() {
 }
 
 func (c Config) Validate() error {
+	if c.Messaging.HistoryExchanges() < 1 || c.Messaging.HistoryExchanges() > MaxTelegramHistoryExchanges {
+		return errors.New("Telegram history exchanges must be between 1 and 200")
+	}
+	if c.Messaging.HistoryHours() < 1 || c.Messaging.HistoryHours() > MaxTelegramHistoryHours {
+		return errors.New("Telegram history hours must be between 1 and 168")
+	}
 	if len(c.Messaging.TelegramToken) > 256 || len(c.Messaging.TranscriptionModel) > 200 {
 		return errors.New("messaging configuration value is too long")
 	}

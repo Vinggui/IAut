@@ -84,6 +84,33 @@ func TestMessagingSecretsAndAccountLinkAPI(t *testing.T) {
 	e.expect(409, "POST", "/api/v1/ai/telegram/link", kid, nil)
 }
 
+func TestTelegramHistorySettings(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	config := e.expect(200, "GET", "/api/v1/ai/config", admin, nil)["messaging"].(map[string]any)
+	if config["telegramHistoryExchanges"] != float64(200) || config["telegramHistoryHours"] != float64(24) {
+		t.Fatalf("unexpected default history settings: %v", config)
+	}
+	body := map[string]any{"mode": "local", "autonomy": "query", "local": map[string]any{"endpoint": "http://localhost:11434"},
+		"messaging": map[string]any{"telegramHistoryExchanges": 30, "telegramHistoryHours": 4}}
+	config = e.expect(200, "PUT", "/api/v1/ai/config", admin, body)["messaging"].(map[string]any)
+	if config["telegramHistoryExchanges"] != float64(30) || config["telegramHistoryHours"] != float64(4) {
+		t.Fatalf("history settings were not saved: %v", config)
+	}
+	body["messaging"] = map[string]any{}
+	config = e.expect(200, "PUT", "/api/v1/ai/config", admin, body)["messaging"].(map[string]any)
+	if config["telegramHistoryExchanges"] != float64(30) || config["telegramHistoryHours"] != float64(4) {
+		t.Fatalf("older client reset saved history settings: %v", config)
+	}
+	for _, settings := range []map[string]any{
+		{"telegramHistoryExchanges": 0}, {"telegramHistoryExchanges": 201},
+		{"telegramHistoryHours": 0}, {"telegramHistoryHours": 169},
+	} {
+		body["messaging"] = settings
+		e.expect(400, "PUT", "/api/v1/ai/config", admin, body)
+	}
+}
+
 func TestModelConnectionTestEndpoint(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"Connected","actions":[]}`}})

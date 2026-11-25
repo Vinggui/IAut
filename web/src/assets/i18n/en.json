@@ -118,6 +118,10 @@
 		"telegramEnable": "Enable Telegram bot",
 		"telegramToken": "Bot token",
 		"telegramRemoveToken": "Remove saved bot token",
+		"telegramHistoryExchanges": "Conversation exchanges",
+		"telegramHistoryExchangesError": "Enter a whole number from 1 to 200.",
+		"telegramHistoryHours": "Inactivity window (hours)",
+		"telegramHistoryHoursError": "Enter a whole number from 1 to 168.",
 		"transcriptionUrl": "Local transcription endpoint (optional)",
 		"transcriptionModel": "Transcription model",
 		"workflowLimits": "Voice: up to 2 minutes / 10 MiB, local OpenAI-compatible transcription service required. Replies are text. Low-security inputs run directly; Medium requires confirmation; High blocks AI control.",
@@ -422,7 +426,14 @@
 	},
 	"account": {
 		"title": "My account",
-		"viaPublic": "connected through the public address"
+		"viaPublic": "connected through the public address",
+		"memoryTitle": "AI personalization",
+		"memoryHint": "Shared by your web and Telegram chats. Preferences and request patterns are stored on this system and sent to the configured AI provider. Disabling pauses their use and learning; clear deletes them.",
+		"memoryEnabled": "Personalization enabled",
+		"memoryClear": "Clear memory",
+		"memoryClearConfirm": "Clear your AI personalization? New preferences may be learned while personalization is enabled.",
+		"memoryCleared": "AI memory cleared",
+		"memoryLoadFailed": "Could not load AI personalization."
 	},
 	"pairing": {
 		"title": "Pair a device",

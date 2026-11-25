@@ -72,8 +72,9 @@ type pendingAI struct {
 	TelegramSecret string
 }
 type aiWorkflow struct {
-	mu      sync.Mutex
-	pending map[string]pendingAI
+	mu              sync.Mutex
+	pending         map[string]pendingAI
+	telegramHistory map[string]*telegramConversation
 }
 
 func (s *Server) generateAI(ctx context.Context, cfg ai.Config, prompt string) (string, error) {
@@ -299,6 +300,15 @@ For ambiguous immediate requests, ask for clarification with no actions. No shel
 Autonomy: %s
 Authorized device catalogue: %s
 User message (JSON encoded): %s`, chatLanguageInstruction(ctx), sequenceHelp, ruleHelp, cfg.Autonomy, b, jsonString(message))
+	prompt += s.telegramHistoryInstruction(ctx, cfg, userID)
+	var memory aiMemorySnapshot
+	memoryOK := false
+	if scope != "rule" {
+		memory, memoryOK = s.aiMemoryPrompt(ctx, userID)
+	}
+	if memoryOK {
+		prompt += memory.instruction()
+	}
 	raw, err := s.generateAI(ctx, cfg, prompt)
 	if err != nil {
 		return aiReply{}, err
@@ -317,6 +327,9 @@ User message (JSON encoded): %s`, chatLanguageInstruction(ctx), sequenceHelp, ru
 	result.SaveConfirmation = ""
 	if strings.TrimSpace(result.Reply) == "" || len(result.Reply) > 12000 || len(result.Actions) > 5 {
 		return aiReply{}, errors.New("model reply exceeds workflow limits or is empty")
+	}
+	if memoryOK {
+		s.rememberAIPreferences(ctx, userID, message, raw, memory)
 	}
 	if result.RuleRequest {
 		result.RuleRequest = false

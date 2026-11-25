@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,13 +27,21 @@ func TestLegacyDeviceMigrationOnlyAppliesToExistingInstallation(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)`); err != nil {
 		t.Fatal(err)
 	}
-	for i, migration := range migrations[:len(migrations)-1] {
+	foundDeviceMigration := false
+	for i, migration := range migrations {
+		if strings.Contains(migration, "CREATE TABLE accepted_devices") {
+			foundDeviceMigration = true
+			break
+		}
 		if _, err := db.Exec(migration); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO schema_migrations VALUES (?)`, i+1); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if !foundDeviceMigration {
+		t.Fatal("accepted devices migration not found")
 	}
 	if _, err := db.Exec(`INSERT INTO users(id,name,display_name,pass_hash,role,created_at) VALUES ('u','root','Root','h','admin',0)`); err != nil {
 		t.Fatal(err)

@@ -30,6 +30,9 @@ func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
 	s.mux.HandleFunc("POST /api/v1/ai/chat", s.aiMember(s.aiChat))
+	s.mux.HandleFunc("GET /api/v1/me/ai-memory", s.aiMember(s.getAIMemory))
+	s.mux.HandleFunc("PUT /api/v1/me/ai-memory", s.aiMember(s.putAIMemory))
+	s.mux.HandleFunc("DELETE /api/v1/me/ai-memory", s.aiMember(s.deleteAIMemory))
 	s.mux.HandleFunc("POST /api/v1/ai/test", s.admin(s.testAI))
 	s.mux.HandleFunc("POST /api/v1/ai/voice/test", s.admin(s.testVoice))
 	s.mux.HandleFunc("GET /api/v1/ai/status", s.aiMember(s.aiStatus))
@@ -96,10 +99,12 @@ type aiOut struct {
 }
 
 type messagingOut struct {
-	TelegramEnabled    bool   `json:"telegramEnabled"`
-	HasTelegramToken   bool   `json:"hasTelegramToken"`
-	TranscriptionURL   string `json:"transcriptionUrl"`
-	TranscriptionModel string `json:"transcriptionModel"`
+	TelegramEnabled          bool   `json:"telegramEnabled"`
+	HasTelegramToken         bool   `json:"hasTelegramToken"`
+	TelegramHistoryExchanges int    `json:"telegramHistoryExchanges"`
+	TelegramHistoryHours     int    `json:"telegramHistoryHours"`
+	TranscriptionURL         string `json:"transcriptionUrl"`
+	TranscriptionModel       string `json:"transcriptionModel"`
 }
 
 func aiView(c ai.Config) aiOut {
@@ -107,7 +112,9 @@ func aiView(c ai.Config) aiOut {
 		Mode: c.Mode, Autonomy: c.Autonomy, Local: c.Local,
 		Provider:        aiProviderOut{Name: c.Provider.Name, Endpoint: c.Provider.Endpoint, Model: c.Provider.Model, HasKey: c.Provider.APIKey != ""},
 		LocalConfigured: c.LocalConfigured(),
-		Messaging:       messagingOut{c.Messaging.TelegramEnabled, c.Messaging.TelegramToken != "", c.Messaging.TranscriptionURL, c.Messaging.TranscriptionModel},
+		Messaging: messagingOut{TelegramEnabled: c.Messaging.TelegramEnabled, HasTelegramToken: c.Messaging.TelegramToken != "",
+			TelegramHistoryExchanges: c.Messaging.HistoryExchanges(), TelegramHistoryHours: c.Messaging.HistoryHours(),
+			TranscriptionURL: c.Messaging.TranscriptionURL, TranscriptionModel: c.Messaging.TranscriptionModel},
 	}
 }
 
@@ -137,6 +144,12 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		return
 	}
 	cfg := in.Config
+	if cfg.Messaging.TelegramHistoryExchanges == nil {
+		cfg.Messaging.TelegramHistoryExchanges = old.Messaging.TelegramHistoryExchanges
+	}
+	if cfg.Messaging.TelegramHistoryHours == nil {
+		cfg.Messaging.TelegramHistoryHours = old.Messaging.TelegramHistoryHours
+	}
 	cfg.Normalize()
 	// A blank key means "keep the stored one"; the key is never sent back to the browser.
 	switch {
@@ -167,6 +180,7 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		s.botLinks = nil
 	}
 	s.workflow.mu.Unlock()
+	s.workflow.clearTelegramHistory(func(string, *telegramConversation) bool { return true })
 	s.st.Audit(r.Context(), p.User.ID, "ai.config", "", cfg.Mode+"/"+cfg.Autonomy)
 	write(w, 200, aiView(cfg))
 }

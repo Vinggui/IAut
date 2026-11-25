@@ -66,6 +66,18 @@
             @if (config()?.messaging?.hasTelegramToken) {
               <mat-checkbox formControlName="clearTelegramToken">{{ 'ai.telegramRemoveToken' | translate }}</mat-checkbox>
             }
+            @if (form.controls.telegramEnabled.value) {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.telegramHistoryExchanges' | translate }}</mat-label>
+                <input matInput type="number" min="1" max="200" step="1" formControlName="telegramHistoryExchanges" data-testid="ai-telegram-history-exchanges" />
+                <mat-error>{{ 'ai.telegramHistoryExchangesError' | translate }}</mat-error>
+              </mat-form-field>
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.telegramHistoryHours' | translate }}</mat-label>
+                <input matInput type="number" min="1" max="168" step="1" formControlName="telegramHistoryHours" data-testid="ai-telegram-history-hours" />
+                <mat-error>{{ 'ai.telegramHistoryHoursError' | translate }}</mat-error>
+              </mat-form-field>
+            }
           }
 
           @if (usesProvider()) {
@@ -102,7 +114,7 @@
           @if (testing()) { <mat-spinner diameter="18" /> }
           {{ 'ai.test' | translate }}
         </button>
-        <button mat-flat-button type="submit" form="ai-form" [disabled]="saving()" data-testid="ai-save">
+        <button mat-flat-button type="submit" form="ai-form" [disabled]="saving() || form.invalid" data-testid="ai-save">
           @if (saving()) {
             <mat-spinner diameter="18" />
           } @else {
@@ -147,7 +159,7 @@
             @if (testingVoice()) { <mat-spinner diameter="18" /> }
             {{ 'ai.voiceTest' | translate }}
           </button>
-          <button mat-flat-button type="button" (click)="save()" [disabled]="saving() || testingVoice()" data-testid="ai-voice-save">
+          <button mat-flat-button type="button" (click)="save()" [disabled]="saving() || testingVoice() || form.invalid" data-testid="ai-voice-save">
             @if (saving()) { <mat-spinner diameter="18" /> }
             {{ 'common.save' | translate }}
           </button>

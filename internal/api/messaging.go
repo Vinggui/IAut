@@ -92,6 +92,9 @@ func (s *Server) registerMessaging() {
 			}
 		}
 		s.workflow.mu.Unlock()
+		s.workflow.clearTelegramHistory(func(_ string, conversation *telegramConversation) bool {
+			return conversation.UserID == p.User.ID
+		})
 		s.st.Audit(r.Context(), p.User.ID, "telegram.unlink", "", "")
 		write(w, 204, nil)
 	}))
@@ -133,8 +136,9 @@ var telegramPortuguese = map[string]string{
 	"link code has been revoked":                                                                         "o código de vínculo foi revogado",
 	"Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection.": "Conta vinculada. Envie uma pergunta ou mensagem de voz. Entradas de segurança baixa são executadas diretamente; média exige confirmação; alta bloqueia o controle por IA. /unlink remove esta conexão.",
 	"Link your account first: create a Telegram link code inside IAUT, then send /link CODE here.":                                                                                "Vincule sua conta primeiro: crie um código do Telegram no IAUT e envie /link CODE aqui.",
-	"Account unlinked.": "Conta desvinculada.",
-	"Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained.": "Pergunte sobre dispositivos ou solicite uma alteração. Entradas de segurança baixa são executadas diretamente. Se alguma for média, confirme ou negue toda a ação em até 2 minutos pelos botões ou com /confirm CODE e /deny CODE; alta bloqueia toda a ação. Administradores podem solicitar rascunhos de automação: use /save CODE para salvar desativado, /confirm CODE para ativar uma regra elegível ou diga confirmar automação CODE. /unlink desconecta sua conta. Mencione o dispositivo explicitamente; o histórico não é mantido.",
+	"Account unlinked.":     "Conta desvinculada.",
+	"Conversation cleared.": "Conversa apagada.",
+	"Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. Conversation context expires after the configured inactivity window; /clear forgets it and cancels pending confirmations. /unlink disconnects your account.": "Pergunte sobre dispositivos ou solicite uma alteração. Entradas de segurança baixa são executadas diretamente. Se alguma for média, confirme ou negue toda a ação em até 2 minutos pelos botões ou com /confirm CODE e /deny CODE; alta bloqueia toda a ação. Administradores podem solicitar rascunhos de automação: use /save CODE para salvar desativado, /confirm CODE para ativar uma regra elegível ou diga confirmar automação CODE. O contexto da conversa expira após o período de inatividade configurado; /clear o apaga e cancela confirmações pendentes. /unlink desconecta sua conta.",
 	"voice messages are limited to 2 minutes and 10 MiB":                 "mensagens de voz são limitadas a 2 minutos e 10 MiB",
 	"voice input is not configured; send text":                           "entrada de voz não configurada; envie texto",
 	"send confirmation commands as text, not audio":                      "envie comandos de confirmação como texto, não por áudio",
@@ -316,6 +320,10 @@ func (s *Server) pollTelegramWith(ctx context.Context, t ai.Telegram) error {
 		}
 		if reply != "" {
 			if err := s.sendTelegramReply(ctx, t, scope, *m, reply); err != nil {
+				prefix := "telegram:" + scope + ":" + strconv.FormatInt(m.From.ID, 10) + ":"
+				s.workflow.clearTelegramHistory(func(candidate string, _ *telegramConversation) bool {
+					return strings.HasPrefix(candidate, prefix)
+				})
 				return err
 			}
 		}
@@ -402,6 +410,10 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 		if err := s.st.SetSetting(ctx, key, string(b)); err != nil {
 			return "", err
 		}
+		scopePrefix := "telegram:" + bot + ":" + strconv.FormatInt(m.From.ID, 10) + ":"
+		s.workflow.clearTelegramHistory(func(scope string, _ *telegramConversation) bool {
+			return strings.HasPrefix(scope, scopePrefix)
+		})
 		s.st.Audit(ctx, link.UserID, "telegram.link", strconv.FormatInt(m.From.ID, 10), "")
 		return telegramText(language, "Account linked. Send a question or voice message. Low-security inputs run directly; Medium requires /confirm CODE; High blocks AI control. /unlink removes this connection."), nil
 	}
@@ -440,10 +452,28 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 			}
 		}
 		s.workflow.mu.Unlock()
+		scopePrefix := "telegram:" + bot + ":" + strconv.FormatInt(m.From.ID, 10) + ":"
+		s.workflow.clearTelegramHistory(func(scope string, _ *telegramConversation) bool {
+			return strings.HasPrefix(scope, scopePrefix)
+		})
 		return telegramText(language, "Account unlinked."), nil
 	}
+	if text == "/clear" {
+		scope := "telegram:" + bot + ":" + strconv.FormatInt(m.From.ID, 10) + ":" + binding.Generation
+		s.workflow.clearTelegramHistory(func(candidate string, conversation *telegramConversation) bool {
+			return candidate == scope && conversation.UserID == binding.UserID
+		})
+		s.workflow.mu.Lock()
+		for key, pending := range s.workflow.pending {
+			if pending.Scope == scope && pending.UserID == binding.UserID {
+				delete(s.workflow.pending, key)
+			}
+		}
+		s.workflow.mu.Unlock()
+		return telegramText(language, "Conversation cleared."), nil
+	}
 	if text == "/start" || text == "/help" {
-		return telegramText(language, "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. /unlink disconnects your account. Mention the device explicitly; conversation history is not retained."), nil
+		return telegramText(language, "Ask about devices, or request a change. Low-security inputs run directly. If any input is Medium, confirm or deny the whole action within 2 minutes using the buttons or /confirm CODE and /deny CODE. High-security inputs block the whole action. Admins can request automation drafts; use /save CODE to save disabled, or confirm an eligible rule with /confirm CODE or voice: confirm automation CODE. Conversation context expires after the configured inactivity window; /clear forgets it and cancels pending confirmations. /unlink disconnects your account."), nil
 	}
 	if m.Voice != nil {
 		if m.Voice.Size > 10<<20 || m.Voice.Duration > 120 {
@@ -473,7 +503,11 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 			if pending.UserID == binding.UserID && pending.Scope == scope && pending.TelegramCode != "" && pending.TelegramCode == code && time.Now().Before(pending.Until) {
 				delete(s.workflow.pending, key)
 				s.workflow.mu.Unlock()
-				return telegramText(language, "Request denied. No device commands were sent."), nil
+				reply := telegramText(language, "Request denied. No device commands were sent.")
+				if access, err := s.telegramAccessFingerprint(ctx, binding.UserID); err == nil {
+					s.rememberTelegramConversation(ctx, binding.UserID, scope, cfg, access, "The user denied the pending request.", reply)
+				}
+				return reply, nil
 			}
 		}
 		s.workflow.mu.Unlock()
@@ -514,9 +548,39 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 	if validChatLanguage(storedLanguage) || m.From.LanguageCode != "" {
 		ctx = context.WithValue(ctx, chatLanguageKey{}, language)
 	}
+	conversationMessage := strings.TrimSpace(text) != "" && !strings.HasPrefix(strings.TrimSpace(text), "/")
+	var access string
+	if conversationMessage || confirm != "" {
+		access, err = s.telegramAccessFingerprint(ctx, binding.UserID)
+		if err != nil {
+			return "", errors.New("could not check conversation permissions")
+		}
+	}
+	if confirm == "" && conversationMessage {
+		ctx = context.WithValue(ctx, telegramHistoryKey{}, s.workflow.telegramContext(binding.UserID, scope, cfg, access))
+	}
 	result, err := s.runAI(ctx, binding.UserID, scope, text, confirm)
 	if err != nil {
 		return "", err
+	}
+	if conversationMessage || confirm != "" {
+		message := text
+		if confirm != "" {
+			message = "The user explicitly confirmed or saved the pending request."
+		}
+		historyReply := result.Reply
+		if result.Confirmation != "" && len(result.Actions) != 0 {
+			actions, _ := json.Marshal(result.Actions)
+			historyReply += "\nPending device proposal (not executed): " + string(actions)
+		}
+		if result.RuleDraft != nil {
+			draftLanguage := language
+			if validChatLanguage(result.Language) {
+				draftLanguage = result.Language
+			}
+			historyReply += "\n" + describeRuleDraft(draftLanguage, *result.RuleDraft)
+		}
+		s.rememberTelegramConversation(ctx, binding.UserID, scope, cfg, access, message, historyReply)
 	}
 	if validChatLanguage(result.Language) {
 		language = result.Language
