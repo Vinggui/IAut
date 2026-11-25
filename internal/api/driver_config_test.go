@@ -110,6 +110,7 @@ func TestDriverConfigurationModesAndSecretProtection(t *testing.T) {
 		{"webpage", &driverv1.Configuration{Mode: driverv1.Configuration_MODE_WEBPAGE, WebpageUrl: "https://example.test/config"}, "webpage", false},
 		{"script URL", &driverv1.Configuration{Mode: driverv1.Configuration_MODE_WEBPAGE, WebpageUrl: "javascript:alert(1)"}, "", true},
 		{"URL credentials", &driverv1.Configuration{Mode: driverv1.Configuration_MODE_WEBPAGE, WebpageUrl: "https://user:pass@example.test/"}, "", true},
+		{"invalid local portal port", &driverv1.Configuration{Mode: driverv1.Configuration_MODE_FORM, LocalPortalPort: 65536}, "", true},
 		{"secret value", &driverv1.Configuration{Mode: driverv1.Configuration_MODE_FORM, Fields: []*driverv1.ConfigurationField{
 			{Key: "secret", Type: driverv1.ConfigurationField_TYPE_PASSWORD, Value: structpb.NewStringValue("secret")},
 		}}, "", true},
@@ -129,6 +130,41 @@ func TestDriverConfigurationModesAndSecretProtection(t *testing.T) {
 	_, cfg, err := s.driverConfiguration(context.Background(), "test")
 	if err != nil || cfg.Mode != "none" {
 		t.Fatalf("old driver: %+v %v", cfg, err)
+	}
+}
+
+func TestLocalPortalOnlyAdvertisedToLocalAdministrators(t *testing.T) {
+	client := &configClient{config: &driverv1.Configuration{Mode: driverv1.Configuration_MODE_FORM, LocalPortalPort: 8091}}
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := testEnv(t, New(st, auth.New(st, auth.Config{}), configurableDrivers{client}))
+	token := e.adminToken()
+	for _, tc := range []struct {
+		name, remoteAddr, tunnel string
+		wantPortal               bool
+	}{
+		{"loopback", "127.0.0.1:1234", "", true},
+		{"private", "192.168.1.20:1234", "", true},
+		{"public", "8.8.8.8:1234", "", false},
+		{"tunnel", "127.0.0.1:1234", "203.0.113.1", false},
+		{"invalid", "invalid", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/drivers/test/configuration", nil)
+			req.RemoteAddr = tc.remoteAddr
+			req.Header.Set("Authorization", "Bearer "+token)
+			if tc.tunnel != "" {
+				req.Header.Set("Cf-Connecting-Ip", tc.tunnel)
+			}
+			rec := httptest.NewRecorder()
+			e.h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"localPortalPort":8091`) != tc.wantPortal {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

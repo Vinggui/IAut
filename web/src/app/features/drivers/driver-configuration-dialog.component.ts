@@ -9,6 +9,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
 import { DriverInfo } from '../../core/models';
+import { apiBase } from '../../core/systems';
+import { AuthService } from '../../service/auth.service';
 
 type Value = string | number | boolean | null;
 interface Field {
@@ -26,6 +28,7 @@ interface Configuration {
   description?: string;
   fields?: Field[];
   webpageUrl?: string;
+  localPortalPort?: number;
 }
 interface FormField extends Field {
   control: FormControl<Value>;
@@ -45,6 +48,12 @@ interface FormField extends Field {
       }
       @if (config(); as c) {
         @if (c.description) { <p>{{ c.description }}</p> }
+        @if (portalUrl(); as url) {
+          <p>{{ 'drivers.portalWarning' | translate }}</p>
+          <a mat-stroked-button [href]="url" target="_blank" rel="noopener noreferrer" data-testid="driver-portal">
+            {{ 'drivers.openPortal' | translate }}
+          </a>
+        }
         @if (c.mode === 'none') {
           <p>{{ 'drivers.noConfiguration' | translate }}</p>
         } @else if (c.mode === 'webpage') {
@@ -101,6 +110,7 @@ export class DriverConfigurationDialogComponent {
   private readonly driver = inject<DriverInfo>(MAT_DIALOG_DATA);
   private readonly ref = inject(MatDialogRef<DriverConfigurationDialogComponent>);
   private readonly translate = inject(TranslateService);
+  private readonly auth = inject(AuthService);
   protected readonly config = signal<Configuration | null>(null);
   protected readonly fields = signal<FormField[]>([]);
   protected readonly loading = signal(true);
@@ -113,6 +123,18 @@ export class DriverConfigurationDialogComponent {
 
   private path(): string {
     return `/api/v1/drivers/${encodeURIComponent(this.driver.id)}/configuration`;
+  }
+
+  protected portalUrl(): string {
+    const port = this.config()?.localPortalPort;
+    if (!port || port < 1 || port > 65535 || !Number.isInteger(port) || this.auth.remoteRoute()) return '';
+    try {
+      const base = new URL(apiBase() || location.origin, location.origin);
+      if (base.protocol !== 'http:' && base.protocol !== 'https:') return '';
+      return `http://${base.hostname}:${port}/`;
+    } catch {
+      return '';
+    }
   }
 
   private async load(): Promise<void> {

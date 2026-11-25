@@ -132,6 +132,29 @@ func TestStateEventsUpdateCacheAndNotifySubscribers(t *testing.T) {
 	drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "ghost", IoId: "x", Value: "1"} // ignored
 }
 
+func TestMotionEventsUpdateInputAndNotifyEachTime(t *testing.T) {
+	h, drv, _ := start(t)
+	h.mu.Lock()
+	h.devices["d/lamp"].IOs = append(h.devices["d/lamp"].IOs, IO{ID: "detection", Type: "text"})
+	h.mu.Unlock()
+	ch, cancel := h.Subscribe()
+	defer cancel()
+	for i := 0; i < 2; i++ {
+		drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_MOTION, DeviceId: "lamp", IoId: "detection", Value: "person"}
+		select {
+		case e := <-ch:
+			if e.Kind != "state" || e.Device != "d/lamp" || e.IO != "detection" || e.Value != "person" {
+				t.Fatalf("%+v", e)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no motion event")
+		}
+	}
+	if d, _ := h.Get("d/lamp"); d.IOs[2].Value != "person" {
+		t.Fatalf("cache not updated: %+v", d.IOs[2])
+	}
+}
+
 func TestCommandValidationAndErrors(t *testing.T) {
 	h, drv, _ := start(t)
 	ctx := context.Background()

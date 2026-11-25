@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,11 +34,12 @@ type configurationField struct {
 }
 
 type driverConfiguration struct {
-	Mode        string               `json:"mode"`
-	Title       string               `json:"title,omitempty"`
-	Description string               `json:"description,omitempty"`
-	Fields      []configurationField `json:"fields,omitempty"`
-	WebpageURL  string               `json:"webpageUrl,omitempty"`
+	Mode            string               `json:"mode"`
+	Title           string               `json:"title,omitempty"`
+	Description     string               `json:"description,omitempty"`
+	Fields          []configurationField `json:"fields,omitempty"`
+	WebpageURL      string               `json:"webpageUrl,omitempty"`
+	LocalPortalPort uint32               `json:"localPortalPort,omitempty"`
 }
 
 func configurationMode(mode driverv1.Configuration_Mode) string {
@@ -100,6 +102,10 @@ func parseDriverConfiguration(in *driverv1.Configuration) (driverConfiguration, 
 	if len(out.Title) > 256 || len(out.Description) > 4096 || len(in.GetFields()) > 50 {
 		return out, errors.New("configuration exceeds limits")
 	}
+	if in.GetLocalPortalPort() > 65535 {
+		return out, errors.New("invalid local portal port")
+	}
+	out.LocalPortalPort = in.GetLocalPortalPort()
 	switch in.GetMode() {
 	case driverv1.Configuration_MODE_UNSPECIFIED, driverv1.Configuration_MODE_NONE:
 		out.Mode = "none"
@@ -171,6 +177,11 @@ func (s *Server) getDriverConfiguration(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(host)
+	if err != nil || ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) || viaTunnel(r) {
+		cfg.LocalPortalPort = 0
 	}
 	write(w, http.StatusOK, cfg)
 }

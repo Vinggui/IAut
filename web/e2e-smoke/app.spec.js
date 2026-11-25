@@ -399,7 +399,7 @@ test('drivers: configure a driver form and open an independent driver page', asy
     { id: 'form', name: 'Form driver', state: 'ready', restarts: 0, configurationMode: 'form' },
     { id: 'page', name: 'Page driver', state: 'ready', restarts: 0, configurationMode: 'webpage' },
   );
-  state.driverConfigs.form = { mode: 'form', title: 'Settings', fields: [
+  state.driverConfigs.form = { mode: 'form', title: 'Settings', localPortalPort: 8091, fields: [
     { key: 'host', label: 'Host', type: 'text', required: true, value: 'old' },
     { key: 'password', label: 'Password', type: 'password', required: false },
     { key: 'enabled', label: 'Enabled', type: 'checkbox', required: false, value: false },
@@ -412,6 +412,8 @@ test('drivers: configure a driver form and open an independent driver page', asy
   await expect(page.getByTestId('configure-dummy')).toHaveCount(0);
   await page.getByTestId('configure-form').click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('driver-portal')).toHaveAttribute('href', 'http://127.0.0.1:8091/');
+  await expect(dialog.getByTestId('driver-portal')).toHaveAttribute('rel', 'noopener noreferrer');
   await dialog.getByLabel('Host').fill('new-host');
   await dialog.getByLabel('Enabled').check();
   await dialog.getByLabel('Interval').fill('2.5');
@@ -420,6 +422,7 @@ test('drivers: configure a driver form and open an independent driver page', asy
   await expect(dialog).toHaveCount(0);
   expect(state.driverConfigSaved).toEqual([{ id: 'form', values: { host: 'new-host', enabled: true, interval: 2.5, choice: 'two' } }]);
   await page.getByTestId('configure-page').click();
+  await expect(dialog.getByTestId('driver-portal')).toHaveCount(0);
   await expect(dialog).toContainText('hosted by the driver');
   await page.context().route('https://driver.example/**', (route) => route.fulfill({ status: 200, body: 'Driver page' }));
   const popupPromise = page.waitForEvent('popup');
@@ -437,6 +440,19 @@ test('drivers: configuration is hidden from non-admins', async ({ page }) => {
   await page.goto('/drivers');
   await expect(page.getByTestId('drivers-list')).toBeVisible();
   await expect(page.getByTestId('configure-form')).toHaveCount(0);
+});
+
+test('drivers: portal uses the selected local kernel host', async ({ page }) => {
+  const state = await mockKernel(page, { standalone: true });
+  state.drivers.push({ id: 'zwave', state: 'ready', restarts: 0, configurationMode: 'form' });
+  state.driverConfigs.zwave = { mode: 'form', localPortalPort: 8091, fields: [] };
+  await page.addInitScript((home) => {
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: home, token: 'iaut_token' }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  }, HOME);
+  await page.goto('/drivers');
+  await page.getByTestId('configure-zwave').click();
+  await expect(page.getByTestId('driver-portal')).toHaveAttribute('href', 'http://home.test:8091/');
 });
 
 test('header: user badge is centered in the toolbar and opens its menu', async ({ page }, info) => {

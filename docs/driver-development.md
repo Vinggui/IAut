@@ -37,6 +37,10 @@ available.
   Unknown devices or IOs should return a failed status with an error. Publish
   state changes through `Subscribe` with the device ID, IO ID and value. If
   commands are asynchronous, accepted does not mean the device has completed.
+- Motion events may use `KIND_MOTION` with a declared input IO ID and a string
+  value. IAUT updates that input and delivers each event to state triggers, so
+  rules can match values such as `person` using equality. Events for unknown IOs
+  and unapproved devices do not trigger rules.
 - Advertise backup capability only when `PrepareBackup` can export to the
   supplied directory. `Shutdown` must finish its cleanup before the deadline.
 - The output IO's `ai_security_level` is a suggestion, not a permission grant.
@@ -83,6 +87,14 @@ securing, and applying changes from that page. It must be reachable by the
 user's browser; a loopback or LAN URL will generally not work remotely, and
 plain HTTP does not protect credentials. IAUT does not proxy or expose a
 driver's page through its remote tunnel.
+
+An optional `local_portal_port` on a configuration response adds a direct
+HTTP portal link alongside the configuration form. IAUT uses the host of the
+active local IAUT connection and the advertised port; zero disables the link.
+The link is offered only to administrators on local connections and does not
+proxy the application, authorize access, or provide HTTPS. The portal must be
+reachable from the browser and must protect itself. In particular, a service
+bound only to server loopback cannot be opened from another device.
 
 ## Driver database
 

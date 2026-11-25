@@ -243,7 +243,7 @@ func (h *Hub) listen(ctx context.Context, driverID string, c driverv1.DriverClie
 			return // sync() notices a dead driver and re-attaches
 		}
 		switch ev.GetKind() {
-		case driverv1.Event_KIND_STATE:
+		case driverv1.Event_KIND_STATE, driverv1.Event_KIND_MOTION:
 			key := driverID + "/" + ev.GetDeviceId()
 			if h.setValue(key, ev.GetIoId(), ev.GetValue()) {
 				h.publish(Event{Kind: "state", Device: key, IO: ev.GetIoId(), Value: ev.GetValue()})
