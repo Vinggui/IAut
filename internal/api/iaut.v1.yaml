@@ -51,6 +51,23 @@ security:
 # /pair and /connections/probe instead require a valid single-use invitation in their body.
 # A host-issued ten-minute bootstrap device credential permits local /system, /setup, /auth/login only.
 paths:
+  /services/{driver}/{service}/chat:
+    parameters:
+      - { name: driver, in: path, required: true, schema: { type: string } }
+      - { name: service, in: path, required: true, schema: { type: string } }
+    post:
+      summary: "Private chat with an approved service; requires service control permission"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [message], properties: { message: { type: string, maxLength: 4000 } } } } } }
+      responses: { "200": { description: "{reply}; not stored as device state or in audit detail" }, "403": { description: control permission required }, "502": { description: driver chat failed } }
+  /services:
+    get: { summary: "List approved services visible to this user", responses: { "200": { description: "Services with online and canControl flags" }, "502": { description: "Service discovery failed" } } }
+  /service-discoveries:
+    get: { summary: "List unapproved services (admin)", responses: { "200": { description: "Available services" }, "403": { description: "Admin only" } } }
+  /service-discoveries/{driver}/{service}:
+    parameters:
+      - { name: driver, in: path, required: true, schema: { type: string } }
+      - { name: service, in: path, required: true, schema: { type: string } }
+    post: { summary: "Approve a service (admin)", responses: { "204": { description: "Approved" }, "404": { description: "Service unavailable" }, "409": { description: "Already approved" } } }
   /healthz:
     get: { security: [{device: []}, {bearer: []}], summary: Authorized liveness probe, responses: { "200": { description: ok }, "401": { description: device_required } } }
   /system:
@@ -80,7 +97,7 @@ paths:
     delete: { summary: "Delete user (admin); the primary account is protected", responses: { "204": { description: ok }, "409": { description: "last admin, primary account, or unknown primary account" } } }
   /users/{id}/grants:
     get: { summary: "List grants (admin)", responses: { "200": { description: ok } } }
-    put: { summary: "Replace grants (admin). zone and device grants use read/control and are additive; device_override uses read/control/deny and replaces inherited access for that device. Admins retain full access and guests cannot control", responses: { "200": { description: ok }, "400": { description: invalid grant } } }
+    put: { summary: "Replace grants (admin). Zone and device grants use read/control and are additive; service grants independently use read/control; device_override replaces inherited device access. Admins retain full access and guests cannot control", responses: { "200": { description: ok }, "400": { description: invalid grant } } }
   /tokens:
     get: { summary: List own device tokens, responses: { "200": { description: ok } } }
     post: { summary: Create a device token (secret shown once), responses: { "201": { description: created } } }

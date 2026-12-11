@@ -1,4 +1,23 @@
 {
+	"services": {
+		"title": "Services",
+		"empty": "No services are available.",
+		"discover": "Discover services",
+		"pending": "Available services",
+		"noPending": "No services awaiting approval.",
+		"add": "Approve",
+		"permissions": "Service permissions"
+	},
+	"deviceChat": {
+		"open": "Open chat",
+		"privacy": "This conversation is private to your session. Depending on the driver's configuration, your message may be sent to an AI provider.",
+		"you": "You",
+		"assistant": "Assistant",
+		"working": "Working…",
+		"failed": "The task failed or its outcome is unknown. Check the emulator before retrying.",
+		"message": "Task",
+		"send": "Send"
+	},
 	"common": {
 		"loading": "Loading…",
 		"retry": "Retry",

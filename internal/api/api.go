@@ -539,7 +539,7 @@ func (s *Server) putGrants(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		return
 	}
 	for _, g := range gs {
-		if g.ScopeID == "" || !((g.Scope == "zone" || g.Scope == "device") && g.Level.Valid() ||
+		if g.ScopeID == "" || !((g.Scope == "zone" || g.Scope == "device" || g.Scope == "service") && g.Level.Valid() ||
 			g.Scope == "device_override" && (g.Level.Valid() || g.Level == store.LevelDeny)) {
 			fail(w, 400, "invalid grant")
 			return

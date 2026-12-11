@@ -1,4 +1,23 @@
 {
+	"services": {
+		"title": "Serviços",
+		"empty": "Nenhum serviço disponível.",
+		"discover": "Descobrir serviços",
+		"pending": "Serviços disponíveis",
+		"noPending": "Nenhum serviço aguardando aprovação.",
+		"add": "Aprovar",
+		"permissions": "Permissões dos serviços"
+	},
+	"deviceChat": {
+		"open": "Abrir conversa",
+		"privacy": "Esta conversa é privada da sua sessão. Dependendo da configuração do driver, sua mensagem pode ser enviada a um provedor de IA.",
+		"you": "Você",
+		"assistant": "Assistente",
+		"working": "Executando…",
+		"failed": "A tarefa falhou ou seu resultado é desconhecido. Verifique o emulador antes de tentar novamente.",
+		"message": "Tarefa",
+		"send": "Enviar"
+	},
 	"common": {
 		"loading": "Carregando…",
 		"retry": "Tentar novamente",

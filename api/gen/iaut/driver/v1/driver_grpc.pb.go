@@ -26,6 +26,8 @@ const (
 	Driver_Subscribe_FullMethodName          = "/iaut.driver.v1.Driver/Subscribe"
 	Driver_GetConfiguration_FullMethodName   = "/iaut.driver.v1.Driver/GetConfiguration"
 	Driver_ApplyConfiguration_FullMethodName = "/iaut.driver.v1.Driver/ApplyConfiguration"
+	Driver_DiscoverServices_FullMethodName   = "/iaut.driver.v1.Driver/DiscoverServices"
+	Driver_Chat_FullMethodName               = "/iaut.driver.v1.Driver/Chat"
 	Driver_PrepareBackup_FullMethodName      = "/iaut.driver.v1.Driver/PrepareBackup"
 	Driver_Shutdown_FullMethodName           = "/iaut.driver.v1.Driver/Shutdown"
 )
@@ -48,6 +50,11 @@ type DriverClient interface {
 	// Optional. Unimplemented means this driver has no configuration UI.
 	GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*Configuration, error)
 	ApplyConfiguration(ctx context.Context, in *ApplyConfigurationRequest, opts ...grpc.CallOption) (*ApplyConfigurationResponse, error)
+	// Optional. Lists services independently of physical devices.
+	DiscoverServices(ctx context.Context, in *DiscoverServicesRequest, opts ...grpc.CallOption) (*DiscoverServicesResponse, error)
+	// Optional private request/response interaction. Chat content must not be
+	// published as device state or logged by the kernel.
+	Chat(ctx context.Context, in *ChatRequest, opts ...grpc.CallOption) (*ChatResponse, error)
 	// PrepareBackup lets a driver flush/export its own state.
 	PrepareBackup(ctx context.Context, in *PrepareBackupRequest, opts ...grpc.CallOption) (*PrepareBackupResponse, error)
 	// Shutdown starts the driver's close cycle; it must return before the deadline.
@@ -141,6 +148,26 @@ func (c *driverClient) ApplyConfiguration(ctx context.Context, in *ApplyConfigur
 	return out, nil
 }
 
+func (c *driverClient) DiscoverServices(ctx context.Context, in *DiscoverServicesRequest, opts ...grpc.CallOption) (*DiscoverServicesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiscoverServicesResponse)
+	err := c.cc.Invoke(ctx, Driver_DiscoverServices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *driverClient) Chat(ctx context.Context, in *ChatRequest, opts ...grpc.CallOption) (*ChatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChatResponse)
+	err := c.cc.Invoke(ctx, Driver_Chat_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *driverClient) PrepareBackup(ctx context.Context, in *PrepareBackupRequest, opts ...grpc.CallOption) (*PrepareBackupResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PrepareBackupResponse)
@@ -179,6 +206,11 @@ type DriverServer interface {
 	// Optional. Unimplemented means this driver has no configuration UI.
 	GetConfiguration(context.Context, *GetConfigurationRequest) (*Configuration, error)
 	ApplyConfiguration(context.Context, *ApplyConfigurationRequest) (*ApplyConfigurationResponse, error)
+	// Optional. Lists services independently of physical devices.
+	DiscoverServices(context.Context, *DiscoverServicesRequest) (*DiscoverServicesResponse, error)
+	// Optional private request/response interaction. Chat content must not be
+	// published as device state or logged by the kernel.
+	Chat(context.Context, *ChatRequest) (*ChatResponse, error)
 	// PrepareBackup lets a driver flush/export its own state.
 	PrepareBackup(context.Context, *PrepareBackupRequest) (*PrepareBackupResponse, error)
 	// Shutdown starts the driver's close cycle; it must return before the deadline.
@@ -213,6 +245,12 @@ func (UnimplementedDriverServer) GetConfiguration(context.Context, *GetConfigura
 }
 func (UnimplementedDriverServer) ApplyConfiguration(context.Context, *ApplyConfigurationRequest) (*ApplyConfigurationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ApplyConfiguration not implemented")
+}
+func (UnimplementedDriverServer) DiscoverServices(context.Context, *DiscoverServicesRequest) (*DiscoverServicesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiscoverServices not implemented")
+}
+func (UnimplementedDriverServer) Chat(context.Context, *ChatRequest) (*ChatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Chat not implemented")
 }
 func (UnimplementedDriverServer) PrepareBackup(context.Context, *PrepareBackupRequest) (*PrepareBackupResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PrepareBackup not implemented")
@@ -360,6 +398,42 @@ func _Driver_ApplyConfiguration_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Driver_DiscoverServices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverServicesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).DiscoverServices(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_DiscoverServices_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).DiscoverServices(ctx, req.(*DiscoverServicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Driver_Chat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).Chat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_Chat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).Chat(ctx, req.(*ChatRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Driver_PrepareBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(PrepareBackupRequest)
 	if err := dec(in); err != nil {
@@ -426,6 +500,14 @@ var Driver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyConfiguration",
 			Handler:    _Driver_ApplyConfiguration_Handler,
+		},
+		{
+			MethodName: "DiscoverServices",
+			Handler:    _Driver_DiscoverServices_Handler,
+		},
+		{
+			MethodName: "Chat",
+			Handler:    _Driver_Chat_Handler,
 		},
 		{
 			MethodName: "PrepareBackup",

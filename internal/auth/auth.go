@@ -245,3 +245,22 @@ func (p *Principal) Can(deviceID, zoneID string, level store.Level) bool {
 }
 
 func (p *Principal) IsAdmin() bool { return p.User.Role == store.RoleAdmin }
+
+// CanService checks explicitly granted access independently of device and zone grants.
+func (p *Principal) CanService(key string, level store.Level) bool {
+	if !level.Valid() {
+		return false
+	}
+	if p.User.Role == store.RoleAdmin {
+		return true
+	}
+	if p.User.Role == store.RoleGuest && level == store.LevelControl {
+		return false
+	}
+	for _, g := range p.Grants {
+		if g.Scope == "service" && g.ScopeID == key && (g.Level == store.LevelControl || g.Level == level) {
+			return true
+		}
+	}
+	return false
+}

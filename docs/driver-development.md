@@ -46,6 +46,17 @@ available.
 - The output IO's `ai_security_level` is a suggestion, not a permission grant.
   Unspecified or unknown values default to Medium. Administrators may override
   the effective policy. See [AI security](../README.md#ai-assistant-optional).
+- A driver may advertise `CAPABILITY_SERVICES` and implement `DiscoverServices`
+  to offer services, separate from devices. Each service needs a stable,
+  driver-local ID, a name, and a supported kind (`chat`). Administrators approve
+  services on the Services page and may grant per-service read or control access.
+  Chat services implement `Chat` for a private request/response interaction.
+  The service must be approved and the caller must have control permission.
+  The kernel does not publish chat as device
+  state or include its content in audit details. Drivers must not publish
+  private messages through `Subscribe`, and should avoid logging them. The
+  client keeps its displayed conversation only while the dialog is open;
+  each request is independent and its outcome may be unknown after a timeout.
 
 ## Driver configuration interfaces
 

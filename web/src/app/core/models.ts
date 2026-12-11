@@ -14,6 +14,7 @@ export interface User {
 export type Grant =
   | { scope: 'zone'; scopeId: string; level: Level }
   | { scope: 'device'; scopeId: string; level: Level }
+  | { scope: 'service'; scopeId: string; level: Level }
   | { scope: 'device_override'; scopeId: string; level: Level | 'deny' };
 
 export interface Zone {
@@ -57,12 +58,23 @@ export interface Device {
   driverId: string;
   id: string;
   name: string;
+  domain?: string;
   icon?: string;
   online: boolean;
   zoneId?: string;
   canControl: boolean;
   aiEnabled?: boolean;
   ios: DeviceIO[];
+}
+
+export interface Service {
+  key: string;
+  name: string;
+  icon: string;
+  kind: string;
+  driverId: string;
+  online: boolean;
+  canControl: boolean;
 }
 
 export type BlockType = 'trigger.state' | 'trigger.time' | 'condition.state' | 'condition.ifelse' | 'action.command' | 'action.delay' | 'action.ai';

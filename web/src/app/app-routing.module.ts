@@ -13,6 +13,11 @@ const routes: Routes = [
     loadComponent: () => import('./features/devices/devices.component').then(m => m.DevicesComponent)
   },
   {
+    path: 'services',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/services/services.component').then(m => m.ServicesComponent)
+  },
+  {
     path: 'drivers',
     canActivate: [authGuard],
     loadComponent: () => import('./features/drivers/drivers.component').then(m => m.DriversComponent)

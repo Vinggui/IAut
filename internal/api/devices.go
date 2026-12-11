@@ -33,6 +33,10 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	m.HandleFunc("POST /api/v1/discoveries/{driver}/{device}", s.admin(s.acceptDiscovery))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
+	m.HandleFunc("GET /api/v1/services", s.authed(s.listServices))
+	m.HandleFunc("GET /api/v1/service-discoveries", s.admin(s.serviceDiscoveries))
+	m.HandleFunc("POST /api/v1/service-discoveries/{driver}/{service}", s.admin(s.acceptService))
+	m.HandleFunc("POST /api/v1/services/{driver}/{service}/chat", s.authed(s.serviceChat))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/ai-security", s.admin(s.setInputAISecurity))
 	m.HandleFunc("GET /api/v1/events", s.authed(s.events))
 	return s
@@ -102,7 +106,7 @@ func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]devic
 		if err != nil {
 			return nil, err
 		}
-		d.IOs = append([]devices.IO(nil), d.IOs...)
+		d.IOs = append([]devices.IO{}, d.IOs...)
 		for i := range d.IOs {
 			d.IOs[i].AISuggestedLevel = devices.NormalizeAISecurity(d.IOs[i].AISecurityLevel)
 			if level, ok := levels[d.IOs[i].ID]; ok {

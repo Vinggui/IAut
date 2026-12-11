@@ -92,9 +92,9 @@ const (
 
 func (l Level) Valid() bool { return l == LevelRead || l == LevelControl }
 
-// Grant gives access to a zone or device, or overrides all other access to a device.
+// Grant gives access to a zone, device or service, or overrides access to a device.
 type Grant struct {
-	Scope   string `json:"scope"` // "zone", "device", or "device_override"
+	Scope   string `json:"scope"` // "zone", "device", "device_override", or "service"
 	ScopeID string `json:"scopeId"`
 	Level   Level  `json:"level"`
 }

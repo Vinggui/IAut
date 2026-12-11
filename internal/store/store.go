@@ -175,6 +175,25 @@ var migrations = []string{
 		data TEXT NOT NULL DEFAULT '',
 		revision INTEGER NOT NULL DEFAULT 0
 	);`,
+	`CREATE TABLE grants_new (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		scope TEXT NOT NULL CHECK (scope IN ('zone','device','device_override','service')),
+		scope_id TEXT NOT NULL,
+		level TEXT NOT NULL CHECK (
+			(scope IN ('zone','device','service') AND level IN ('read','control')) OR
+			(scope = 'device_override' AND level IN ('read','control','deny'))
+		),
+		PRIMARY KEY (user_id, scope, scope_id)
+	);
+	INSERT INTO grants_new SELECT user_id,scope,scope_id,level FROM grants;
+	DROP TABLE grants;
+	ALTER TABLE grants_new RENAME TO grants;
+	CREATE TABLE accepted_services (
+		service_key TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		icon TEXT NOT NULL,
+		kind TEXT NOT NULL
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -8,7 +8,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { Device, Grant, Level, User, Zone } from '../../core/models';
+import { Device, Grant, Level, Service, User, Zone } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 
 type Choice = 'none' | Level;
@@ -79,6 +79,18 @@ type OverrideChoice = 'inherit' | Level | 'deny';
             </div>
           }
         </div>
+        <h3>{{ 'services.permissions' | translate }}</h3>
+        @for (service of serviceRows(); track service.key) {
+          <div class="row">
+            <span>{{ service.name }} · {{ service.key }}</span>
+            <mat-button-toggle-group [value]="serviceChoices()[service.key] ?? 'none'"
+              (change)="setService(service.key, $event.value)" [attr.aria-label]="service.name" hideSingleSelectionIndicator>
+              <mat-button-toggle value="none">{{ 'users.access.none' | translate }}</mat-button-toggle>
+              <mat-button-toggle value="read">{{ 'users.access.read' | translate }}</mat-button-toggle>
+              <mat-button-toggle value="control" [disabled]="user.role === 'guest'">{{ 'users.access.control' | translate }}</mat-button-toggle>
+            </mat-button-toggle-group>
+          </div>
+        }
         @if (saveError()) {
           <p class="error" role="alert">{{ saveError()! | translate }}</p>
         }
@@ -112,6 +124,14 @@ export class GrantsDialogComponent {
 
   protected readonly zones = signal<Zone[]>([]);
   private readonly devices = signal<Device[]>([]);
+  private readonly services = signal<Service[]>([]);
+  protected readonly serviceChoices = signal<Record<string, Choice>>({});
+  protected readonly serviceRows = computed(() => {
+    const services = this.services();
+    const keys = new Set(services.map((service) => service.key));
+    return [...services.map((service) => ({ key: service.key, name: service.name })),
+      ...Object.keys(this.serviceChoices()).filter((key) => !keys.has(key)).map((key) => ({ key, name: key }))];
+  });
   protected readonly choices = signal<Record<string, Choice>>({});
   protected readonly overrides = signal<Record<string, OverrideChoice>>({});
   private readonly deviceGrants = signal<Grant[]>([]);
@@ -140,13 +160,18 @@ export class GrantsDialogComponent {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const [zones, devices, grants] = await Promise.all([
+      const [zones, devices, services, grants] = await Promise.all([
         firstValueFrom(this.http.get<Zone[]>('/api/v1/zones')),
         firstValueFrom(this.http.get<Device[]>('/api/v1/devices')),
+        firstValueFrom(this.http.get<Service[]>('/api/v1/services')),
         firstValueFrom(this.http.get<Grant[]>(`/api/v1/users/${this.user.id}/grants`)),
       ]);
       this.zones.set(zones);
       this.devices.set(devices);
+      this.services.set(services);
+      const serviceChoices: Record<string, Choice> = {};
+      for (const grant of grants) if (grant.scope === 'service') serviceChoices[grant.scopeId] = grant.level;
+      this.serviceChoices.set(serviceChoices);
       this.deviceGrants.set(grants.filter((g) => g.scope === 'device'));
       const map: Record<string, Choice> = {};
       for (const g of grants.filter((x) => x.scope === 'zone')) {
@@ -169,6 +194,10 @@ export class GrantsDialogComponent {
     this.choices.update((c) => ({ ...c, [zoneId]: choice }));
   }
 
+  protected setService(key: string, choice: Choice): void {
+    this.serviceChoices.update((choices) => ({ ...choices, [key]: choice }));
+  }
+
   protected legacyGrant(key: string): Grant | undefined {
     return this.deviceGrants().find((grant) => grant.scopeId === key);
   }
@@ -185,6 +214,9 @@ export class GrantsDialogComponent {
     this.saving.set(true);
     this.saveError.set(null);
     const grants: Grant[] = [...this.deviceGrants()];
+    for (const [scopeId, level] of Object.entries(this.serviceChoices())) {
+      if (level !== 'none') grants.push({ scope: 'service', scopeId, level });
+    }
     for (const [scopeId, level] of Object.entries(this.choices())) {
       if (level !== 'none') grants.push({ scope: 'zone', scopeId, level });
     }
