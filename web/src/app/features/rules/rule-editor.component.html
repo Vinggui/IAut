@@ -44,11 +44,18 @@
       <p class="hint">{{ 'rules.assistantUnavailable' | translate }}</p>
     }
 
-    <div class="palette" role="toolbar" [attr.aria-label]="'rules.palette' | translate">
-      @for (b of blocks(); track b.type) {
-        <button mat-stroked-button type="button" (click)="addBlock(b.type)" [attr.data-testid]="'add-' + b.type">
-          <mat-icon>{{ b.icon }}</mat-icon>{{ label(b.type) | translate }}
-        </button>
+    <div class="palette" role="group" [attr.aria-label]="'rules.palette' | translate">
+      @for (group of blockGroups(); track group.category) {
+        <section class="palette-group" [attr.aria-label]="('rules.category_' + group.category) | translate" [attr.data-testid]="'palette-' + group.category">
+          <h2>{{ ('rules.category_' + group.category) | translate }}</h2>
+          <div class="palette-buttons">
+            @for (b of group.blocks; track b.type) {
+              <button mat-stroked-button type="button" (click)="addBlock(b.type)" [attr.data-testid]="'add-' + b.type">
+                <mat-icon>{{ b.icon }}</mat-icon>{{ label(b.type) | translate }}
+              </button>
+            }
+          </div>
+        </section>
       }
     </div>
 

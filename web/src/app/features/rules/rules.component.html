@@ -16,31 +16,78 @@
       <p>{{ 'rules.loadFailed' | translate }}</p>
       <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
     </div>
-  } @else if (rules().length === 0) {
-    <div class="empty" data-testid="rules-empty">
-      <mat-icon>account_tree</mat-icon>
-      <p>{{ 'rules.empty' | translate }}</p>
-    </div>
   } @else {
-    <div class="card-grid" data-testid="rules-list">
-      @for (r of rules(); track r.id) {
-        <mat-card appearance="outlined" [attr.data-testid]="'rule-' + r.id">
-          <mat-card-header>
-            <mat-card-title>{{ r.name }}</mat-card-title>
-            <mat-card-subtitle>{{ 'rules.blocks' | translate: { count: r.graph.nodes.length } }}</mat-card-subtitle>
-          </mat-card-header>
-          <mat-card-actions class="actions">
-            <mat-slide-toggle [checked]="r.enabled" [disabled]="busy() === r.id" (change)="toggle(r, $event.checked)" [attr.aria-label]="'rules.enabled' | translate">
-              {{ 'rules.enabled' | translate }}
-            </mat-slide-toggle>
-            <span class="spacer"></span>
-            <a mat-button [routerLink]="['/rules', r.id]" data-testid="rule-edit"><mat-icon>edit</mat-icon>{{ 'rules.edit' | translate }}</a>
-            <button mat-button type="button" [disabled]="busy() === r.id" (click)="remove(r)" data-testid="rule-delete">
-              <mat-icon>delete</mat-icon>{{ 'common.delete' | translate }}
+    <form class="folder-form" (ngSubmit)="addFolder()">
+      <mat-form-field subscriptSizing="dynamic">
+        <mat-label>{{ 'rules.folderName' | translate }}</mat-label>
+        <input matInput [formControl]="folderName" maxlength="80" data-testid="folder-name" />
+      </mat-form-field>
+      <button mat-flat-button type="submit" [disabled]="folderBusy() || folderName.invalid || !folderName.value.trim()" data-testid="folder-add">
+        <mat-icon>create_new_folder</mat-icon>{{ 'rules.addFolder' | translate }}
+      </button>
+    </form>
+
+    @if (rules().length === 0 && folders().length === 0) {
+      <div class="empty" data-testid="rules-empty">
+        <mat-icon>account_tree</mat-icon>
+        <p>{{ 'rules.empty' | translate }}</p>
+      </div>
+    } @else {
+      <div data-testid="rules-list">
+        @if (rulesIn('').length > 0) {
+          @if (folders().length > 0) {
+            <h2>{{ 'rules.unfiled' | translate }}</h2>
+          }
+          <ng-container *ngTemplateOutlet="ruleCards; context: { $implicit: rulesIn('') }" />
+        }
+        @for (folder of folders(); track folder.id) {
+          <div class="folder" [attr.data-testid]="'folder-' + folder.id">
+            <details open>
+              <summary>
+                <mat-icon class="folder-chevron" aria-hidden="true">chevron_right</mat-icon>
+                <mat-icon aria-hidden="true">folder</mat-icon>
+                <span class="folder-name" [attr.title]="folder.name">{{ folder.name }}</span>
+                <span>({{ rulesIn(folder.id).length }})</span>
+              </summary>
+              @if (rulesIn(folder.id).length === 0) {
+                <p>{{ 'rules.folderEmpty' | translate }}</p>
+              } @else {
+                <ng-container *ngTemplateOutlet="ruleCards; context: { $implicit: rulesIn(folder.id) }" />
+              }
+            </details>
+            <button mat-button class="folder-manage" type="button" [disabled]="folderBusy() || busy() !== null" (click)="manageFolder(folder)"
+              [attr.aria-label]="'rules.manageFolderNamed' | translate: { name: folder.name }" data-testid="folder-manage">
+              <mat-icon>settings</mat-icon>{{ 'rules.manageFolder' | translate }}
             </button>
-          </mat-card-actions>
-        </mat-card>
-      }
-    </div>
+          </div>
+        }
+      </div>
+    }
   }
 </section>
+
+<ng-template #ruleCards let-items>
+  <div class="card-grid">
+    @for (r of items; track r.id) {
+      <mat-card appearance="outlined" [attr.data-testid]="'rule-' + r.id">
+        <div class="rule-header">
+          <div class="rule-heading">
+            <mat-card-title [attr.title]="r.name">{{ r.name }}</mat-card-title>
+            <mat-card-subtitle>{{ 'rules.blocks' | translate: { count: r.graph.nodes.length } }}</mat-card-subtitle>
+          </div>
+          <div class="rule-buttons">
+            <a mat-icon-button [routerLink]="['/rules', r.id]" [attr.aria-label]="'rules.edit' | translate" [attr.title]="'rules.edit' | translate" data-testid="rule-edit"><mat-icon>edit</mat-icon></a>
+            <button mat-icon-button type="button" [disabled]="busy() !== null || folderBusy()" (click)="remove(r)" [attr.aria-label]="'common.delete' | translate" [attr.title]="'common.delete' | translate" data-testid="rule-delete">
+              <mat-icon>delete</mat-icon>
+            </button>
+          </div>
+        </div>
+        <mat-card-actions class="actions">
+          <mat-slide-toggle [checked]="r.enabled" [disabled]="busy() !== null || folderBusy()" (change)="toggle(r, $event.checked)" [attr.aria-label]="'rules.enabled' | translate">
+            {{ 'rules.enabled' | translate }}
+          </mat-slide-toggle>
+        </mat-card-actions>
+      </mat-card>
+    }
+  </div>
+</ng-template>

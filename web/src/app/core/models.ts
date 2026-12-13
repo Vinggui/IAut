@@ -105,6 +105,12 @@ export interface Rule {
   enabled: boolean;
   graph: RuleGraph;
   updatedAt: number;
+  folderId?: string;
+}
+
+export interface RuleFolder {
+  id: string;
+  name: string;
 }
 
 export interface RuleStep {

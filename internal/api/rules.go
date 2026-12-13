@@ -25,6 +25,11 @@ func (s *Server) SetRules(e RuleEngine) *Server {
 	e.SetAIGuard(s.guardAIRule)
 	m := s.mux
 	m.HandleFunc("GET /api/v1/rules", s.admin(s.listRules))
+	m.HandleFunc("GET /api/v1/rule-folders", s.admin(s.listRuleFolders))
+	m.HandleFunc("POST /api/v1/rule-folders", s.admin(s.createRuleFolder))
+	m.HandleFunc("PATCH /api/v1/rule-folders/{id}", s.admin(s.renameRuleFolder))
+	m.HandleFunc("DELETE /api/v1/rule-folders/{id}", s.admin(s.deleteRuleFolder))
+	m.HandleFunc("PUT /api/v1/rules/{id}/folder", s.admin(s.setRuleFolder))
 	m.HandleFunc("POST /api/v1/rules", s.admin(s.createRule))
 	m.HandleFunc("PUT /api/v1/rules/{id}", s.admin(s.updateRule))
 	m.HandleFunc("DELETE /api/v1/rules/{id}", s.admin(s.deleteRule))

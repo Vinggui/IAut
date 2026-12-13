@@ -74,6 +74,53 @@ func TestRulesAdminCRUDValidationAndDryRun(t *testing.T) {
 	}
 }
 
+func TestRuleFoldersOrganizeWithoutChangingRules(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "kid", "password": "password1", "role": "user"})
+	user := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "kid", "password": "password1"})["token"].(string)
+	e.expect(403, "GET", "/api/v1/rule-folders", user, nil)
+	e.expect(403, "POST", "/api/v1/rule-folders", user, map[string]string{"name": "Home"})
+	e.expect(400, "POST", "/api/v1/rule-folders", admin, map[string]string{"name": "  "})
+	folder := e.expect(201, "POST", "/api/v1/rule-folders", admin, map[string]string{"name": " Home "})
+	id := folder["id"].(string)
+	if folder["name"] != "Home" {
+		t.Fatal(folder)
+	}
+	e.expect(409, "POST", "/api/v1/rule-folders", admin, map[string]string{"name": "home"})
+	rule := e.expect(201, "POST", "/api/v1/rules", admin, map[string]any{"name": "Lamp", "enabled": true, "graph": jsonRaw(apiRule)})
+	ruleID := rule["id"].(string)
+	path := "/api/v1/rules/" + ruleID + "/folder"
+	e.expect(403, "PUT", path, user, map[string]string{"folderId": id})
+	e.expect(400, "PUT", path, admin, map[string]string{})
+	e.expect(404, "PUT", path, admin, map[string]string{"folderId": "missing"})
+	e.expect(404, "PUT", "/api/v1/rules/missing/folder", admin, map[string]string{"folderId": ""})
+	e.expect(204, "PUT", path, admin, map[string]string{"folderId": id})
+	listed := e.expectList(admin, "/api/v1/rules")[0].(map[string]any)
+	if listed["folderId"] != id || listed["enabled"] != true || listed["updatedAt"] != rule["updatedAt"] {
+		t.Fatalf("moving changed rule: %v", listed)
+	}
+	update := map[string]any{"name": "Lamp renamed", "enabled": true, "graph": jsonRaw(apiRule)}
+	if got := e.expect(200, "PUT", "/api/v1/rules/"+ruleID, admin, update); got["folderId"] != id {
+		t.Fatalf("editing lost folder: %v", got)
+	}
+	e.expect(200, "PATCH", "/api/v1/rule-folders/"+id, admin, map[string]string{"name": "Evening"})
+	e.expect(204, "PUT", path, admin, map[string]string{"folderId": ""})
+	if got := e.expectList(admin, "/api/v1/rules")[0].(map[string]any); got["folderId"] != nil {
+		t.Fatalf("unfile: %v", got)
+	}
+	e.expect(204, "PUT", path, admin, map[string]string{"folderId": id})
+	e.expect(204, "DELETE", "/api/v1/rule-folders/"+id, admin, nil)
+	got := e.expectList(admin, "/api/v1/rules")[0].(map[string]any)
+	if got["folderId"] != nil || got["enabled"] != true || got["name"] != "Lamp renamed" {
+		t.Fatalf("folder deletion changed rule: %v", got)
+	}
+	e.expect(404, "DELETE", "/api/v1/rule-folders/"+id, admin, nil)
+	if got := e.expectList(admin, "/api/v1/rule-folders"); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestAdditionalAdminHasAutomationAccessAndCannotDeletePrimary(t *testing.T) {
 	e := newRulesEnv(t)
 	primary := e.adminToken()

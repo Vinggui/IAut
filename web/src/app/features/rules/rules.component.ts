@@ -1,24 +1,29 @@
 import { HttpClient } from '@angular/common/http';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { Rule } from '../../core/models';
+import { Rule, RuleFolder } from '../../core/models';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
+import { RuleFolderDialogComponent } from './rule-folder-dialog.component';
 
 @Component({
   selector: 'app-rules',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MatButtonModule, MatCardModule, MatIconModule, MatSlideToggleModule, TranslateModule, SkeletonComponent],
+  imports: [NgTemplateOutlet, FormsModule, ReactiveFormsModule, RouterLink, MatButtonModule, MatCardModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSlideToggleModule, TranslateModule, SkeletonComponent],
   templateUrl: './rules.component.html',
   styleUrl: './rules.component.scss',
 })
@@ -27,8 +32,12 @@ export class RulesComponent {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
+  private readonly fb = inject(FormBuilder).nonNullable;
 
   protected readonly rules = signal<Rule[]>([]);
+  protected readonly folders = signal<RuleFolder[]>([]);
+  protected readonly folderName = this.fb.control('', [Validators.required, Validators.maxLength(80)]);
+  protected readonly folderBusy = signal(false);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly busy = signal<string | null>(null);
@@ -41,12 +50,48 @@ export class RulesComponent {
     this.loading.set(true);
     this.failed.set(false);
     try {
-      this.rules.set(await firstValueFrom(this.http.get<Rule[]>('/api/v1/rules')));
+      const [rules, folders] = await Promise.all([
+        firstValueFrom(this.http.get<Rule[]>('/api/v1/rules')),
+        firstValueFrom(this.http.get<RuleFolder[]>('/api/v1/rule-folders')),
+      ]);
+      this.rules.set(rules);
+      this.folders.set(folders);
     } catch {
       this.failed.set(true);
     } finally {
       this.loading.set(false);
     }
+  }
+
+  protected rulesIn(folderId: string): Rule[] {
+    return this.rules().filter((rule) => this.visibleFolderId(rule) === folderId);
+  }
+
+  protected visibleFolderId(rule: Rule): string {
+    return this.folders().some((folder) => folder.id === rule.folderId) ? rule.folderId || '' : '';
+  }
+
+  protected async addFolder(): Promise<void> {
+    const name = this.folderName.value.trim();
+    if (!name || this.folderName.invalid || this.folderBusy()) return;
+    this.folderBusy.set(true);
+    try {
+      const folder = await firstValueFrom(this.http.post<RuleFolder>('/api/v1/rule-folders', { name }));
+      this.folders.update((folders) => [...folders, folder].sort((a, b) => a.name.localeCompare(b.name)));
+      this.folderName.reset('');
+    } catch (e) {
+      this.notify(errorKey(e));
+    } finally {
+      this.folderBusy.set(false);
+    }
+  }
+
+  protected manageFolder(folder: RuleFolder): void {
+    this.dialog.open(RuleFolderDialogComponent, {
+      data: { folder, rules: this.rules, folders: this.folders },
+      width: '36rem',
+      maxWidth: '95vw',
+    });
   }
 
   protected async toggle(r: Rule, enabled: boolean): Promise<void> {

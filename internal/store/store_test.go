@@ -279,6 +279,80 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 	}
 }
 
+func TestRuleFoldersPersistAndDeleteOnlyMetadata(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "folders.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := s.CreateRule(ctx, Rule{Name: "Lamp", Enabled: true, Graph: []byte(`{"nodes":[]}`), AIGuarded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := s.CreateRuleFolder(ctx, "Lights")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRuleFolder(ctx, rule.ID, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.GetRule(ctx, rule.ID)
+	if err != nil || got.FolderID != folder.ID || !got.Enabled || !got.AIGuarded || got.UpdatedAt != rule.UpdatedAt {
+		t.Fatalf("reopened rule: %+v %v", got, err)
+	}
+	if err := s.DeleteRuleFolder(ctx, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetRule(ctx, rule.ID)
+	if err != nil || got.FolderID != "" || !got.Enabled || !got.AIGuarded || got.UpdatedAt != rule.UpdatedAt || string(got.Graph) != string(rule.Graph) {
+		t.Fatalf("rule after folder deletion: %+v %v", got, err)
+	}
+}
+
+func TestRuleFolderMigrationPreservesExistingRules(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	for i, migration := range migrations[:len(migrations)-1] {
+		if _, err := db.Exec(migration); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO rules(id,name,enabled,graph,created_by,updated_at,ai_guarded) VALUES ('old','Lamp',1,'{}','owner',42,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.GetRule(ctx, "old")
+	if err != nil || got.FolderID != "" || !got.Enabled || !got.AIGuarded || got.UpdatedAt != 42 || string(got.Graph) != "{}" || got.CreatedBy != "owner" {
+		t.Fatalf("migrated rule: %+v %v", got, err)
+	}
+}
+
 func TestDeviceOverrideMigrationPreservesGrants(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "old.db")

@@ -35,7 +35,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     pairedDevices: [
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
-    rules: [], saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
+    rules: [], ruleFolders: [], ruleMoveStatus: 204, saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
     commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
     discoveries: [], discoveryAdds: [], discoveryStatus: 200,
     drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
@@ -270,6 +270,29 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 200, state.aiReply);
     }
     if (path === '/rules' && m === 'GET') return send(route, 200, state.rules);
+    if (path === '/rule-folders' && m === 'GET') return send(route, 200, state.ruleFolders);
+    if (path === '/rule-folders' && m === 'POST') {
+      const folder = { id: 'f' + (state.ruleFolders.length + 1), name: body.name };
+      state.ruleFolders.push(folder);
+      return send(route, 201, folder);
+    }
+    if (path.startsWith('/rule-folders/') && m === 'PATCH') {
+      const folder = state.ruleFolders.find((f) => f.id === path.split('/')[2]);
+      folder.name = body.name;
+      return send(route, 200, folder);
+    }
+    if (path.startsWith('/rule-folders/') && m === 'DELETE') {
+      const id = path.split('/')[2];
+      state.ruleFolders = state.ruleFolders.filter((f) => f.id !== id);
+      state.rules = state.rules.map((r) => r.folderId === id ? { ...r, folderId: '' } : r);
+      return send(route, 204, null);
+    }
+    if (/^\/rules\/[^/]+\/folder$/.test(path) && m === 'PUT') {
+      if (state.ruleMoveStatus !== 204) return send(route, state.ruleMoveStatus, { error: 'move failed' });
+      const rule = state.rules.find((r) => r.id === path.split('/')[2]);
+      rule.folderId = body.folderId;
+      return send(route, 204, null);
+    }
     if (path === '/rules/draft' && m === 'POST') {
       state.draftRequests.push(body);
       return state.ruleDraftError
@@ -1719,6 +1742,137 @@ test('rules list shows rules, toggles enabled and deletes with confirmation', as
   await page.getByTestId('rule-delete').click();
   await page.getByRole('button', { name: /^Delete$/ }).last().click();
   await expect(page.getByTestId('rules-empty')).toBeVisible();
+});
+
+test('rules: folder and rule actions stay aligned with long names', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ruleFolders = [{ id: 'f1', name: 'A very long folder name that should not overlap the management button' }];
+  state.rules = [{ ...structuredClone(demoRule), name: 'A very long automation name that should not overlap its action buttons', folderId: 'f1' }];
+  await seedSession(page);
+  await page.goto('/rules');
+  const folder = page.getByTestId('folder-f1');
+  const summary = folder.locator('summary');
+  const manage = folder.getByTestId('folder-manage');
+  const name = folder.locator('.folder-name');
+  const rule = folder.getByTestId('rule-r1');
+  const title = rule.locator('mat-card-title');
+  const edit = rule.getByTestId('rule-edit');
+  const remove = rule.getByTestId('rule-delete');
+  await expect(rule).toBeVisible();
+  const [summaryBox, manageBox, nameBox, titleBox, editBox, removeBox] = await Promise.all(
+    [summary, manage, name, title, edit, remove].map((element) => element.boundingBox()),
+  );
+  expect(Math.abs(summaryBox.y + summaryBox.height / 2 - manageBox.y - manageBox.height / 2)).toBeLessThan(2);
+  expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(manageBox.x);
+  expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(editBox.x);
+  expect(editBox.x).toBeLessThan(removeBox.x);
+  expect(Math.abs(titleBox.y - editBox.y)).toBeLessThan(16);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await summary.click();
+  await expect(rule).toBeHidden();
+  await manage.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(rule).toBeHidden();
+});
+
+test('rules: folders organize rules without deleting or disabling them', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.rules = [{ ...structuredClone(demoRule), enabled: true }];
+  await seedSession(page);
+  await page.goto('/rules');
+  await page.getByTestId('folder-name').fill('Evening');
+  await page.getByTestId('folder-add').click();
+  await expect.poll(() => state.ruleFolders).toEqual([{ id: 'f1', name: 'Evening' }]);
+  const folder = page.getByTestId('folder-f1');
+  await expect(folder).toContainText('Evening');
+  await expect(folder).toContainText('This folder has no rules.');
+  await expect(page.getByTestId('rule-r1').locator('select')).toHaveCount(0);
+  await expect(folder.getByRole('button')).toHaveCount(1);
+  await expect(page.getByTestId('unfiled-add-rule')).toHaveCount(0);
+  await folder.getByTestId('folder-manage').click();
+  const modal = page.getByRole('dialog');
+  const deleteFolder = modal.getByTestId('folder-delete');
+  const close = modal.getByRole('button', { name: 'Close' });
+  const [deleteBox, closeBox, actionsBox] = await Promise.all(
+    [deleteFolder, close, deleteFolder.locator('..')].map((element) => element.boundingBox()),
+  );
+  expect(deleteBox.x - actionsBox.x).toBeLessThanOrEqual(32);
+  expect(actionsBox.x + actionsBox.width - closeBox.x - closeBox.width).toBeLessThanOrEqual(32);
+  const [deleteColor, errorColor] = await deleteFolder.evaluate((button) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--mat-sys-error)';
+    button.appendChild(probe);
+    const colors = [getComputedStyle(button).color, getComputedStyle(probe).color];
+    probe.remove();
+    return colors;
+  });
+  expect(deleteColor).toBe(errorColor);
+  await expect(modal).toContainText('This folder has no rules.');
+  await expect(modal.getByTestId('folder-choice-r1').locator('..')).toContainText('From: Unfiled');
+  await modal.getByTestId('folder-choice-r1').click();
+  await expect(modal.getByTestId('folder-remove-r1')).toBeVisible();
+  await expect(modal).toContainText('No other rules to add.');
+  await modal.getByRole('button', { name: 'Close' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(folder.getByTestId('rule-r1')).toBeVisible();
+  await page.reload();
+  await expect(folder.getByTestId('rule-r1')).toBeVisible();
+  await page.getByTestId('folder-name').fill('Other');
+  await page.getByTestId('folder-add').click();
+  const other = page.getByTestId('folder-f2');
+  await other.getByTestId('folder-manage').click();
+  await expect(modal.getByTestId('folder-choice-r1').locator('..')).toContainText('From: Evening');
+  await modal.getByTestId('folder-choice-r1').click();
+  await expect(modal.getByTestId('folder-remove-r1')).toBeVisible();
+  state.ruleMoveStatus = 500;
+  await modal.getByTestId('folder-remove-r1').click();
+  await expect(modal.getByRole('alert')).toContainText('Something went wrong');
+  await expect(modal.getByTestId('folder-remove-r1')).toBeVisible();
+  state.ruleMoveStatus = 204;
+  await modal.getByTestId('folder-remove-r1').click();
+  await expect(modal.getByTestId('folder-choice-r1').locator('..')).toContainText('From: Unfiled');
+  await modal.getByRole('button', { name: 'Close' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(folder.getByTestId('rule-r1')).toHaveCount(0);
+  await expect(other.getByTestId('rule-r1')).toHaveCount(0);
+  await expect(page.getByTestId('rule-r1')).toBeVisible();
+  state.ruleMoveStatus = 500;
+  await folder.getByTestId('folder-manage').click();
+  await modal.getByTestId('folder-choice-r1').click();
+  await expect(modal.getByRole('alert')).toContainText('Something went wrong');
+  await expect(modal.getByTestId('folder-choice-r1')).toBeVisible();
+  state.ruleMoveStatus = 204;
+  await modal.getByTestId('folder-choice-r1').click();
+  await expect(modal.getByTestId('folder-remove-r1')).toBeVisible();
+  await modal.getByTestId('folder-edit-name').fill('Lights');
+  await modal.getByRole('button', { name: 'Rename folder' }).click();
+  await expect(modal.getByRole('heading', { name: 'Manage folder: Lights' })).toBeVisible();
+  await modal.getByTestId('folder-delete').click();
+  await expect(page.getByRole('dialog').last()).toContainText('continue to run as before');
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel' }).click();
+  await expect(modal.getByTestId('folder-remove-r1')).toBeVisible();
+  await modal.getByTestId('folder-delete').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(folder).toHaveCount(0);
+  await expect(page.getByTestId('rule-r1').getByRole('switch')).toBeChecked();
+  expect(state.rules[0].enabled).toBe(true);
+});
+
+test('rule editor: palette groups trigger, condition and action blocks', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', localConfigured: true, connected: true, local: { endpoint: 'http://127.0.0.1:11434', model: 'qwen' } };
+  await seedSession(page);
+  await page.goto('/rules/new');
+  const triggers = page.getByTestId('palette-trigger');
+  const conditions = page.getByTestId('palette-condition');
+  const actions = page.getByTestId('palette-action');
+  await expect(triggers).toContainText('Triggers');
+  await expect(conditions).toContainText('Conditions');
+  await expect(actions).toContainText('Actions');
+  for (const type of ['trigger.state', 'trigger.time']) await expect(triggers.getByTestId('add-' + type)).toBeVisible();
+  for (const type of ['condition.state', 'condition.ifelse']) await expect(conditions.getByTestId('add-' + type)).toBeVisible();
+  for (const type of ['action.command', 'action.delay', 'action.ai']) await expect(actions.getByTestId('add-' + type)).toBeVisible();
 });
 
 test('rule editor: build blocks, connect, edit, test (dry run) and save', async ({ page }) => {

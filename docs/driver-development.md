@@ -14,6 +14,22 @@ packages; pin an IAUT revision in their own `go.mod`. Other languages can genera
 bindings from the proto file. Dedicated Python and TypeScript SDKs are not yet
 available.
 
+## Separate Python environments
+
+Python drivers can use their own project-local `.venv` and a checked-in
+`uv.lock`: install [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and run `uv sync --locked` in the driver repository. Configure IAUT's `cmd` as
+the absolute path to the executable inside that driver's `.venv/bin`. Each
+driver keeps its own environment; uv's package cache can be shared without
+sharing installed dependencies. Stop IAUT before modifying an environment
+used by a running driver, and preserve the old environment if rollback is needed.
+IAUT itself is Go and uses Go modules, not a Python environment.
+
+An external dependency such as Z-Wave JS can run separately in a container
+while its IAUT driver runs in its own local environment. Its network address,
+access controls, data, and lifecycle remain separate from the driver. This does
+not require giving IAUT access to the Docker socket.
+
 ## Contract
 
 - On startup, listen on the supplied socket. `Init` supplies the v1 API version,

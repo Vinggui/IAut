@@ -136,6 +136,14 @@ paths:
   /rules/{id}:
     put: { summary: "Replace a rule (admin)", responses: { "200": { description: ok } } }
     delete: { summary: "Delete a rule (admin)", responses: { "204": { description: ok } } }
+  /rule-folders:
+    get: { summary: "List shared rule folders (admin)", responses: { "200": { description: folders } } }
+    post: { summary: "Create a rule folder {name} (admin)", responses: { "201": { description: created }, "400": { description: invalid name }, "409": { description: name already exists } } }
+  /rule-folders/{id}:
+    patch: { summary: "Rename a rule folder {name} (admin)", responses: { "200": { description: renamed }, "404": { description: not found }, "409": { description: name already exists } } }
+    delete: { summary: "Delete a folder and move its rules to Unfiled without changing execution (admin)", responses: { "204": { description: deleted }, "404": { description: not found } } }
+  /rules/{id}/folder:
+    put: { summary: "Move a rule to folder {folderId}; empty folderId makes it Unfiled (admin)", responses: { "204": { description: moved }, "400": { description: invalid body }, "404": { description: rule or folder not found } } }
   /rules/dry-run:
     post: { summary: "Simulate a graph {graph,trigger?}: conditions use real state, actions are only described", responses: { "200": { description: steps } } }
   /rules/draft:

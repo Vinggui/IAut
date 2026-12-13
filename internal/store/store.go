@@ -194,6 +194,11 @@ var migrations = []string{
 		icon TEXT NOT NULL,
 		kind TEXT NOT NULL
 	);`,
+	`CREATE TABLE rule_folders (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE COLLATE NOCASE
+	);
+	ALTER TABLE rules ADD COLUMN folder_id TEXT REFERENCES rule_folders(id) ON DELETE SET NULL;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -17,12 +17,14 @@ type Rule struct {
 	CreatedBy string          `json:"createdBy,omitempty"`
 	UpdatedAt int64           `json:"updatedAt"`
 	AIGuarded bool            `json:"aiGuarded,omitempty"`
+	FolderID  string          `json:"folderId,omitempty"`
 }
 
 const ruleCols = `id,name,enabled,graph,created_by,updated_at,ai_guarded`
+const ruleSelectCols = ruleCols + `,COALESCE(folder_id,'')`
 
 func (s *Store) ListRules(ctx context.Context) ([]Rule, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+ruleCols+` FROM rules ORDER BY name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+ruleSelectCols+` FROM rules ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +41,7 @@ func (s *Store) ListRules(ctx context.Context) ([]Rule, error) {
 }
 
 func (s *Store) GetRule(ctx context.Context, id string) (Rule, error) {
-	r, err := scanRule(s.db.QueryRowContext(ctx, `SELECT `+ruleCols+` FROM rules WHERE id=?`, id))
+	r, err := scanRule(s.db.QueryRowContext(ctx, `SELECT `+ruleSelectCols+` FROM rules WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Rule{}, ErrNotFound
 	}
@@ -52,7 +54,7 @@ func scanRule(sc scanner) (Rule, error) {
 	var r Rule
 	var g string
 	var en, guarded int
-	if err := sc.Scan(&r.ID, &r.Name, &en, &g, &r.CreatedBy, &r.UpdatedAt, &guarded); err != nil {
+	if err := sc.Scan(&r.ID, &r.Name, &en, &g, &r.CreatedBy, &r.UpdatedAt, &guarded, &r.FolderID); err != nil {
 		return Rule{}, err
 	}
 	r.Enabled = en != 0

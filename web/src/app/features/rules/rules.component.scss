@@ -7,6 +7,78 @@
   padding-inline: 1rem;
 }
 
-.spacer {
+.rule-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 1rem 0.5rem 0 1rem;
+}
+
+.rule-heading {
   flex: 1;
+  min-width: 0;
+}
+
+.rule-heading mat-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-buttons {
+  display: flex;
+  flex: none;
+}
+
+.folder-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.folder {
+  position: relative;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.75rem;
+}
+
+.folder summary {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+  padding-right: 10.5rem;
+  cursor: pointer;
+  font-size: 1.15rem;
+  font-weight: 500;
+  list-style: none;
+}
+
+.folder summary::-webkit-details-marker {
+  display: none;
+}
+
+.folder-chevron {
+  flex: none;
+}
+
+.folder details[open] .folder-chevron {
+  transform: rotate(90deg);
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.folder-manage {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
 }

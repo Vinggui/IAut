@@ -61,7 +61,10 @@ export class RuleEditorComponent implements OnInit {
   protected readonly NODE_H = NODE_H;
   // AI authoring blocks are offered only when a local model and model ID are configured.
   protected readonly aiReady = signal(false);
-  protected readonly blocks = computed(() => BLOCKS.filter((b) => b.type !== 'action.ai' || this.aiReady()));
+  protected readonly blockGroups = computed(() => (['trigger', 'condition', 'action'] as const).map((category) => ({
+    category,
+    blocks: BLOCKS.filter((b) => b.type.startsWith(category + '.') && (b.type !== 'action.ai' || this.aiReady())),
+  })));
   protected readonly days = DAYS;
   protected readonly branches = ['true', 'false'] as const;
 

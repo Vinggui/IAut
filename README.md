@@ -115,13 +115,20 @@ database, but drivers are not sandboxed and their data is not encrypted.
 
 ### Automations
 
-Admins get an **Automations** page with a visual editor. Add blocks (*When a value changes*,
+Admins get an **Automations** page with a visual editor. Choose blocks from the
+Triggers, Conditions, and Actions groups (*When a value changes*,
 *At a time*, *Only if*, *Do*, *Wait*), drag them, then tap a block's bottom dot and the next
 block's top dot to link them. **Test** simulates the rule against the current device state
 without sending anything; **Save** stores it (the kernel validates the graph: needs a trigger and
 an action, no loops). Enabled rules run inside the kernel; a rule cannot re-trigger itself within
 one second. Rules act with the kernel's authority, so only admins can manage them
 (`/api/v1/rules`, `/api/v1/rules/dry-run`, `/api/v1/rules/runs`).
+
+On the Automations page, admins can create folders and use **Manage folder** to
+rename or delete them, add rules from any folder, or remove rules to Unfiled.
+Changes are saved immediately. Folders are shared across devices and only organize the list; they do not
+change rule execution. Deleting a folder moves its rules to Unfiled without deleting
+or disabling them. New rules start unfiled.
 
 The **At a time** block also supports **Sunrise** and **Sunset**. The editor
 automatically requests the browser device's location when either is selected.
