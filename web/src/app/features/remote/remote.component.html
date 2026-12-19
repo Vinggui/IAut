@@ -130,6 +130,12 @@
               <span data-testid="connection-address">{{ publicUrl() || localUrl() }}</span>
               <span role="timer" data-testid="connection-countdown">{{ 'pairing.expiresIn' | translate: { time: countdown() } }}</span>
               <button mat-button type="button" (click)="copy()" data-testid="connection-copy"><mat-icon>content_copy</mat-icon>{{ 'remote.copyLink' | translate }}</button>
+              @if (manualCopy()) {
+                <mat-form-field class="manual-copy">
+                  <mat-label>{{ 'remote.copyManually' | translate }}</mat-label>
+                  <input matInput #manualLink readonly [value]="link()" (focus)="manualLink.select()" data-testid="connection-manual-link" />
+                </mat-form-field>
+              }
             </figcaption>
           </figure>
         } @else if (expired() && invitation()) {

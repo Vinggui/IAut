@@ -460,12 +460,10 @@ paired clients reached remotely to learn changes before offering a local connect
 address is used in the invitation when detection is unavailable. Automatic detection is best effort;
 container bridge addresses are not advertised as host LAN addresses.
 
-When opening a public invitation, the page first probes the current local address for up to two seconds,
-checking the expected system ID without consuming the invitation. If successful, it redirects locally
-and redeems there. Otherwise it stays remote. Browsers can block HTTPS-to-HTTP LAN probes, so this is
-**best effort**, not proof that the LAN is offline. **Open locally** and **Stay remote** remain available.
-Selecting Stay remote hides the prompt and suppresses automatic local switching for the rest of that
-browser tab's session, including after reload.
+Opening a public invitation authorizes that browser at the public address first, even when the
+local network is reachable. The system's web page does not switch origins automatically. **Open locally**
+requests a separate handoff; **Stay remote** hides the local option for the rest of that browser
+tab's session, including after reload.
 
 Local and public websites have separate browser storage. Switching to local uses a fresh one-time
 handoff invitation, not a permanent key in the URL; you may need to sign in again there. Local HTTP

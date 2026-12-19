@@ -1205,16 +1205,37 @@ test('direct access: remote invitation refreshes its stale LAN address before of
   expect(seen.some((r) => r.path === '/connections/probe')).toBe(true);
 });
 
-test('direct access: successful local probe redirects and redeems only at the local origin', async ({ page }) => {
-  const remote = 'http://remote.test';
-  await hostApp(page, remote);
-  await hostApp(page, HOME);
-  const state = await mockKernel(page, { gated: true });
-  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
-  await expect(page).toHaveURL(new RegExp('^' + HOME.replaceAll('.', '\\.') + '/login'));
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  expect(state.pairRequests).toHaveLength(1);
-});
+for (const remote of ['http://remote.test', 'https://home.example.com']) {
+  test(`direct access: ${remote} invitation stays remote even when LAN is reachable`, async ({ page }) => {
+    await hostApp(page, remote);
+    await hostApp(page, HOME);
+    const state = await mockKernel(page, { gated: true });
+    state.localUrl = HOME;
+    const pairOrigins = [];
+    const lanRequests = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/v1/pair') pairOrigins.push(url.origin);
+      if (url.origin === HOME && url.pathname.startsWith('/api/')) lanRequests.push(url.pathname);
+    });
+    await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
+    await expect(page.getByTestId('login-form')).toBeVisible();
+    await expect(page.getByTestId('open-local')).toBeVisible();
+    expect(new URL(page.url()).origin).toBe(remote);
+    expect(state.pairRequests).toHaveLength(1);
+    expect(pairOrigins).toEqual([remote]);
+    await page.getByTestId('login-name').fill('root');
+    await page.getByTestId('login-password').fill('password1');
+    await page.getByTestId('login-submit').click();
+    await expect(page.getByTestId('devices-list').first()).toBeVisible();
+    expect(new URL(page.url()).origin).toBe(remote);
+    await page.reload();
+    await expect(page.getByTestId('devices-list').first()).toBeVisible();
+    expect(new URL(page.url()).origin).toBe(remote);
+    expect(state.handoffs).toBe(0);
+    expect(lanRequests).toEqual([]);
+  });
+}
 
 test('direct access: token enables setup then stores an enrolled device', async ({ page }) => {
   await mockKernel(page, { setup: true, gated: true, strictBootstrap: true });
@@ -1364,33 +1385,53 @@ test('connections: remote link contains local fallback and only a temporary frag
   await expect(page.getByText('This code has expired.', { exact: true })).toBeVisible();
 });
 
+test('connections: copy works from an insecure LAN address', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: APP_ORIGIN });
+  await hostApp(page, HOME);
+  const state = await mockKernel(page);
+  state.localUrl = HOME;
+  await seedSession(page);
+  await page.goto(`${HOME}/remote`);
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
+  await expect(page.getByTestId('connection-qr')).toBeVisible();
+  await page.getByTestId('connection-copy').click();
+  await expect(page.getByText('Link copied', { exact: true })).toBeVisible();
+  const reader = await context.newPage();
+  await reader.goto(APP_ORIGIN);
+  const copied = new URL(await reader.evaluate(() => navigator.clipboard.readText()));
+  expect(copied.origin).toBe(HOME);
+  const q = new URLSearchParams(copied.hash.replace('#connect?', ''));
+  expect(q.get('sys')).toBe('sys-home');
+  expect(q.get('code')).toBe('iautp_fresh');
+  await reader.close();
+});
+
+test('connections: clipboard failure offers the full link for manual copying', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.localUrl = HOME;
+  await seedSession(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    document.execCommand = () => false;
+  });
+  await page.goto('/remote');
+  await expect(page.getByTestId('connection-qr')).toBeVisible();
+  await page.getByTestId('connection-copy').click();
+  const input = page.getByTestId('connection-manual-link');
+  await expect(input).toBeVisible();
+  const link = new URL(await input.inputValue());
+  expect(link.origin).toBe(HOME);
+  expect(new URLSearchParams(link.hash.replace('#connect?', '')).get('code')).toBe('iautp_fresh');
+  await page.getByTestId('connection-generate').click();
+  await expect(input).toHaveCount(0);
+});
+
 test('connections: no local QR is offered for a loopback-only server', async ({ page }) => {
   await mockKernel(page);
   await seedSession(page);
   await page.goto('/remote');
   await expect(page.getByTestId('connection-local-unavailable')).toBeVisible();
   await expect(page.getByTestId('connection-qr')).toHaveCount(0);
-});
-
-test('direct access: Stay remote overrides an in-flight successful local probe', async ({ page }) => {
-  const remote = 'http://remote.test';
-  await hostApp(page, remote);
-  await mockKernel(page, { gated: true });
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route(`${HOME}/api/v1/connections/probe`, async (route) => {
-    await held;
-    await route.fulfill({ status: 200, headers: cors, json: { id: 'sys-home', name: 'Beach House' } });
-  });
-  const request = page.waitForRequest(`${HOME}/api/v1/connections/probe`);
-  await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
-  await request;
-  await page.getByTestId('stay-remote').click();
-  await expect(page.getByTestId('connection-options')).toHaveCount(0);
-  release();
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  await expect(page.getByTestId('connection-options')).toHaveCount(0);
-  expect(new URL(page.url()).origin).toBe(remote);
 });
 
 test('my account: no extra QR, manage my paired devices', async ({ page }) => {

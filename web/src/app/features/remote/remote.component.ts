@@ -1,4 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -45,6 +46,7 @@ import { SkeletonComponent } from '../../ui/skeleton.component';
 })
 export class RemoteComponent {
   private readonly http = inject(HttpClient);
+  private readonly clipboard = inject(Clipboard);
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
   private readonly fb = inject(FormBuilder).nonNullable;
@@ -75,6 +77,7 @@ export class RemoteComponent {
       ? '' : localConnectionOrigin(activeSystem()?.url || location.origin)) || '');
   protected readonly invitation = signal<PairingCode | null>(null);
   protected readonly qr = signal('');
+  protected readonly manualCopy = signal(false);
   protected readonly generating = signal(false);
   protected readonly invitationError = signal<string | null>(null);
   protected readonly users = signal<User[]>([]);
@@ -129,6 +132,7 @@ export class RemoteComponent {
     if (this.generating()) return;
     this.generating.set(true);
     this.invitation.set(null);
+    this.manualCopy.set(false);
     this.invitationError.set(null);
     try {
       const path = this.isAdmin() ? '/api/v1/connections/invitation' : '/api/v1/me/pairing';
@@ -248,12 +252,26 @@ export class RemoteComponent {
   }
 
   protected async copy(): Promise<void> {
-    if (this.expired()) return;
+    const link = this.link();
+    if (this.expired() || !link) return;
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(this.link());
-      this.snack.open(this.t.instant('remote.copied'), undefined, { duration: 2000 });
+      copied = this.clipboard.copy(link);
     } catch {
-      this.snack.open(this.link(), this.t.instant('common.close'));
+      // Some browsers reject the legacy clipboard API.
+    }
+    if (!copied && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      } catch {
+        // Show the link for manual copying when clipboard permission is denied.
+      }
+    }
+    if (this.link() !== link || this.expired()) return;
+    this.manualCopy.set(!copied);
+    if (copied) {
+      this.snack.open(this.t.instant('remote.copied'), undefined, { duration: 2000 });
     }
   }
 }

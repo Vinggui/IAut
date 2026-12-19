@@ -65,7 +65,6 @@ export class AuthService {
   readonly httpsBlocked = signal(false);
   readonly connection = signal<PairingLink | null>(null);
   readonly connectionError = signal<string | null>(null);
-  readonly probingLocal = signal(false);
   readonly localAddress = computed(() => {
     const c = this.connection();
     const active = this.activeSystem();
@@ -166,7 +165,6 @@ export class AuthService {
         try {
           const me = await firstValueFrom(this.http.get<{ user: User }>('/api/v1/me'));
           this.setUser(me.user);
-          await this.preferLocal();
           return;
         } catch (e) {
           // A rejected token is dropped; if the kernel is merely unreachable the token is kept for the retry.
@@ -238,7 +236,6 @@ export class AuthService {
         // Continue with the invitation's address if the remote probe is unavailable.
       }
     }
-    if (await this.tryLocal(this.invitation)) return;
     try {
       const r = await firstValueFrom(this.http.post<PairResponse>(`${location.origin}/api/v1/pair`, {
         code: this.invitation, name: deviceName(), systemId: c.systemId,
@@ -254,37 +251,6 @@ export class AuthService {
     } catch (e) {
       this.connectionError.set(e instanceof HttpErrorResponse && e.status === 400 ? 'connection.expired' : 'connection.failed');
       this.deviceRequired.set(true);
-    }
-  }
-
-  /** Best effort: browser policy can block HTTP LAN probes even when the kernel is online. */
-  private async tryLocal(code: string): Promise<boolean> {
-    const c = this.connection();
-    if (!c || !this.localAddress() || this.stayOnRemote()) return false;
-    this.probingLocal.set(true);
-    try {
-      const info = await firstValueFrom(this.http.post<SystemInfo>(`${c.url}/api/v1/connections/probe`, { code }).pipe(timeout(2000)));
-      if (info.id === c.systemId && !this.stayOnRemote()) {
-        location.assign(connectionLink({ ...c, code }, c.url));
-        return true;
-      }
-    } catch {
-      // A blocked or timed-out probe is not evidence that the local server is offline.
-    } finally {
-      this.probingLocal.set(false);
-    }
-    return false;
-  }
-
-  private async preferLocal(): Promise<void> {
-    if (!this.localAddress() || this.stayOnRemote()) return;
-    try {
-      const r = await firstValueFrom(this.http.post<{ code: string; system?: SystemInfo }>('/api/v1/connections/handoff', {}));
-      const id = this.connection()?.systemId;
-      if (r.system && id) this.updateConnection(r.system, id);
-      await this.tryLocal(r.code);
-    } catch {
-      this.connectionError.set('connection.failed');
     }
   }
 
@@ -605,7 +571,6 @@ export class AuthService {
     bootstrapKey.set(null);
     this.needsSetup.set(false);
     this.setUser(r.user);
-    await this.preferLocal();
     return r.user;
   }
 
