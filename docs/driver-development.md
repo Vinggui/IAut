@@ -14,6 +14,25 @@ packages; pin an IAUT revision in their own `go.mod`. Other languages can genera
 bindings from the proto file. Dedicated Python and TypeScript SDKs are not yet
 available.
 
+The optional bundled `systeminfo` driver reports read-only Linux/WSL memory,
+CPU and case/ambient temperatures, and NVIDIA GPU usage and temperature. Set
+`enabled: true` for its entry in your IAUT JSON and restart IAUT; then approve
+the System info device on the Devices page. It samples every five seconds.
+The native binary is `bin/systeminfo`; the container image includes
+`/usr/local/bin/systeminfo`. Older configurations can add the corresponding entry
+from `iaut.example.json` or `deploy/iaut.container.json`.
+
+Memory reflects the Linux kernel visible to the driver (WSL memory when running
+inside WSL), not necessarily the physical Windows host or a container limit.
+IAUT and separate driver-container memory is not included as a separate total.
+Temperatures require readable Linux hwmon or thermal sensors. Case readings are
+selected only from sensors labeled case, chassis, system, or ambient; they may
+represent a motherboard or ambient sensor rather than the case itself. Missing
+or inaccessible readings display `Unavailable`. NVIDIA readings require a
+working `nvidia-smi` and access to the GPU; other GPU vendors are not supported.
+Containers need explicit GPU access and a compatible NVIDIA container runtime.
+See the [container guide](../deploy/README.md#optional-system-info-driver).
+
 ## Separate Python environments
 
 Python drivers can use their own project-local `.venv` and a checked-in

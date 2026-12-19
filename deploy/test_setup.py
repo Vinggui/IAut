@@ -64,6 +64,7 @@ class SetupTests(unittest.TestCase):
         path = self.root / "deploy/generated/iaut.json"
         saved = path.read_text()
         self.assertNotIn("initial_ai", json.loads(saved))
+        self.assertIn("IAUT_BUILD_TARGET=iaut\n", (self.root / "deploy/generated/.env").read_text())
         self.assertEqual(path.stat().st_mode & 0o777, 0o644)
         second = self.run_setup("--defaults", "--configure-only")
         self.assertNotEqual(second.returncode, 0)
@@ -76,7 +77,7 @@ class SetupTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        result = self.run_setup(answers=f'My "Home"\nyes\n{port}\nbundled\nyes\nqwen3.5:9b\nbundled\nSystran/faster-whisper-small\nno\n')
+        result = self.run_setup(answers=f'My "Home"\nyes\n{port}\nbundled\nyes\nqwen3.5:9b\nbundled\nSystran/faster-whisper-small\nno\nno\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         directory = self.root / "deploy/generated"
         cfg = json.loads((directory / "iaut.json").read_text())
@@ -102,7 +103,7 @@ class SetupTests(unittest.TestCase):
             port = sock.getsockname()[1]
         result = self.run_setup(answers=(
             f"Home\nno\n{port}\nexisting\nhttp://host.docker.internal:11434\nqwen3.5:9b\n"
-            "bundled\nSystran/faster-whisper-small\nyes\n"
+            "bundled\nSystran/faster-whisper-small\nyes\nno\n"
         ))
         self.assertEqual(result.returncode, 0, result.stderr)
         helper = (self.root / "deploy/generated/compose.sh").read_text()
@@ -129,6 +130,19 @@ class SetupTests(unittest.TestCase):
         local.unlink()
         self.assertNotIn("compose.override.yaml", compose_call())
 
+    def test_cloudflared_selection_is_persisted_without_enabling_a_tunnel(self):
+        result = self.run_setup("--configure-only", answers="Home\nno\n8080\nnone\nyes\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        directory = self.root / "deploy/generated"
+        self.assertIn("IAUT_BUILD_TARGET=iaut-cloudflared\n", (directory / ".env").read_text())
+        self.assertNotIn("cloudflared", json.loads((directory / "iaut.json").read_text()))
+
+    def test_invalid_cloudflared_selection_does_not_create_config(self):
+        result = self.run_setup("--configure-only", answers="Home\nno\n8080\nnone\nmaybe\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Choose yes or no", result.stderr)
+        self.assertFalse((self.root / "deploy/generated").exists())
+
     def test_denied_docker_and_invalid_port_leave_no_config(self):
         self.env["DENY_DOCKER"] = "1"
         result = self.run_setup("--defaults")
@@ -141,7 +155,7 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.root / "deploy/generated").exists())
 
     def test_existing_endpoint_must_be_container_reachable(self):
-        result = self.run_setup("--configure-only", answers="Home\nno\n8080\nexisting\nhttp://127.0.0.1:11434\nmodel\nnone\n")
+        result = self.run_setup("--configure-only", answers="Home\nno\n8080\nexisting\nhttp://127.0.0.1:11434\nmodel\nnone\nno\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Host loopback", result.stderr)
         self.assertFalse((self.root / "deploy/generated").exists())
@@ -152,7 +166,7 @@ class SetupTests(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         self.env["FAIL_MODEL"] = "1"
-        result = self.run_setup(answers=f"Home\nno\n{port}\nbundled\nno\nqwen3.5:9b\nnone\n")
+        result = self.run_setup(answers=f"Home\nno\n{port}\nbundled\nno\nqwen3.5:9b\nnone\nno\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("model download failed", result.stderr)
         self.assertNotIn("Services and selected models are ready", result.stdout)
@@ -165,10 +179,12 @@ class SetupTests(unittest.TestCase):
              "-f", str(ROOT / "compose.yaml"), "-f", str(ROOT / "deploy/compose.gpu.yaml"),
              "-f", str(ROOT / "deploy/compose.whisper-gpu.yaml"),
              "config", "--format", "json"],
-            cwd=ROOT, capture_output=True, text=True, timeout=30,
+            cwd=ROOT, env=dict(os.environ, IAUT_BUILD_TARGET="iaut"),
+            capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         services = json.loads(result.stdout)["services"]
+        self.assertEqual(services["iaut"]["build"]["target"], "iaut")
         self.assertEqual(services["iaut"]["ports"][0]["host_ip"], "127.0.0.1")
         for name in ("ollama", "whisper"):
             self.assertFalse(services[name].get("ports"))
@@ -178,6 +194,31 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(services["whisper"]["environment"]["WHISPER__INFERENCE_DEVICE"], "cuda")
         self.assertEqual(services["whisper"]["environment"]["WHISPER__COMPUTE_TYPE"], "float16")
         self.assertEqual(services["whisper"]["deploy"]["resources"]["reservations"]["devices"][0]["capabilities"], ["gpu"])
+        selected = subprocess.run(
+            ["docker", "compose", "-f", str(ROOT / "compose.yaml"), "config", "--format", "json"],
+            cwd=ROOT, env=dict(os.environ, IAUT_BUILD_TARGET="iaut-cloudflared"),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        self.assertEqual(json.loads(selected.stdout)["services"]["iaut"]["build"]["target"], "iaut-cloudflared")
+
+    @unittest.skipUnless(shutil.which("docker"), "Compose CLI is not installed")
+    def test_existing_installation_can_select_cloudflared_in_local_override(self):
+        local = self.root / "compose.override.yaml"
+        local.write_text(
+            "services:\n  iaut:\n    build:\n      target: iaut-cloudflared\n"
+            "    environment:\n      PERSONAL_SETTING: retained\n"
+        )
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(ROOT / "compose.yaml"), "-f", str(local),
+             "config", "--format", "json"],
+            cwd=ROOT, env=dict(os.environ, IAUT_BUILD_TARGET="iaut"),
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        iaut = json.loads(result.stdout)["services"]["iaut"]
+        self.assertEqual(iaut["build"]["target"], "iaut-cloudflared")
+        self.assertEqual(iaut["environment"]["PERSONAL_SETTING"], "retained")
 
 
 if __name__ == "__main__":

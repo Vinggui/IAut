@@ -41,7 +41,7 @@ delete `web/node_modules` and run `npm install` again.
 
 ```bash
 git clone <repo> iaut && cd iaut
-make build                # bin/iaut and bin/dummy
+make build                # bin/iaut, bin/dummy and bin/systeminfo
 cd web && npm install     # frontend dependencies
 ```
 
@@ -417,6 +417,8 @@ Cloudflare's edge.
 1. Install `cloudflared` on the machine running the kernel (Raspberry Pi, Ubuntu and WSL all
    work): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/.
    If it is not in `PATH`, set `"cloudflared": "/path/to/cloudflared"` in `iaut.json`.
+   Container installations can include it during setup or add it later with the
+   [Compose build target](deploy/README.md#optional-cloudflare-tunnel-support).
 2. **Named tunnel** (permanent, your own domain). In the Cloudflare dashboard (*Networking →
    Tunnels*), create a tunnel, add a public hostname such as `home.example.com` with service
    `http://localhost:8080` (your kernel's port), and copy the tunnel token. Paste the hostname and

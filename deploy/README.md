@@ -15,7 +15,7 @@
 IAUT is built locally from this checkout; a published IAUT registry image/release
 pipeline is not provided yet. The multi-stage image includes the compiled UI,
 kernel, and dummy gRPC driver, and runs as UID/GID 10001, not root. The Go, Node,
-runtime, Ollama, and Speaches images are pinned by digest. Their manifests include
+runtime, Ollama, Speaches, and optional cloudflared images are pinned by digest. Their manifests include
 Linux amd64 and arm64; actual Pi/GPU execution must be verified on the target.
 Large Ollama models are generally unsuitable for a Pi: choose a smaller model or
 an AI service running on a separate machine.
@@ -23,6 +23,37 @@ an AI service running on a separate machine.
 The generated JSON is secrets-free and readable by the container's non-root UID.
 Its containing directory, environment file, and helper remain private. Do not add
 bot tokens or API keys to this JSON; configure credentials through IAUT instead.
+
+## Optional system info driver
+
+The IAUT image includes `systeminfo`, disabled by default. In the selected IAUT
+JSON, set the `system-info` driver's `enabled` field to `true`. If the entry is
+absent, copy it from `deploy/iaut.container.json`. For a guided install, edit
+`deploy/generated/iaut.json`. Restart IAUT and approve the System info device
+on the Devices page. See the [driver guide](../docs/driver-development.md) for
+reading scope and sensor limitations.
+
+GPU telemetry requires NVIDIA Container Toolkit or an equivalent supported GPU
+integration. To give IAUT GPU access, merge the following into your private
+`compose.override.yaml`, then recreate IAUT with the generated Compose helper:
+
+```yaml
+services:
+  iaut:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+```
+
+This grants IAUT GPU device access; do not enable it unless needed and trusted.
+It does not install GPU tooling or expose unavailable Windows temperature sensors.
+Without supported GPU access, the driver continues to report other readings.
 
 ## Guided setup
 
@@ -32,8 +63,8 @@ From the repository root:
 ./setup.sh
 ```
 
-Choose the home name, local-only or trusted LAN access, browser port, and optional
-bundled or existing AI/voice services. The wizard creates private, ignored files in
+Choose the home name, local-only or trusted LAN access, browser port, optional
+bundled or existing AI/voice services, and whether to include cloudflared. The wizard creates private, ignored files in
 `deploy/generated/`. It does not modify native `iaut.json` or native `data/`.
 AI defaults to **query-only**; Telegram credentials are configured afterward in the UI.
 It validates selected models as well as container readiness and reports errors
@@ -46,7 +77,7 @@ bundled services, or a separately secured, container-reachable service. The wiza
 does not expose existing services or change their bind addresses automatically.
 
 ```bash
-./setup.sh --defaults                  # port 8080, loopback-only, no AI
+./setup.sh --defaults                  # port 8080, loopback-only, no AI or cloudflared
 ./setup.sh --configure-only            # generate/validate without starting
 ./setup.sh --defaults --configure-only # unattended configuration validation
 ./setup.sh --help
@@ -64,6 +95,37 @@ installation's saved profiles, GPU override, and environment:
 
 If setup fails after generating files, fix the reported problem and resume using
 the helper and the model-download steps below; do not delete data volumes to retry.
+
+## Optional Cloudflare Tunnel support
+
+The wizard can include a pinned `cloudflared` binary in the IAUT image. This
+does not enable a tunnel; configure one later in **Connections** as described
+in [Remote access](../README.md#remote-access-optional-no-open-ports).
+
+To add it to an existing installation, merge this into the existing
+`compose.override.yaml`, preserving all other customizations:
+
+```yaml
+services:
+  iaut:
+    build:
+      target: iaut-cloudflared
+```
+
+Then rebuild and recreate IAUT:
+
+```bash
+./deploy/generated/compose.sh up -d --build --wait iaut
+./deploy/generated/compose.sh exec iaut cloudflared --version
+```
+
+If remote access was already enabled in IAUT, its saved tunnel configuration
+may connect as soon as the rebuilt container starts. Disable it in **Connections**
+first if you do not want that. Removing the local build target and rebuilding
+omits the binary unless `IAUT_BUILD_TARGET=iaut-cloudflared` remains set in the
+generated `.env`; a wizard-selected target can be changed there to `iaut`.
+For direct Compose, set `IAUT_BUILD_TARGET=iaut-cloudflared` and run
+`docker compose up -d --build --wait`. Keep the selection for future rebuilds.
 
 ## Local Compose customization
 
@@ -226,9 +288,10 @@ To restore a backup into a new, empty volume with the matching checkout/config:
 
 ## Hardware and remote access boundaries
 
-The default image includes the dummy driver, not third-party hardware drivers or
-the optional cloudflared executable. Build a reviewed derivative image for additional
-drivers/cloudflared and configure their executable paths. Device discovery,
+The default image includes the dummy and optional system-info drivers, not third-party
+hardware drivers or the optional cloudflared executable. Select the cloudflared build
+target above for remote access, or build a reviewed derivative image for additional
+drivers and configure their executable paths. Device discovery,
 Bluetooth, USB, and camera integrations may need narrowly scoped device mounts or
 network changes; do not use blanket privileged containers or mount the Docker socket.
 The existing native install remains available for hardware-heavy Pi deployments.

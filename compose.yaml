@@ -3,7 +3,9 @@ name: iaut
 services:
   iaut:
     image: iaut/local:${IAUT_IMAGE_TAG:-development}
-    build: .
+    build:
+      context: .
+      target: ${IAUT_BUILD_TARGET:-iaut}
     restart: unless-stopped
     ports:
       - "${IAUT_BIND:-127.0.0.1}:${IAUT_PORT:-8080}:8080"

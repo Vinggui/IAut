@@ -8,7 +8,7 @@ umask 077
 usage() {
   cat <<'HELP'
 Usage: ./setup.sh [--defaults] [--configure-only]
-  --defaults        Local browser only, port 8080, no AI or voice.
+  --defaults        Local browser only, port 8080, no AI, voice, or cloudflared.
   --configure-only  Write and validate configuration without starting containers.
 
 Existing deploy/generated configuration is never overwritten. Use its saved
@@ -106,6 +106,12 @@ if [[ "$ai" != none ]]; then
     [[ "$whisper_gpu" == yes || "$whisper_gpu" == no ]] || { echo "Choose yes or no." >&2; exit 1; }
   fi
 fi
+ask "Include cloudflared for optional remote access? (yes/no)" no; cloudflared=$REPLY
+[[ "$cloudflared" == yes || "$cloudflared" == no ]] || { echo "Choose yes or no." >&2; exit 1; }
+build_target=iaut
+if [[ "$cloudflared" == yes ]]; then
+  build_target=iaut-cloudflared
+fi
 
 # Validate all input before creating any files.
 python3 - "$name" "$ollama_url" "$ollama_model" "$whisper_url" "$whisper_model" <<'PY'
@@ -171,6 +177,7 @@ COMPOSE_PROFILES=$profile_list
 IAUT_BIND=$bind
 IAUT_PORT=$port
 IAUT_CONFIG=./deploy/generated/iaut.json
+IAUT_BUILD_TARGET=$build_target
 EOF
 cat > "$output/compose.sh" <<'SH'
 #!/usr/bin/env bash
