@@ -63,6 +63,20 @@ func (s *Store) CreateUser(ctx context.Context, name, displayName, passHash stri
 // CreateFirstAdmin creates an admin only if no user exists, atomically. It
 // returns ErrConflict when the system is already set up.
 func (s *Store) CreateFirstAdmin(ctx context.Context, name, displayName, passHash string) (User, error) {
+	return s.createFirstAdmin(ctx, name, displayName, passHash, nil)
+}
+
+// CreateFirstAdminWithDevice atomically creates the first admin and its initial device.
+func (s *Store) CreateFirstAdminWithDevice(ctx context.Context, name, displayName, passHash, deviceHash, ip string, now, expires time.Time) (User, error) {
+	return s.createFirstAdmin(ctx, name, displayName, passHash, &initialDevice{hash: deviceHash, ip: ip, now: now, expires: expires})
+}
+
+type initialDevice struct {
+	hash, ip     string
+	now, expires time.Time
+}
+
+func (s *Store) createFirstAdmin(ctx context.Context, name, displayName, passHash string, device *initialDevice) (User, error) {
 	u := User{ID: newID(), Name: name, DisplayName: displayName, PassHash: passHash, Role: RoleAdmin, CreatedAt: time.Now().UTC().Truncate(time.Second)}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -79,6 +93,12 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, name, displayName, passHas
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES('user.primary',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, u.ID); err != nil {
 		return User{}, err
+	}
+	if device != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO paired_devices(id,user_id,name,hash,created_at,expires_at,last_used_at,last_ip) VALUES (?,?,?,?,?,?,?,?)`,
+			newID(), u.ID, "Initial device", device.hash, device.now.Unix(), device.expires.Unix(), device.now.Unix(), device.ip); err != nil {
+			return User{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, err

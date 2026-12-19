@@ -234,25 +234,28 @@ if [[ "$ai" != none ]]; then
   "${compose[@]}" restart iaut
   "${compose[@]}" up -d --wait --wait-timeout 120 iaut
 fi
-token_block=$("${compose[@]}" logs --no-log-prefix iaut | python3 -c '
+setup_message=$("${compose[@]}" logs --no-log-prefix iaut | python3 -c '
 import re, sys
 data = sys.stdin.read()
+complete = "IAUT setup is already complete; use a connection invitation."
 header = "#" * 31 + " Token " + "#" * 32
 position = data.rfind(header)
+if data.rfind(complete) > position:
+    print(complete)
+    sys.exit(0)
 pattern = re.escape(header) + r"\n#  [0-9a-f]{64}  #\n" + "#" * 70 + r"(?:\n|$)"
 block = re.match(pattern, data[position:]) if position >= 0 else None
 if not block:
-    sys.exit("Setup/recovery token not found in container logs.")
+    sys.exit("Setup status or token not found in container logs.")
+print("Enter the private setup token below within ten minutes; restart IAUT if it expires.")
 print(block.group(0).rstrip("\n"))
 ')
 cat <<EOF
 
 Services and selected models are ready.
 Open http://127.0.0.1:$port (or your trusted LAN host address if enabled).
-Enter the private setup/recovery token shown below. It expires after ten minutes;
-restart IAUT to issue another. Container logs contain this token: keep them private.
 EOF
-printf '%s\n' "$token_block"
+printf '%s\n' "$setup_message"
 cat <<EOF
 
 AI starts query-only. Configure Telegram credentials and user permissions in IAUT;

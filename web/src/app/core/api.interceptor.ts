@@ -19,7 +19,7 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   if (token) {
     headers['Authorization'] = 'Bearer ' + token;
   }
-  // Both LAN and remote login require authorization; recovery explicitly overrides stale keys.
+  // Both LAN and remote login require authorization; first setup overrides stale keys.
   const loginName = req.url.endsWith('/auth/login') ? (req.body as { name?: string } | null)?.name : undefined;
   const key = bootstrapKey() || deviceKeyFor(activeSystem(), loginName);
   if (key) {

@@ -196,8 +196,8 @@ egress-blocked Docker `internal` network.
 
 ## Initial browser access and LAN
 
-IAUT requires authorization before login. The setup wizard prints the private
-setup/recovery token. For direct Compose usage, find it in the container output:
+IAUT requires authorization before login. While unclaimed, the setup wizard prints
+the private setup token. For direct Compose usage, find it in the container output:
 
 ```bash
 docker compose logs --no-log-prefix iaut
@@ -205,17 +205,55 @@ docker compose logs --no-log-prefix iaut
 
 For guided installs, replace `docker compose` with `./deploy/generated/compose.sh`.
 Open IAUT's local address and enter the latest token. It expires in ten minutes;
-restart just IAUT for a new one. Container logs contain the token, so keep them
-private and avoid sharing them:
+while the system is still unclaimed, restart just IAUT for a new one. Container
+logs contain the token, so keep them private and avoid sharing them:
 
 ```bash
 docker compose restart iaut
 ```
 
+Creating the first admin consumes the token and authorizes that browser. Afterward,
+authorize new browsers through a connection invitation from an authorized device.
+If all authorized devices are lost, follow the recovery procedure below. A lost
+setup response or unavailable browser storage can also leave a newly claimed
+system without a usable key.
+
 LAN clients require both a reachable host bind and an account invitation from
 **Connections**. Set `IAUT_BIND=0.0.0.0` only on a trusted LAN; this is plain HTTP.
 If a host firewall blocks the chosen port, have its administrator review the rule.
 No automatic port-opening, router forwarding, or local HTTPS is installed.
+
+### Recovering a lost device
+
+Recovery preserves all accounts and requires the password of an existing enabled
+account. The host operator must explicitly enable it. If upgrading an existing
+installation, first rebuild with `./deploy/generated/compose.sh up -d --build iaut`.
+Then, for a guided install run:
+
+```bash
+./deploy/generated/compose.sh -f deploy/compose.recovery.yaml up -d --force-recreate iaut
+./deploy/generated/compose.sh logs --no-log-prefix iaut
+```
+
+For direct Compose, use `docker compose -f compose.yaml -f deploy/compose.recovery.yaml`
+instead of the generated helper; include any other Compose overrides normally used.
+The new container prints a private token valid for ten minutes. On the local IAUT
+address, enter it and sign in with an existing account. A successful login authorizes
+that browser and consumes the token. Recovery is not available through the
+Cloudflare tunnel. Container logs contain the token; keep them private.
+
+Return to normal operation immediately after recovery:
+
+```bash
+./deploy/generated/compose.sh up -d --force-recreate iaut
+```
+
+For direct Compose, recreate IAUT with your usual Compose files, excluding the
+recovery override. To request another recovery token after expiry, interruption or
+a lost response, first restart normally without the override, then enable recovery
+again. Leaving the override in place will **not** issue a new token on automatic
+restart. A standalone host can instead start the kernel with `-recover-device`;
+remove that flag and start normally before requesting recovery again.
 
 ## WSL troubleshooting
 

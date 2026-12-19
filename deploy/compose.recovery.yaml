@@ -1,0 +1,3 @@
+services:
+  iaut:
+    command: ["-config", "/etc/iaut/iaut.json", "-recover-device"]

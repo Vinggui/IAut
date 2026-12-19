@@ -52,7 +52,7 @@ func (e *env) do(method, path, token string, body any) (int, map[string]any, []b
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	} else if path == "/api/v1/setup" || path == "/api/v1/auth/login" || path == "/api/v1/system" {
-		if e.access == "test-bootstrap" {
+		if e.access == "test-bootstrap" || strings.HasPrefix(e.access, "iautd_") {
 			req.Header.Set(DeviceHeader, e.access)
 		} else {
 			req.Header.Set("Authorization", "Bearer "+e.access)
@@ -62,6 +62,11 @@ func (e *env) do(method, path, token string, body any) (int, map[string]any, []b
 	e.h.ServeHTTP(rec, req)
 	var m map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &m)
+	if path == "/api/v1/setup" && method == "POST" && rec.Code == 201 {
+		if key, ok := m["key"].(string); ok {
+			e.access = key
+		}
+	}
 	if path == "/api/v1/auth/login" && rec.Code == 200 {
 		e.access = m["token"].(string)
 	}

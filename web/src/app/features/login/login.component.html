@@ -25,11 +25,11 @@
         <div class="device-required" role="alert" data-testid="device-required">
           <mat-icon>lock_person</mat-icon>
           <p><strong>{{ 'pairing.requiredTitle' | translate }}</strong></p>
-          <p>{{ 'pairing.requiredBody' | translate }}</p>
-          @if (auth.embedded()) {
+          <p>{{ (auth.recoveryAvailable() ? 'pairing.recoveryRequiredBody' : auth.bootstrapAvailable() ? 'pairing.setupRequiredBody' : 'pairing.requiredBody') | translate }}</p>
+          @if (auth.embedded() && auth.bootstrapAvailable()) {
             <form [formGroup]="tokenForm" (ngSubmit)="useToken()" class="form token-form" data-testid="bootstrap-form">
               <mat-form-field>
-                <mat-label>{{ 'pairing.tokenLabel' | translate }}</mat-label>
+                <mat-label>{{ (auth.recoveryAvailable() ? 'pairing.recoveryTokenLabel' : 'pairing.tokenLabel') | translate }}</mat-label>
                 <input matInput type="password" formControlName="token" autocomplete="off" spellcheck="false" data-testid="bootstrap-token" />
               </mat-form-field>
               @if (error(); as e) {

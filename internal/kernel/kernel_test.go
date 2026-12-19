@@ -253,6 +253,81 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	}
 }
 
+func TestClaimedSystemDoesNotIssueBootstrapToken(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(), Listen: "127.0.0.1:0"}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.St.CreateFirstAdmin(context.Background(), "root", "Root", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	var output lockedBuffer
+	k.tokenOutput = &output
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx) }()
+	select {
+	case <-k.Addr:
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("api did not start")
+	}
+	if got := output.String(); !strings.Contains(got, "setup is already complete") || strings.Contains(got, " Token ") {
+		cancel()
+		t.Fatalf("unexpected claimed-system output: %q", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecoveryFlagRequiresNormalRestartBeforeRearming(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(), Listen: "127.0.0.1:0"}
+	k, err := New(cfg, slog.Default(), supervisor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.St.CreateFirstAdmin(context.Background(), "root", "Root", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.St.Close(); err != nil {
+		t.Fatal(err)
+	}
+	start := func(recovery bool) bool {
+		t.Helper()
+		cfg.RecoverDevice = recovery
+		k, err := New(cfg, slog.Default(), supervisor.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output lockedBuffer
+		k.tokenOutput = &output
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- k.Run(ctx) }()
+		select {
+		case <-k.Addr:
+		case err := <-done:
+			cancel()
+			t.Fatalf("startup failed: %v", err)
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatal("api did not start")
+		}
+		issued := strings.Contains(output.String(), " Token ")
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		return issued
+	}
+	if !start(true) || start(true) || start(false) || !start(true) {
+		t.Fatal("recovery flag was not latched and rearmed as expected")
+	}
+}
+
 func TestOriginURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"127.0.0.1:8080": "http://127.0.0.1:8080",

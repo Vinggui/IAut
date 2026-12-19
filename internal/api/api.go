@@ -37,27 +37,28 @@ type Info struct {
 }
 
 type Server struct {
-	workflow         aiWorkflow
-	aiSequences      sequenceJobs
-	aiPolicyMu       sync.Mutex
-	botLinks         map[string]botLink
-	aiSlots          chan struct{}
-	bootstrapLoginMu sync.Mutex
-	webDir           string
-	hub              DeviceHub
-	engine           RuleEngine
-	remote           RemoteAccess
-	bootstrapMu      sync.Mutex
-	bootstrapHash    string
-	bootstrapUntil   time.Time
-	done             chan struct{}
-	once             sync.Once
-	info             Info
-	localURL         func() string
-	st               *store.Store
-	au               *auth.Service
-	drivers          DriverLister
-	mux              *http.ServeMux
+	workflow          aiWorkflow
+	aiSequences       sequenceJobs
+	aiPolicyMu        sync.Mutex
+	botLinks          map[string]botLink
+	aiSlots           chan struct{}
+	bootstrapSetupMu  sync.Mutex
+	webDir            string
+	hub               DeviceHub
+	engine            RuleEngine
+	remote            RemoteAccess
+	bootstrapMu       sync.Mutex
+	bootstrapHash     string
+	bootstrapUntil    time.Time
+	bootstrapRecovery bool
+	done              chan struct{}
+	once              sync.Once
+	info              Info
+	localURL          func() string
+	st                *store.Store
+	au                *auth.Service
+	drivers           DriverLister
+	mux               *http.ServeMux
 }
 
 func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
@@ -197,7 +198,9 @@ func (s *Server) Handler() http.Handler {
 type problem struct {
 	Error string `json:"error"`
 	// Code is a stable machine-readable reason for the few errors clients act on.
-	Code string `json:"code,omitempty"`
+	Code               string `json:"code,omitempty"`
+	BootstrapAvailable bool   `json:"bootstrapAvailable,omitempty"`
+	RecoveryAvailable  bool   `json:"recoveryAvailable,omitempty"`
 }
 
 func write(w http.ResponseWriter, code int, v any) {
@@ -290,6 +293,14 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "finish the first setup on your local network")
 		return
 	}
+	if r.Context().Value(bootstrapCtxKey{}) == true {
+		s.bootstrapSetupMu.Lock()
+		defer s.bootstrapSetupMu.Unlock()
+		if !s.isBootstrap(r) {
+			write(w, 401, problem{Error: "bootstrap credential has expired or was used", Code: "device_required"})
+			return
+		}
+	}
 	var c credentials
 	if !decode(w, r, &c) {
 		return
@@ -306,7 +317,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	if c.DisplayName == "" {
 		c.DisplayName = c.Name
 	}
-	u, err := s.st.CreateFirstAdmin(r.Context(), c.Name, c.DisplayName, h)
+	var u store.User
+	var key string
+	if r.Context().Value(bootstrapCtxKey{}) == true {
+		u, key, err = s.au.CreateInitialAdmin(r.Context(), c.Name, c.DisplayName, h, clientIP(r))
+	} else {
+		u, err = s.st.CreateFirstAdmin(r.Context(), c.Name, c.DisplayName, h)
+	}
 	if errors.Is(err, store.ErrConflict) {
 		fail(w, 409, "setup already completed")
 		return
@@ -315,15 +332,24 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.st.Audit(r.Context(), u.ID, "setup", u.ID, "")
-	write(w, 201, u)
+	if key != "" {
+		s.bootstrapMu.Lock()
+		s.bootstrapHash = ""
+		s.bootstrapMu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		write(w, 201, map[string]any{"user": u, "key": key})
+		return
+	}
+	write(w, 201, map[string]any{"user": u})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	if r.Context().Value(bootstrapCtxKey{}) == true {
-		s.bootstrapLoginMu.Lock()
-		defer s.bootstrapLoginMu.Unlock()
+	recovering := r.Context().Value(bootstrapCtxKey{}) == true
+	if recovering {
+		s.bootstrapSetupMu.Lock()
+		defer s.bootstrapSetupMu.Unlock()
 		if !s.isBootstrap(r) {
-			write(w, 401, problem{Error: "bootstrap credential has expired or was used", Code: "device_required"})
+			write(w, 401, problem{Error: "recovery credential has expired or was used", Code: "device_required"})
 			return
 		}
 	}
@@ -342,8 +368,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "internal error")
 	default:
 		out := map[string]any{"token": secret, "user": u}
-		if s.isBootstrap(r) {
-			key, d, err := s.au.NewDevice(r.Context(), u.ID, "Initial device", clientIP(r))
+		if recovering {
+			key, device, err := s.au.NewDevice(r.Context(), u.ID, "Recovered device", clientIP(r))
 			if err != nil {
 				fail(w, 500, "device enrollment failed")
 				return
@@ -351,7 +377,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			s.bootstrapMu.Lock()
 			s.bootstrapHash = ""
 			s.bootstrapMu.Unlock()
-			out["key"], out["device"] = key, d
+			s.st.Audit(r.Context(), u.ID, "device.recovered", device.ID, device.Name)
+			w.Header().Set("Cache-Control", "no-store")
+			out["key"], out["device"] = key, device
 		}
 		write(w, 200, out)
 	}

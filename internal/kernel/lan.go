@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// lanURL is separate from the loopback origin used by the tunnel and recovery link.
+// lanURL is separate from the loopback origin used by the tunnel.
 func lanURL(addr net.Addr) string {
 	tcp, ok := addr.(*net.TCPAddr)
 	if !ok || tcp.Port == 0 {

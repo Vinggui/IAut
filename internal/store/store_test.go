@@ -102,6 +102,7 @@ func TestCreateFirstAdminOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if primary, err := s.Setting(ctx, "user.primary"); err != nil || primary != first.ID {
 		t.Fatalf("primary account = %q, err = %v", primary, err)
 	}
@@ -110,6 +111,21 @@ func TestCreateFirstAdminOnlyOnce(t *testing.T) {
 	}
 	if n, _ := s.CountUsers(ctx); n != 1 {
 		t.Fatalf("users = %d", n)
+	}
+}
+
+func TestInitialAdminAndDeviceRollbackTogether(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER reject_initial_device BEFORE INSERT ON paired_devices BEGIN SELECT RAISE(FAIL, 'device rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if _, err := s.CreateFirstAdminWithDevice(ctx, "root", "Root", "hash", "device-hash", "127.0.0.1", now, now.Add(time.Hour)); err == nil {
+		t.Fatal("expected device insertion failure")
+	}
+	if n, err := s.CountUsers(ctx); err != nil || n != 0 {
+		t.Fatalf("failed enrollment must not claim system: users=%d err=%v", n, err)
 	}
 }
 

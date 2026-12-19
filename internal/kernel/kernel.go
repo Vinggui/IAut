@@ -57,6 +57,7 @@ type Config struct {
 	Cloudflared      string         `json:"cloudflared"` // cloudflared binary for remote access; "" looks it up in PATH
 	Drivers          []DriverConfig `json:"drivers"`
 	InitialAI        *ai.Config     `json:"initial_ai,omitempty"` // seeded only when no AI settings exist
+	RecoverDevice    bool           `json:"-"`                    // explicit host command-line option only
 }
 
 // LoadConfig reads and validates a JSON config file.
@@ -201,28 +202,65 @@ func (k *Kernel) Run(ctx context.Context) error {
 		} else {
 			k.Remote.Apply(rc)
 		}
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			ln.Close()
-			k.Shutdown("bootstrap failed")
-			return err
-		}
-		bootstrap := hex.EncodeToString(buf)
 		if err := os.Remove(filepath.Join(k.cfg.DataDir, "connection-link.txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			ln.Close()
 			k.Shutdown("bootstrap failed")
 			return fmt.Errorf("remove obsolete connection link: %w", err)
 		}
-		width := len(bootstrap) + 6
-		left := (width - len(" Token ")) / 2
-		header := strings.Repeat("#", left) + " Token " + strings.Repeat("#", width-left-len(" Token "))
-		if _, err := fmt.Fprintf(k.tokenOutput, "%s\n#  %s  #\n%s\n", header, bootstrap, strings.Repeat("#", width)); err != nil {
+		users, err := k.St.CountUsers(ctx)
+		if err != nil {
 			ln.Close()
 			k.Shutdown("bootstrap failed")
-			return fmt.Errorf("print setup/recovery token: %w", err)
+			return fmt.Errorf("check first setup: %w", err)
 		}
-		k.log.Info("local setup/recovery token is valid for 10 minutes; keep it private")
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
+		recovery := false
+		if !k.cfg.RecoverDevice {
+			err = k.St.SetSetting(ctx, "device_recovery.flag", "")
+		} else if users == 0 {
+			err = errors.New("device recovery requires an existing account; use first setup instead")
+		} else {
+			recovery, err = k.St.ClaimRecoveryStart(ctx)
+		}
+		if err != nil {
+			ln.Close()
+			k.Shutdown("bootstrap failed")
+			return fmt.Errorf("initialize device recovery: %w", err)
+		}
+		bootstrap := ""
+		if users == 0 || recovery {
+			buf := make([]byte, 32)
+			if _, err := rand.Read(buf); err != nil {
+				ln.Close()
+				k.Shutdown("bootstrap failed")
+				return err
+			}
+			bootstrap = hex.EncodeToString(buf)
+			width := len(bootstrap) + 6
+			left := (width - len(" Token ")) / 2
+			header := strings.Repeat("#", left) + " Token " + strings.Repeat("#", width-left-len(" Token "))
+			if _, err := fmt.Fprintf(k.tokenOutput, "%s\n#  %s  #\n%s\n", header, bootstrap, strings.Repeat("#", width)); err != nil {
+				ln.Close()
+				k.Shutdown("bootstrap failed")
+				return fmt.Errorf("print setup token: %w", err)
+			}
+			if recovery {
+				k.log.Info("local device recovery token is valid for 10 minutes; keep it private")
+			} else {
+				k.log.Info("local setup token is valid for 10 minutes; keep it private")
+			}
+		} else if _, err := fmt.Fprintln(k.tokenOutput, "IAUT setup is already complete; use a connection invitation."); err != nil {
+			ln.Close()
+			k.Shutdown("bootstrap failed")
+			return fmt.Errorf("print setup status: %w", err)
+		}
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote)
+		if bootstrap != "" {
+			if recovery {
+				k.api.SetRecovery(bootstrap)
+			} else {
+				k.api.SetBootstrap(bootstrap)
+			}
+		}
 		k.Eng.SetAI(k.api.RunRuleAI)
 		messagingCtx, messagingCancel := context.WithCancel(ctx)
 		k.messagingCancel = messagingCancel

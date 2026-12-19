@@ -13,7 +13,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
  * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
  * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
  */
-async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false } = {}) {
+async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false, tunnel = false, recovery = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
     devices: [
@@ -68,7 +68,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 201, { key: 'iautd_new', device: { id: 'pd9', userId: 'u1', userName: 'root', name: body.name, createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
         system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
-    if (gated && (!deviceKey || strictBootstrap && deviceKey !== 'test-bootstrap') && !authed) return send(route, 401, { error: 'invitation required', code: 'device_required' });
+    const bootstrapAccepted = deviceKey === 'test-bootstrap' && (state.setup || recovery && !state.recovered) && !tunnel;
+    if (gated && (!deviceKey || strictBootstrap && !bootstrapAccepted && deviceKey !== 'iautd_bootstrapped') && !(authed && !deviceKey)) {
+      return send(route, 401, { error: 'invitation required', code: 'device_required', bootstrapAvailable: (state.setup || recovery && !state.recovered) && !tunnel, recoveryAvailable: recovery && !state.recovered && !tunnel });
+    }
     if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl });
     if (path === '/connections/invitation' && m === 'POST') {
       state.invitedUser = body.userId;
@@ -105,11 +108,12 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/setup' && m === 'GET') return send(route, 200, { needsSetup: state.setup });
     if (path === '/setup' && m === 'POST') {
       state.setup = false;
-      return send(route, 201, admin);
+      return send(route, 201, { user: admin, key: 'iautd_bootstrapped' });
     }
     if (path === '/auth/login') {
       state.logins++;
       if (body.password !== 'password1') return send(route, 401, { error: 'invalid credentials' });
+      if (deviceKey === 'test-bootstrap' && recovery) state.recovered = true;
       return send(route, 200, { token: 'iaut_token', user: state.currentUser, ...(deviceKey === 'test-bootstrap' ? { key: 'iautd_bootstrapped' } : {}) });
     }
     if (!authed) return send(route, 401, { error: 'authentication required' });
@@ -1234,6 +1238,30 @@ test('direct access: token enables setup then stores an enrolled device', async 
   expect(stored.deviceKeys.root).toBe('iautd_bootstrapped');
 });
 
+test('direct access: local recovery signs in with an existing account and saves its device', async ({ page }) => {
+  const state = await mockKernel(page, { gated: true, strictBootstrap: true, recovery: true });
+  await page.addInitScript(() => {
+    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: '', token: 'iaut_token', userName: 'root', deviceKeys: { root: 'expired-device' } }]));
+    localStorage.setItem('iaut.activeSystem', JSON.stringify('sys-home'));
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('device-required')).toContainText('existing account');
+  await page.getByTestId('bootstrap-token').fill('test-bootstrap');
+  await page.getByTestId('bootstrap-submit').click();
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await page.getByTestId('login-name').fill('root');
+  await page.getByTestId('login-password').fill('wrong');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('login-error')).toBeVisible();
+  expect(state.recovered).not.toBeTruthy();
+  await page.getByTestId('login-password').fill('password1');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0]);
+  expect(stored.deviceKeys.root).toBe('iautd_bootstrapped');
+  expect(state.recovered).toBe(true);
+});
+
 test('direct access: manual local switch uses a one-time handoff before account login', async ({ page }) => {
   const remote = 'https://home.example.com';
   await hostApp(page, remote);
@@ -1283,21 +1311,21 @@ test('direct access: a handoff cannot replace the LAN address with another syste
   await expect.poll(() => new URL(page.url()).origin).toBe(HOME);
 });
 
-test('direct access: host recovery token overrides a stale saved device key', async ({ page }) => {
-  await mockKernel(page, { gated: true, strictBootstrap: true });
-  await page.addInitScript(() => {
-    localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: '', deviceKeys: { root: 'iautd_stale' }, userName: 'root' }]));
+for (const tunnel of [false, true]) {
+  test(`direct access: a claimed ${tunnel ? 'remote' : 'local'} system requires a connection invitation`, async ({ page }) => {
+    await mockKernel(page, { gated: true, strictBootstrap: true, tunnel });
+    await page.goto('/');
+    await expect(page.getByTestId('device-required')).toBeVisible();
+    await expect(page.getByTestId('bootstrap-form')).toHaveCount(0);
+    await expect(page.getByTestId('device-required')).toContainText('connection QR or link');
   });
+}
+
+test('direct access: a remote unclaimed system does not offer a setup token', async ({ page }) => {
+  await mockKernel(page, { setup: true, gated: true, strictBootstrap: true, tunnel: true });
   await page.goto('/');
-  await page.getByTestId('bootstrap-token').fill('test-bootstrap');
-  await page.getByTestId('bootstrap-submit').click();
-  await expect(page.getByTestId('login-form')).toBeVisible();
-  await page.getByTestId('login-name').fill('root');
-  await page.getByTestId('login-password').fill('password1');
-  await page.getByTestId('login-submit').click();
-  await expect(page.getByTestId('devices-list').first()).toBeVisible();
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0]);
-  expect(stored.deviceKeys.root).toBe('iautd_bootstrapped');
+  await expect(page.getByTestId('device-required')).toBeVisible();
+  await expect(page.getByTestId('bootstrap-form')).toHaveCount(0);
 });
 
 test('connections: changing invitation account keeps exactly one QR', async ({ page }) => {

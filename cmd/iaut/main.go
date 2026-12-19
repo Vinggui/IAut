@@ -15,6 +15,7 @@ import (
 
 func main() {
 	cfgPath := flag.String("config", "iaut.json", "path to the kernel config")
+	recoverDevice := flag.Bool("recover-device", false, "allow one local device recovery using an existing account")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -23,6 +24,7 @@ func main() {
 		log.Error("config", "err", err)
 		os.Exit(1)
 	}
+	cfg.RecoverDevice = *recoverDevice
 	k, err := kernel.New(cfg, log, supervisor.Options{})
 	if err != nil {
 		log.Error("init", "err", err)

@@ -59,6 +59,8 @@ export class AuthService {
   readonly needsSetup = signal(false);
   /** Neither local nor remote login is available without a valid device/connection credential. */
   readonly deviceRequired = signal(false);
+  readonly bootstrapAvailable = signal(false);
+  readonly recoveryAvailable = signal(false);
   /** Served over HTTPS while the system only has a plain-http (home) address: the browser blocks it. */
   readonly httpsBlocked = signal(false);
   readonly connection = signal<PairingLink | null>(null);
@@ -144,12 +146,17 @@ export class AuthService {
 
   private async restore(): Promise<void> {
     this.deviceRequired.set(false);
+    this.bootstrapAvailable.set(false);
+    this.recoveryAvailable.set(false);
     this.httpsBlocked.set(false);
     try {
       await this.acceptConnection();
       await this.bootstrapSystems();
       if (!activeSystem() || this.deviceRequired()) {
         return;
+      }
+      if (bootstrapKey()) {
+        session.clear();
       }
       await this.chooseRoute();
       if (this.deviceRequired() || this.httpsBlocked()) {
@@ -320,6 +327,8 @@ export class AuthService {
       // Opened through the public address in a browser that was never paired: it is a kernel, but locked.
       if (isDeviceRequired(e)) {
         this.markEmbedded(true);
+        this.bootstrapAvailable.set((e as HttpErrorResponse).error?.bootstrapAvailable === true);
+        this.recoveryAvailable.set((e as HttpErrorResponse).error?.recoveryAvailable === true);
         this.deviceRequired.set(true);
         return;
       }
@@ -572,7 +581,7 @@ export class AuthService {
     return this.init();
   }
 
-  /** Authorizes this browser temporarily using the local host's setup/recovery token. */
+  /** Authorizes this browser temporarily using the local host's first-setup token. */
   async useBootstrapToken(token: string): Promise<void> {
     const key = token.trim();
     if (!key) throw new Error('bootstrap token is empty');
@@ -601,7 +610,13 @@ export class AuthService {
   }
 
   async setup(name: string, displayName: string, password: string): Promise<User> {
-    await firstValueFrom(this.http.post('/api/v1/setup', { name, displayName, password }));
+    const system = activeSystem();
+    if (!system) throw new Error('system identity is unavailable');
+    const result = await firstValueFrom(this.http.post<{ user: User; key: string }>('/api/v1/setup', { name, displayName, password }));
+    if (!result.key || !result.user?.name) throw new Error('initial device credential is missing');
+    registry.setDeviceKey(system.id, result.user.name, result.key);
+    registry.update(system.id, { userName: result.user.name });
+    bootstrapKey.set(null);
     return this.signIn(name, password);
   }
 

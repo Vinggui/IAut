@@ -27,6 +27,8 @@ if "logs" in args:
     print("#" * 31 + " Token " + "#" * 32)
     print("#  " + "b" * 64 + "  #")
     print("#" * 70)
+    if os.environ.get("CLAIMED") == "1":
+        print("IAUT setup is already complete; use a connection invitation.")
 if "curl" in args:
     if args[-1].endswith("/api/tags"):
         print('{"models":[{"name":"qwen3.5:9b"}]}')
@@ -171,6 +173,18 @@ class SetupTests(unittest.TestCase):
         self.assertIn("model download failed", result.stderr)
         self.assertNotIn("Services and selected models are ready", result.stdout)
         self.assertTrue((self.root / "deploy/generated/compose.sh").exists())
+
+    def test_existing_claim_does_not_show_old_setup_token(self):
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        self.env["CLAIMED"] = "1"
+        result = self.run_setup(answers=f"Home\nno\n{port}\nnone\nno\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("IAUT setup is already complete", result.stdout)
+        self.assertNotIn("a" * 64, result.stdout)
+        self.assertNotIn("b" * 64, result.stdout)
 
     @unittest.skipUnless(shutil.which("docker"), "Compose CLI is not installed")
     def test_real_compose_profiles_and_private_services(self):

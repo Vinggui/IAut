@@ -34,14 +34,29 @@ func clientIP(r *http.Request) string {
 	return strings.Trim(host, "[]")
 }
 
-// SetBootstrap enables a local-only, ten-minute setup/recovery credential issued to the host owner.
-// A successful login exchanges it for a device key and invalidates it.
+// SetBootstrap enables a local-only, ten-minute first-setup credential.
 func (s *Server) SetBootstrap(secret string) *Server {
+	return s.setBootstrap(secret, false)
+}
+
+// SetRecovery enables a local-only, one-use device recovery credential.
+func (s *Server) SetRecovery(secret string) *Server {
+	return s.setBootstrap(secret, true)
+}
+
+func (s *Server) setBootstrap(secret string, recovery bool) *Server {
 	s.bootstrapMu.Lock()
 	defer s.bootstrapMu.Unlock()
 	s.bootstrapHash = auth.HashSecret(secret)
 	s.bootstrapUntil = time.Now().Add(auth.PairingCodeTTL)
+	s.bootstrapRecovery = recovery
 	return s
+}
+
+func (s *Server) recoveryAvailable() bool {
+	s.bootstrapMu.Lock()
+	defer s.bootstrapMu.Unlock()
+	return s.bootstrapRecovery && s.bootstrapHash != "" && time.Now().Before(s.bootstrapUntil)
 }
 
 func (s *Server) isBootstrap(r *http.Request) bool {
@@ -58,9 +73,15 @@ func (s *Server) gateDevice(w http.ResponseWriter, r *http.Request) (*http.Reque
 	if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/pair" || r.URL.Path == "/api/v1/connections/probe") {
 		return r, true
 	}
-	if s.isBootstrap(r) {
-		switch r.URL.Path {
-		case "/api/v1/system", "/api/v1/setup", "/api/v1/auth/login":
+	if s.isBootstrap(r) && (r.URL.Path == "/api/v1/system" || r.URL.Path == "/api/v1/setup" || r.URL.Path == "/api/v1/auth/login") {
+		n, err := s.st.CountUsers(r.Context())
+		if err != nil {
+			fail(w, 500, "internal error")
+			return r, false
+		}
+		recovery := s.recoveryAvailable()
+		if n == 0 && !recovery && r.URL.Path != "/api/v1/auth/login" ||
+			n > 0 && recovery && (r.URL.Path == "/api/v1/system" || r.Method == http.MethodGet && r.URL.Path == "/api/v1/setup" || r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/login") {
 			return r.WithContext(context.WithValue(r.Context(), bootstrapCtxKey{}, true)), true
 		}
 	}
@@ -74,7 +95,19 @@ func (s *Server) gateDevice(w http.ResponseWriter, r *http.Request) (*http.Reque
 	}
 	d, err := s.au.VerifyDevice(r.Context(), r.Header.Get(DeviceHeader), clientIP(r))
 	if errors.Is(err, auth.ErrUnauthenticated) {
-		write(w, 401, problem{Error: "a valid connection invitation or device credential is required before login", Code: "device_required"})
+		bootstrapAvailable := false
+		recoveryAvailable := false
+		if r.URL.Path == "/api/v1/system" && !viaTunnel(r) {
+			n, err := s.st.CountUsers(r.Context())
+			if err != nil {
+				fail(w, 500, "internal error")
+				return r, false
+			}
+			recoveryAvailable = n > 0 && s.recoveryAvailable()
+			bootstrapAvailable = n == 0 || recoveryAvailable
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		write(w, 401, problem{Error: "a valid connection invitation or device credential is required before login", Code: "device_required", BootstrapAvailable: bootstrapAvailable, RecoveryAvailable: recoveryAvailable})
 		return r, false
 	} else if err != nil {
 		fail(w, 500, "internal error")

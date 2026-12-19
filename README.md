@@ -62,18 +62,21 @@ Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is
 All API routes, including login, liveness and the OpenAPI spec, require a device key or valid
 bearer credential. A bare local or public address loads the shell but cannot attempt login.
 
-**First setup / recovery:** each kernel start prints a private setup/recovery token to its
-terminal. Open the local IAUT address and enter the token within 10 minutes. It unlocks only
-system identity, setup and login; the first successful login consumes it and enrolls that
-browser. Existing systems still require their account password. Restart the kernel to issue a
-fresh token if every device was lost. Keep the token and logs containing it private.
+**First setup:** while the system is unclaimed, the kernel prints a private setup token to its
+terminal. Open the local IAUT address and enter the token within 10 minutes. Creating the first
+admin consumes it and authorizes that browser. Keep the token and logs containing it private.
+Once claimed, new browsers normally need a connection invitation from an authorized device.
+Keep more than one device authorized. If all devices are lost, the host operator can explicitly
+enable [device recovery](deploy/README.md#recovering-a-lost-device) without deleting accounts.
+A lost setup response or unavailable browser storage can also leave the new system without a
+usable device key.
 
 ## Run and visualize the UI
 
 **Through the kernel (normal use).** (If `/` shows `404 page not found` or a "no web app configured" note, `web_dir` is missing or the web app isn't built. Paths in `iaut.json` are relative to where you start `./bin/iaut`, so run it from the repo root or use an absolute path.) Build the web app once (see *Production build*), set `"web_dir"` in
 `iaut.json` (the example already does) and open the kernel's address, e.g. http://127.0.0.1:8080 or
 `http://<server-ip>:8080`. The app is then bound to that system: no system picker, the sidebar shows
-the system name. New browsers need the setup/recovery token or a connection invitation before sign-in.
+the system name. After first setup, new browsers need a connection invitation before sign-in.
 
 **Standalone, with live reload (development; simulates the future app).**
 
@@ -470,7 +473,7 @@ traffic is unencrypted: use it only on a trusted LAN. No local HTTPS is added.
 
 Without internet or a working tunnel, a public QR cannot load its page to perform local detection.
 The panel also displays the local address: a previously authorized local browser can use it directly.
-An unrecognized browser still needs a local invitation or the host's recovery link.
+An unrecognized browser still needs a connection invitation from an authorized device.
 
 A key is managed under the invited account, but authorizes the browser to attempt login with
 **any account** on that system, locally or remotely. Sign out and sign in with another account to

@@ -103,7 +103,21 @@ func (s *Service) RedeemPairingCode(ctx context.Context, code, name, ip string) 
 	return s.NewDevice(ctx, u.ID, name, ip)
 }
 
-// NewDevice enrolls a device after a trusted bootstrap login or invitation exchange.
+// CreateInitialAdmin enrolls the initial browser in the same transaction as the first admin.
+func (s *Service) CreateInitialAdmin(ctx context.Context, name, displayName, passHash, ip string) (store.User, string, error) {
+	key, err := randomSecret(devicePrefix)
+	if err != nil {
+		return store.User{}, "", err
+	}
+	now := s.cfg.Now()
+	u, err := s.st.CreateFirstAdminWithDevice(ctx, name, displayName, passHash, HashSecret(key), ip, now, now.Add(PairedDeviceTTL))
+	if err != nil {
+		return store.User{}, "", err
+	}
+	return u, key, nil
+}
+
+// NewDevice enrolls a device after an invitation exchange.
 func (s *Service) NewDevice(ctx context.Context, userID, name, ip string) (string, store.PairedDevice, error) {
 	now := s.cfg.Now()
 	key, err := randomSecret(devicePrefix)
