@@ -87,6 +87,7 @@ fi
 voice=none
 whisper_url=
 whisper_model=
+whisper_gpu=no
 if [[ "$ai" != none ]]; then
   ask "Voice: none, bundled CPU, or existing (none/bundled/existing)" none; voice=$REPLY
   case "$voice" in
@@ -99,6 +100,10 @@ if [[ "$ai" != none ]]; then
   esac
   if [[ "$voice" != none ]]; then
     ask "Transcription model" Systran/faster-whisper-small; whisper_model=$REPLY
+  fi
+  if [[ "$voice" == bundled ]]; then
+    ask "NVIDIA GPU for Whisper? (yes/no; toolkit required)" no; whisper_gpu=$REPLY
+    [[ "$whisper_gpu" == yes || "$whisper_gpu" == no ]] || { echo "Choose yes or no." >&2; exit 1; }
   fi
 fi
 
@@ -173,11 +178,20 @@ set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$HERE/../.."
 SH
-printf 'exec docker compose --env-file "$HERE/.env" -f compose.yaml' >> "$output/compose.sh"
+printf 'files=(-f compose.yaml' >> "$output/compose.sh"
 if [[ "$gpu" == yes ]]; then
   printf ' -f deploy/compose.gpu.yaml' >> "$output/compose.sh"
 fi
-printf ' "$@"\n' >> "$output/compose.sh"
+if [[ "$whisper_gpu" == yes ]]; then
+  printf ' -f deploy/compose.whisper-gpu.yaml' >> "$output/compose.sh"
+fi
+cat >> "$output/compose.sh" <<'SH'
+)
+if [[ -e compose.override.yaml || -L compose.override.yaml ]]; then
+  files+=(-f compose.override.yaml)
+fi
+exec docker compose --env-file "$HERE/.env" "${files[@]}" "$@"
+SH
 chmod 700 "$output/compose.sh"
 compose=("$output/compose.sh")
 "${compose[@]}" config --quiet
@@ -213,14 +227,26 @@ if [[ "$ai" != none ]]; then
   "${compose[@]}" restart iaut
   "${compose[@]}" up -d --wait --wait-timeout 120 iaut
 fi
+token_block=$("${compose[@]}" logs --no-log-prefix iaut | python3 -c '
+import re, sys
+data = sys.stdin.read()
+header = "#" * 31 + " Token " + "#" * 32
+position = data.rfind(header)
+pattern = re.escape(header) + r"\n#  [0-9a-f]{64}  #\n" + "#" * 70 + r"(?:\n|$)"
+block = re.match(pattern, data[position:]) if position >= 0 else None
+if not block:
+    sys.exit("Setup/recovery token not found in container logs.")
+print(block.group(0).rstrip("\n"))
+')
 cat <<EOF
 
 Services and selected models are ready.
 Open http://127.0.0.1:$port (or your trusted LAN host address if enabled).
-To obtain the private initial setup link, run:
-  ./deploy/generated/compose.sh exec iaut cat /var/lib/iaut/connection-link.txt
-Replace its internal port 8080 with $port when necessary. Keep the fragment private.
-The host-only link expires after ten minutes; restart IAUT to issue another.
+Enter the private setup/recovery token shown below. It expires after ten minutes;
+restart IAUT to issue another. Container logs contain this token: keep them private.
+EOF
+printf '%s\n' "$token_block"
+cat <<EOF
 
 AI starts query-only. Configure Telegram credentials and user permissions in IAUT;
 voice settings appear once a bot is enabled. Existing saved AI settings are never overwritten.

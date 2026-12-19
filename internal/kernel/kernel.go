@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +35,7 @@ type DriverConfig struct {
 	ID       string            `json:"id"`
 	Runtime  string            `json:"runtime,omitempty"`
 	Cmd      string            `json:"cmd"`
+	Socket   string            `json:"socket,omitempty"`
 	Args     []string          `json:"args,omitempty"`
 	Image    string            `json:"image,omitempty"`
 	Network  string            `json:"network,omitempty"`
@@ -89,6 +90,7 @@ func LoadConfig(path string) (Config, error) {
 type Kernel struct {
 	cfg             Config
 	log             *slog.Logger
+	tokenOutput     io.Writer
 	Sup             *supervisor.Supervisor
 	Hub             *devices.Hub
 	Eng             *automation.Engine
@@ -126,7 +128,7 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 	if err != nil {
 		return nil, err
 	}
-	k := &Kernel{cfg: cfg, log: log, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
+	k := &Kernel{cfg: cfg, log: log, tokenOutput: os.Stdout, Sup: supervisor.New(supOpts), St: st, Addr: make(chan string, 1)}
 	if cfg.InitialAI != nil {
 		if err := api.InitAI(context.Background(), st, *cfg.InitialAI); err != nil {
 			st.Close()
@@ -150,7 +152,7 @@ func New(cfg Config, log *slog.Logger, supOpts supervisor.Options) (*Kernel, err
 		if !d.Enabled {
 			continue
 		}
-		if err := k.Sup.Add(supervisor.Spec{ID: d.ID, Runtime: d.Runtime, Cmd: d.Cmd, Args: d.Args, Image: d.Image, Network: d.Network, Builtin: d.Builtin, Priority: d.Priority, Config: d.Config}); err != nil {
+		if err := k.Sup.Add(supervisor.Spec{ID: d.ID, Runtime: d.Runtime, Cmd: d.Cmd, Socket: d.Socket, Args: d.Args, Image: d.Image, Network: d.Network, Builtin: d.Builtin, Priority: d.Priority, Config: d.Config}); err != nil {
 			st.Close()
 			return nil, err
 		}
@@ -206,27 +208,20 @@ func (k *Kernel) Run(ctx context.Context) error {
 			return err
 		}
 		bootstrap := hex.EncodeToString(buf)
-		q := url.Values{"bootstrap": {bootstrap}, "sys": {k.id}}
-		link := originURL(ln.Addr()) + "/#connect?" + q.Encode()
-		f, err := os.CreateTemp(k.cfg.DataDir, ".connection-")
-		if err == nil {
-			_, err = f.WriteString(link + "\n")
-			if closeErr := f.Close(); err == nil {
-				err = closeErr
-			}
-			if err == nil {
-				err = os.Rename(f.Name(), filepath.Join(k.cfg.DataDir, "connection-link.txt"))
-			}
-			if err != nil {
-				os.Remove(f.Name())
-			}
-		}
-		if err != nil {
+		if err := os.Remove(filepath.Join(k.cfg.DataDir, "connection-link.txt")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			ln.Close()
 			k.Shutdown("bootstrap failed")
-			return fmt.Errorf("write connection link: %w", err)
+			return fmt.Errorf("remove obsolete connection link: %w", err)
 		}
-		k.log.Info("local setup/recovery link available for 10 minutes", "file", filepath.Join(k.cfg.DataDir, "connection-link.txt"))
+		width := len(bootstrap) + 6
+		left := (width - len(" Token ")) / 2
+		header := strings.Repeat("#", left) + " Token " + strings.Repeat("#", width-left-len(" Token "))
+		if _, err := fmt.Fprintf(k.tokenOutput, "%s\n#  %s  #\n%s\n", header, bootstrap, strings.Repeat("#", width)); err != nil {
+			ln.Close()
+			k.Shutdown("bootstrap failed")
+			return fmt.Errorf("print setup/recovery token: %w", err)
+		}
+		k.log.Info("local setup/recovery token is valid for 10 minutes; keep it private")
 		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetBootstrap(bootstrap)
 		k.Eng.SetAI(k.api.RunRuleAI)
 		messagingCtx, messagingCancel := context.WithCancel(ctx)

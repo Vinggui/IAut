@@ -1,22 +1,40 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
 
 func TestLoadConfigValidation(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c.json")
@@ -159,10 +177,16 @@ func TestRunStartsDriversAndBacksUpOnShutdown(t *testing.T) {
 
 func TestRunServesAPIAndClosesStore(t *testing.T) {
 	cfg := Config{DataDir: t.TempDir(), RuntimeDir: t.TempDir(), Listen: "127.0.0.1:0", BackupOnShutdown: true}
+	legacy := filepath.Join(cfg.DataDir, "connection-link.txt")
+	if err := os.WriteFile(legacy, []byte("obsolete"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var tokenOutput lockedBuffer
 	k, err := New(cfg, slog.Default(), supervisor.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	k.tokenOutput = &tokenOutput
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- k.Run(ctx) }()
@@ -172,17 +196,24 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("api did not start")
 	}
-	b, err := os.ReadFile(filepath.Join(cfg.DataDir, "connection-link.txt"))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("obsolete connection link still exists: %v", err)
 	}
-	link, err := url.Parse(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatal(err)
+	lines := strings.Split(strings.TrimSuffix(tokenOutput.String(), "\n"), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[1], "#  ") || !strings.HasSuffix(lines[1], "  #") {
+		t.Fatalf("unexpected token output: %q", tokenOutput.String())
 	}
-	q, _ := url.ParseQuery(strings.TrimPrefix(link.Fragment, "connect?"))
+	bootstrap := strings.TrimSuffix(strings.TrimPrefix(lines[1], "#  "), "  #")
+	if len(bootstrap) != 64 {
+		t.Fatalf("expected a 64-character bootstrap token in the log, got %q", bootstrap)
+	}
+	if len(lines[0]) != len(lines[1]) || len(lines[2]) != len(lines[1]) ||
+		lines[0] != strings.Repeat("#", 31)+" Token "+strings.Repeat("#", 32) ||
+		lines[2] != strings.Repeat("#", len(lines[1])) {
+		t.Fatalf("unexpected token border: %q", tokenOutput.String())
+	}
 	req, _ := http.NewRequest("GET", "http://"+addr+"/api/v1/setup", nil)
-	req.Header.Set("X-Iaut-Device", q.Get("bootstrap"))
+	req.Header.Set("X-Iaut-Device", bootstrap)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +223,7 @@ func TestRunServesAPIAndClosesStore(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	req, _ = http.NewRequest("GET", "http://"+addr+"/api/v1/system", nil)
-	req.Header.Set("X-Iaut-Device", q.Get("bootstrap"))
+	req.Header.Set("X-Iaut-Device", bootstrap)
 	req.Header.Set("Origin", "http://other.example")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {

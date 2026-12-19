@@ -43,3 +43,6 @@ button mat-spinner {
   strong { color: var(--mat-sys-on-surface); }
   .actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 }
+
+.token-form { width: 100%; }
+.device-required .error { color: var(--iaut-error); }

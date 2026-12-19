@@ -45,8 +45,9 @@ const (
 // Spec describes one installed, enabled driver.
 type Spec struct {
 	ID       string
-	Runtime  string // "process" (default), "container", or "inprocess"
+	Runtime  string // "process" (default), "container", "inprocess", or "external"
 	Cmd      string
+	Socket   string
 	Args     []string
 	Env      []string
 	Image    string
@@ -141,16 +142,20 @@ func (s *Supervisor) Add(spec Spec) error {
 	}
 	switch spec.Runtime {
 	case "", "process":
-		if spec.Cmd == "" || spec.Image != "" || spec.Builtin != "" || spec.Network != "" {
+		if spec.Cmd == "" || spec.Image != "" || spec.Builtin != "" || spec.Network != "" || spec.Socket != "" {
 			return errors.New("process driver requires cmd and cannot specify container or builtin options")
 		}
 	case "container":
-		if spec.Image == "" || strings.HasPrefix(spec.Image, "-") || strings.ContainsAny(spec.Image, " \t\r\n") || spec.Cmd != "" || spec.Builtin != "" || (spec.Network != "" && spec.Network != "bridge" && spec.Network != "host" && spec.Network != "none") {
+		if spec.Image == "" || strings.HasPrefix(spec.Image, "-") || strings.ContainsAny(spec.Image, " \t\r\n") || spec.Cmd != "" || spec.Builtin != "" || spec.Socket != "" || (spec.Network != "" && spec.Network != "bridge" && spec.Network != "host" && spec.Network != "none") {
 			return errors.New("container driver requires image and a supported network mode")
 		}
 	case "inprocess":
-		if spec.Builtin == "" || s.opts.Builtins[spec.Builtin] == nil || spec.Cmd != "" || spec.Image != "" || spec.Network != "" || len(spec.Args) != 0 || len(spec.Env) != 0 {
+		if spec.Builtin == "" || s.opts.Builtins[spec.Builtin] == nil || spec.Cmd != "" || spec.Image != "" || spec.Network != "" || spec.Socket != "" || len(spec.Args) != 0 || len(spec.Env) != 0 {
 			return errors.New("in-process driver requires a registered builtin and no process or container options")
+		}
+	case "external":
+		if !filepath.IsAbs(spec.Socket) || spec.Cmd != "" || spec.Image != "" || spec.Builtin != "" || spec.Network != "" || len(spec.Args) != 0 || len(spec.Env) != 0 {
+			return errors.New("external driver requires an absolute socket path and no runtime options")
 		}
 	default:
 		return fmt.Errorf("unknown driver runtime %q", spec.Runtime)
@@ -261,7 +266,7 @@ func (s *Supervisor) BackupAll(ctx context.Context, dir string) map[string]error
 		s.mu.Lock()
 		m := s.drivers[st.ID]
 		s.mu.Unlock()
-		if m.spec.Runtime == "container" {
+		if m.spec.Runtime == "container" || m.spec.Runtime == "external" {
 			root, rootErr := filepath.Abs(s.opts.BackupRoot)
 			dest, destErr := filepath.Abs(target)
 			rel, relErr := filepath.Rel(root, dest)
@@ -383,7 +388,7 @@ func (m *managed) loop(ctx context.Context) {
 			}
 			consecutive++
 			signalFirst()
-			if consecutive >= o.BreakerFails {
+			if consecutive >= o.BreakerFails && m.spec.Runtime != "external" {
 				m.log().Error("driver circuit breaker open")
 				m.set(StateBroken, err)
 				return
@@ -569,7 +574,11 @@ func (m *managed) launch(ctx context.Context) error {
 		socketName = "driver.sock"
 	}
 	sock := filepath.Join(runtimeDir, socketName)
-	_ = os.Remove(sock)
+	if m.spec.Runtime == "external" {
+		sock = m.spec.Socket
+	} else {
+		_ = os.Remove(sock)
+	}
 	dataDir, err := filepath.Abs(filepath.Join(o.DataDir, m.spec.ID))
 	if err != nil {
 		return err
@@ -592,9 +601,12 @@ func (m *managed) launch(ctx context.Context) error {
 		return fmt.Errorf("prepare driver database: %w", err)
 	}
 
-	exited, err := m.startRuntime(sock, dataDir)
-	if err != nil {
-		return err
+	var exited chan struct{}
+	if m.spec.Runtime != "external" {
+		exited, err = m.startRuntime(sock, dataDir)
+		if err != nil {
+			return err
+		}
 	}
 
 	conn, err := grpc.NewClient("unix:"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -608,6 +620,23 @@ func (m *managed) launch(ctx context.Context) error {
 
 	hctx, cancel := context.WithTimeout(ctx, o.StartTimeout)
 	defer cancel()
+	if m.spec.Runtime == "external" {
+		// Reset an already initialized driver left behind by an unclean kernel exit.
+		probe, done := context.WithTimeout(hctx, time.Second)
+		health, healthErr := cli.Health(probe, &driverv1.HealthRequest{})
+		done()
+		if healthErr == nil && health.GetStatus() == driverv1.HealthResponse_STATUS_READY {
+			stopCtx, stop := context.WithTimeout(hctx, o.StopGrace)
+			response, stopErr := cli.Shutdown(stopCtx, &driverv1.ShutdownRequest{Reason: "kernel reconnect", DeadlineUnixMs: time.Now().Add(o.StopGrace).UnixMilli()})
+			stop()
+			if stopErr != nil {
+				return fmt.Errorf("reset external driver before reconnect: %w", stopErr)
+			}
+			if !response.GetOk() {
+				return fmt.Errorf("external driver refused reconnect shutdown: %s", response.GetError())
+			}
+		}
+	}
 	var resp *driverv1.InitResponse
 	for {
 		resp, err = cli.Init(hctx, &driverv1.InitRequest{
@@ -686,6 +715,17 @@ func (m *managed) terminate(grace time.Duration, shutdown bool) error {
 	m.cmd, m.conn, m.cli, m.server, m.container = nil, nil, nil, nil, ""
 	m.mu.Unlock()
 	var inprocessErr error
+	if m.spec.Runtime == "external" && shutdown && cli != nil {
+		timeout := min(grace, 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		response, err := cli.Shutdown(ctx, &driverv1.ShutdownRequest{Reason: "driver restart", DeadlineUnixMs: time.Now().Add(timeout).UnixMilli()})
+		if err != nil {
+			m.log().Warn("external driver restart request failed", "err", err)
+		} else if !response.GetOk() {
+			m.log().Warn("external driver refused restart", "err", response.GetError())
+		}
+		cancel()
+	}
 	if server != nil && shutdown && cli != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), grace)
 		response, err := cli.Shutdown(ctx, &driverv1.ShutdownRequest{Reason: "driver restart", DeadlineUnixMs: time.Now().Add(grace).UnixMilli()})
@@ -774,7 +814,7 @@ func (m *managed) stop(ctx context.Context, reason string) {
 			m.log().Warn("driver refused shutdown", "err", response.GetError())
 		}
 		c()
-		if server == nil {
+		if server == nil && exited != nil {
 			select {
 			case <-exited:
 			case <-time.After(grace):

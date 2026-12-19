@@ -62,19 +62,18 @@ Data lives in `data_dir` (SQLite `iaut.db`); with `backup_on_shutdown` a copy is
 All API routes, including login, liveness and the OpenAPI spec, require a device key or valid
 bearer credential. A bare local or public address loads the shell but cannot attempt login.
 
-**First setup / recovery:** each kernel start writes `data_dir/connection-link.txt` (owner-only,
-0600). Open that link locally within 10 minutes. It unlocks only system identity, setup and login;
-the first successful login consumes it and enrolls that browser. Existing systems still require
-their account password. Restart the kernel to issue a fresh recovery link if every device was lost.
-The link uses the bound address (loopback for wildcard listeners); if opening it on another LAN
-device, replace only its host with the server's LAN address. Never publish this file or its contents.
+**First setup / recovery:** each kernel start prints a private setup/recovery token to its
+terminal. Open the local IAUT address and enter the token within 10 minutes. It unlocks only
+system identity, setup and login; the first successful login consumes it and enrolls that
+browser. Existing systems still require their account password. Restart the kernel to issue a
+fresh token if every device was lost. Keep the token and logs containing it private.
 
 ## Run and visualize the UI
 
 **Through the kernel (normal use).** (If `/` shows `404 page not found` or a "no web app configured" note, `web_dir` is missing or the web app isn't built. Paths in `iaut.json` are relative to where you start `./bin/iaut`, so run it from the repo root or use an absolute path.) Build the web app once (see *Production build*), set `"web_dir"` in
 `iaut.json` (the example already does) and open the kernel's address, e.g. http://127.0.0.1:8080 or
 `http://<server-ip>:8080`. The app is then bound to that system: no system picker, the sidebar shows
-the system name. New browsers need the setup/recovery link or a connection invitation before sign-in.
+the system name. New browsers need the setup/recovery token or a connection invitation before sign-in.
 
 **Standalone, with live reload (development; simulates the future app).**
 

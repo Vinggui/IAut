@@ -3,13 +3,17 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
 
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
 	dummydriver "github.com/Vinggui/iaut/drivers/dummy/driver"
@@ -90,6 +94,101 @@ func TestStartReadyAndCommand(t *testing.T) {
 	r, err := c.Command(ctx, &driverv1.CommandRequest{CommandId: "x", DeviceId: "dummy-1", IoId: "switch", Value: "on"})
 	if err != nil || r.GetStatus() != driverv1.CommandResponse_STATUS_DONE {
 		t.Fatalf("command: %v %v", err, r)
+	}
+}
+
+func TestExternalDriverReconnectsAndPreservesSocket(t *testing.T) {
+	s := newSup(t, func(o *Options) {
+		o.StartTimeout = 200 * time.Millisecond
+		o.BreakerFails = 1
+		o.HealthInterval = 100 * time.Millisecond
+		o.HealthFailures = 1
+	})
+	socket := filepath.Join(s.opts.RuntimeDir, "external.sock")
+	if err := s.Add(Spec{ID: "external", Runtime: "external", Socket: socket}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(ctx, "test")
+	time.Sleep(500 * time.Millisecond)
+	if s.Statuses()[0].State == StateBroken {
+		t.Fatal("external driver stopped retrying while its sidecar was unavailable")
+	}
+	start := func() *grpc.Server {
+		_ = os.Remove(socket)
+		listener, err := net.Listen("unix", socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := grpc.NewServer()
+		driverv1.RegisterDriverServer(server, dummydriver.New())
+		go server.Serve(listener)
+		return server
+	}
+	child := start()
+	defer func() { child.Stop() }()
+	waitState(t, s, "external", StateReady, 5*time.Second)
+	if _, err := os.Stat(socket); err != nil {
+		t.Fatalf("external socket removed: %v", err)
+	}
+	child.Stop()
+	waitState(t, s, "external", StateFailed, 5*time.Second)
+	child = start()
+	waitState(t, s, "external", StateReady, 5*time.Second)
+	s.Stop(ctx, "test")
+	if _, err := os.Stat(filepath.Join(s.opts.DataDir, "external", "closed")); err != nil {
+		t.Fatalf("external driver did not receive shutdown: %v", err)
+	}
+}
+
+type failingExternalDriver struct {
+	driverv1.DriverServer
+	failing atomic.Bool
+}
+
+func (d *failingExternalDriver) Health(ctx context.Context, req *driverv1.HealthRequest) (*driverv1.HealthResponse, error) {
+	if d.failing.Load() {
+		return &driverv1.HealthResponse{Status: driverv1.HealthResponse_STATUS_FAILING}, nil
+	}
+	return d.DriverServer.Health(ctx, req)
+}
+
+func TestExternalUnhealthyDriverReceivesRestartRequest(t *testing.T) {
+	s := newSup(t, func(o *Options) {
+		o.HealthInterval = 50 * time.Millisecond
+		o.HealthFailures = 1
+	})
+	socket := filepath.Join(s.opts.RuntimeDir, "unhealthy.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	driver := &failingExternalDriver{DriverServer: dummydriver.New()}
+	driverv1.RegisterDriverServer(server, driver)
+	go server.Serve(listener)
+	defer server.Stop()
+	if err := s.Add(Spec{ID: "external", Runtime: "external", Socket: socket}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background(), "test")
+	waitState(t, s, "external", StateReady, 5*time.Second)
+	driver.failing.Store(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(s.opts.DataDir, "external", "closed")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("unhealthy external driver did not receive shutdown request")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

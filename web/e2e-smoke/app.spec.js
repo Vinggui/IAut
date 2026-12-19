@@ -13,7 +13,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
  * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
  * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
  */
-async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false } = {}) {
+async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
     devices: [
@@ -68,7 +68,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       return send(route, 201, { key: 'iautd_new', device: { id: 'pd9', userId: 'u1', userName: 'root', name: body.name, createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
         system: { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl }, publicUrl: 'https://home.example.com' });
     }
-    if (gated && !deviceKey && !authed) return send(route, 401, { error: 'invitation required', code: 'device_required' });
+    if (gated && (!deviceKey || strictBootstrap && deviceKey !== 'test-bootstrap') && !authed) return send(route, 401, { error: 'invitation required', code: 'device_required' });
     if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl });
     if (path === '/connections/invitation' && m === 'POST') {
       state.invitedUser = body.userId;
@@ -1212,11 +1212,19 @@ test('direct access: successful local probe redirects and redeems only at the lo
   expect(state.pairRequests).toHaveLength(1);
 });
 
-test('direct access: kernel bootstrap link enables setup then stores an enrolled device', async ({ page }) => {
-  await mockKernel(page, { setup: true, gated: true });
-  await page.goto('/#connect?bootstrap=test-bootstrap&sys=sys-home');
+test('direct access: token enables setup then stores an enrolled device', async ({ page }) => {
+  await mockKernel(page, { setup: true, gated: true, strictBootstrap: true });
+  await page.goto('/');
+  await expect(page.getByTestId('bootstrap-form')).toBeVisible();
+  await page.getByTestId('bootstrap-token').fill('bad-token');
+  await page.getByTestId('bootstrap-submit').click();
+  await expect(page.getByTestId('bootstrap-error')).toBeVisible();
+  await expect(page.getByTestId('bootstrap-token')).toBeEmpty();
+  await page.getByTestId('bootstrap-token').fill('test-bootstrap');
+  await page.getByTestId('bootstrap-submit').click();
   await expect(page.getByTestId('setup-form')).toBeVisible();
-  expect(page.url()).not.toContain('bootstrap=');
+  expect(page.url()).not.toContain('test-bootstrap');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('test-bootstrap');
   await page.getByTestId('setup-name').fill('root');
   await page.getByTestId('setup-password').fill('password1');
   await page.getByTestId('setup-confirm').fill('password1');
@@ -1275,12 +1283,14 @@ test('direct access: a handoff cannot replace the LAN address with another syste
   await expect.poll(() => new URL(page.url()).origin).toBe(HOME);
 });
 
-test('direct access: host recovery overrides a stale saved device key', async ({ page }) => {
-  await mockKernel(page, { gated: true });
+test('direct access: host recovery token overrides a stale saved device key', async ({ page }) => {
+  await mockKernel(page, { gated: true, strictBootstrap: true });
   await page.addInitScript(() => {
     localStorage.setItem('iaut.systems', JSON.stringify([{ id: 'sys-home', name: 'Beach House', url: '', deviceKeys: { root: 'iautd_stale' }, userName: 'root' }]));
   });
-  await page.goto('/#connect?bootstrap=test-bootstrap&sys=sys-home');
+  await page.goto('/');
+  await page.getByTestId('bootstrap-token').fill('test-bootstrap');
+  await page.getByTestId('bootstrap-submit').click();
   await expect(page.getByTestId('login-form')).toBeVisible();
   await page.getByTestId('login-name').fill('root');
   await page.getByTestId('login-password').fill('password1');

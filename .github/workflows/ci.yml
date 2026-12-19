@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash -n setup.sh && python3 deploy/test_setup.py -v
-      - run: docker compose --profile ai --profile voice -f compose.yaml -f deploy/compose.gpu.yaml config --quiet
+      - run: docker compose --profile ai --profile voice -f compose.yaml -f deploy/compose.gpu.yaml -f deploy/compose.whisper-gpu.yaml config --quiet
       - run: docker compose up -d --build --wait --wait-timeout 240
       - name: Check pre-login gate
         run: |

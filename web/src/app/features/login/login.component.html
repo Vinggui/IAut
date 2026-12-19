@@ -26,6 +26,20 @@
           <mat-icon>lock_person</mat-icon>
           <p><strong>{{ 'pairing.requiredTitle' | translate }}</strong></p>
           <p>{{ 'pairing.requiredBody' | translate }}</p>
+          @if (auth.embedded()) {
+            <form [formGroup]="tokenForm" (ngSubmit)="useToken()" class="form token-form" data-testid="bootstrap-form">
+              <mat-form-field>
+                <mat-label>{{ 'pairing.tokenLabel' | translate }}</mat-label>
+                <input matInput type="password" formControlName="token" autocomplete="off" spellcheck="false" data-testid="bootstrap-token" />
+              </mat-form-field>
+              @if (error(); as e) {
+                <p class="error" role="alert" data-testid="bootstrap-error">{{ e | translate }}</p>
+              }
+              <button mat-flat-button type="submit" [disabled]="busy() || tokenForm.invalid" data-testid="bootstrap-submit">
+                {{ 'pairing.tokenSubmit' | translate }}
+              </button>
+            </form>
+          }
           <div class="actions">
             <button mat-button type="button" (click)="retry()">{{ 'common.retry' | translate }}</button>
             @if (!auth.embedded()) {

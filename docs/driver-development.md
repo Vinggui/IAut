@@ -202,7 +202,7 @@ not approval to install an untrusted driver.
 ## Driver runtimes and lifecycle
 
 The optional `runtime` field selects `"process"` (the default for existing
-configs), `"container"`, or `"inprocess"`. All three receive the same `Init`,
+configs), `"container"`, `"external"`, or `"inprocess"`. All receive the same `Init`,
 health checks, and `Shutdown` RPC when IAUT stops, with normal startup priority,
 restart and health supervision. IAUT also escalates process and container
 shutdown if the driver does not exit. A driver must finish cleanup and return
@@ -240,6 +240,17 @@ trusted code. Container shutdown and cleanup depend on the daemon being
 reachable. An abruptly killed kernel or unavailable daemon can leave a
 container running; managed containers have the label
 `io.iaut.driver.managed=true` for operator inspection.
+
+For a separately managed sidecar, configure `"runtime": "external"` and an
+absolute `"socket"` path. IAUT connects to that Unix socket without launching
+or deleting it, retries unavailable sidecars, and still sends `Init`, `Health`,
+and `Shutdown`. The sidecar's manager must restart the driver after it exits,
+including after `Shutdown`; Compose owns the sidecar container lifecycle.
+If IAUT reconnects to an already-ready driver, it requests a shutdown before
+reinitializing it. Mount a private socket directory and the driver's data directory
+at the same absolute paths in both containers, with matching numeric UID/GID.
+Restrict access to these mounts: the driver protocol is not authenticated.
+Mount the backup root at the same path too if the driver advertises backup.
 
 The reference dummy can also run in-process:
 

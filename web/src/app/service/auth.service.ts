@@ -434,8 +434,8 @@ export class AuthService {
     }
   }
 
-  private async probe(baseUrl: string, entry?: SystemEntry, ms?: number): Promise<SystemInfo> {
-    const key = (baseUrl === '' ? bootstrapKey() : null) || deviceKeyFor(entry ?? null);
+  private async probe(baseUrl: string, entry?: SystemEntry, ms?: number, overrideKey?: string): Promise<SystemInfo> {
+    const key = overrideKey || (baseUrl === '' ? bootstrapKey() : null) || deviceKeyFor(entry ?? null);
     const headers: Record<string, string> = key ? { [DEVICE_HEADER]: key } : {};
     if (entry?.token) headers['Authorization'] = `Bearer ${entry.token}`;
     let req = this.http.get<SystemInfo>(`${baseUrl || location.origin}/api/v1/system`, { headers });
@@ -570,6 +570,19 @@ export class AuthService {
     this.initPromise = undefined;
     this.ready.set(false);
     return this.init();
+  }
+
+  /** Authorizes this browser temporarily using the local host's setup/recovery token. */
+  async useBootstrapToken(token: string): Promise<void> {
+    const key = token.trim();
+    if (!key) throw new Error('bootstrap token is empty');
+    await this.probe('', undefined, undefined, key);
+    bootstrapKey.set(key);
+    await this.retry();
+    if (this.deviceRequired()) {
+      bootstrapKey.set(null);
+      throw new Error('bootstrap authorization failed');
+    }
   }
 
   async signIn(name: string, password: string): Promise<User> {

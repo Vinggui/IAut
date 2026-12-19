@@ -45,6 +45,10 @@ export class LoginComponent {
     password: ['', Validators.required],
   });
 
+  protected readonly tokenForm = this.fb.group({
+    token: ['', Validators.required],
+  });
+
   protected readonly setupForm = this.fb.group({
     name: ['', [Validators.required, Validators.minLength(2)]],
     displayName: [''],
@@ -92,6 +96,21 @@ export class LoginComponent {
     await this.auth.retry();
     if (this.auth.user()) {
       await this.router.navigate(['/devices']);
+    }
+  }
+
+  protected async useToken(): Promise<void> {
+    if (this.tokenForm.invalid || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    const token = this.tokenForm.getRawValue().token.trim();
+    this.tokenForm.reset();
+    try {
+      await this.auth.useBootstrapToken(token);
+    } catch (e) {
+      this.error.set(e instanceof HttpErrorResponse && e.status === 0 ? 'error.offline' : 'pairing.tokenInvalid');
+    } finally {
+      this.busy.set(false);
     }
   }
 

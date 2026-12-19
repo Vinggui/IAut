@@ -512,7 +512,10 @@
 		"removed": "Device unpaired",
 		"loadFailed": "Could not load the paired devices.",
 		"requiredTitle": "This device is not paired",
-		"requiredBody": "Local and remote login require authorization first. Ask an administrator for a connection QR. For initial setup or recovery, use the short-lived link in the kernel's connection-link.txt file.",
+		"requiredBody": "Ask an administrator for a connection QR. For initial setup or recovery, enter the short-lived token printed by the local IAUT server.",
+		"tokenLabel": "Setup or recovery token",
+		"tokenSubmit": "Continue",
+		"tokenInvalid": "Invalid or expired token. Restart IAUT to get a new token and use its local address.",
 		"httpsBlockedTitle": "Can't reach this system from here",
 		"httpsBlockedBody": "This app is served over HTTPS and the system only has a plain http:// address, which browsers block. Turn on Remote access on the system and pair this device again, or open the system's own address."
 	},

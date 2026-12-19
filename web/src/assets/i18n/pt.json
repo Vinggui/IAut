@@ -512,7 +512,10 @@
 		"removed": "Dispositivo despareado",
 		"loadFailed": "Não foi possível carregar os dispositivos pareados.",
 		"requiredTitle": "Este dispositivo não está pareado",
-		"requiredBody": "O login local e remoto exige autorização prévia. Peça um QR de conexão ao administrador. Para configuração inicial ou recuperação, use o link temporário no arquivo connection-link.txt do kernel.",
+		"requiredBody": "Peça um QR de conexão ao administrador. Para configuração inicial ou recuperação, informe o token temporário exibido pelo servidor local do IAUT.",
+		"tokenLabel": "Token de configuração ou recuperação",
+		"tokenSubmit": "Continuar",
+		"tokenInvalid": "Token inválido ou expirado. Reinicie o IAUT para obter um novo token e use o endereço local.",
 		"httpsBlockedTitle": "Não é possível acessar este sistema daqui",
 		"httpsBlockedBody": "Este app é servido por HTTPS e o sistema só tem um endereço http:// simples, que os navegadores bloqueiam. Ative o Acesso remoto no sistema e pareie este dispositivo de novo, ou abra o endereço do próprio sistema."
 	},

@@ -8,9 +8,9 @@
   Docker, changes socket permissions, adds groups, or alters firewall rules.
   Docker access is effectively host-root access.
 - Internet for the initial image, dependency, and selected model downloads.
-- For NVIDIA Ollama: a compatible NVIDIA driver and NVIDIA Container Toolkit, or
-  Docker Desktop's supported WSL GPU integration. The wizard configures GPU access;
-  it does not install drivers. Voice defaults to CPU.
+- For NVIDIA Ollama or bundled Whisper GPU inference: a compatible NVIDIA driver and
+  NVIDIA Container Toolkit, or Docker Desktop's supported WSL GPU integration. The
+  wizard configures GPU access; it does not install drivers. Voice defaults to CPU.
 
 IAUT is built locally from this checkout; a published IAUT registry image/release
 pipeline is not provided yet. The multi-stage image includes the compiled UI,
@@ -65,6 +65,27 @@ installation's saved profiles, GPU override, and environment:
 If setup fails after generating files, fix the reported problem and resume using
 the helper and the model-download steps below; do not delete data volumes to retry.
 
+## Local Compose customization
+
+`compose.yaml` is the shipped default. To customize your installation, create
+`compose.override.yaml` in the repository root. It is ignored by Git and is never
+created or overwritten by setup. Docker Compose merges it after the default;
+the generated helper also loads it automatically, after any selected GPU overrides.
+It can be added or removed after setup. Validate with
+`./deploy/generated/compose.sh config --quiet`, then apply with
+`./deploy/generated/compose.sh up -d --wait`.
+
+Helpers generated before this feature do not load the override automatically.
+Update an existing helper to add `-f compose.override.yaml` after its other
+Compose files, or generate a new helper after safely moving the old generated
+configuration aside. Preserve the existing configuration and environment values.
+
+Direct `docker compose` commands without `-f` also load this override automatically.
+When using explicit `-f` arguments, include `-f compose.override.yaml` last if it
+exists. Compose paths are resolved relative to the first Compose file. Review
+custom services and mounts carefully: an override can change container permissions
+and access. Keep secrets in appropriate private storage, not in this file.
+
 ## Direct Compose usage
 
 Minimal install:
@@ -85,8 +106,11 @@ docker compose exec -T whisper python -c \
 
 The pinned Speaches version does not use `PRELOAD_MODELS`. Downloading explicitly
 through its API gives visible failures and persists the model in its cache volume.
-For NVIDIA Ollama, add `-f compose.yaml -f deploy/compose.gpu.yaml` to every Compose
-command, or use the wizard's generated helper.
+For NVIDIA Ollama, use `-f compose.yaml -f deploy/compose.gpu.yaml` in every
+Compose command. For bundled Whisper GPU inference, use
+`-f compose.yaml -f deploy/compose.whisper-gpu.yaml`; include both GPU overrides
+if needed, followed by `-f compose.override.yaml` if you have a local override.
+The setup wizard offers Whisper GPU independently when bundled voice is selected.
 
 In **AI assistant**, configure:
 
@@ -110,17 +134,17 @@ egress-blocked Docker `internal` network.
 
 ## Initial browser access and LAN
 
-IAUT still requires an invitation before login. Obtain the private setup/recovery
-link yourself (do not post it in issues or logs):
+IAUT requires authorization before login. The setup wizard prints the private
+setup/recovery token. For direct Compose usage, find it in the container output:
 
 ```bash
-docker compose exec iaut cat /var/lib/iaut/connection-link.txt
+docker compose logs --no-log-prefix iaut
 ```
 
 For guided installs, replace `docker compose` with `./deploy/generated/compose.sh`.
-The generated link uses internal port 8080; replace the port with your selected host
-port if different, keeping its fragment unchanged. Open the link locally on the
-kernel host. It expires in ten minutes; restart just IAUT for a new one:
+Open IAUT's local address and enter the latest token. It expires in ten minutes;
+restart just IAUT for a new one. Container logs contain the token, so keep them
+private and avoid sharing them:
 
 ```bash
 docker compose restart iaut
