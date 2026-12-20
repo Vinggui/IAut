@@ -5,14 +5,14 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: var(--iaut-space-2) var(--iaut-space-3);
   align-items: start;
   padding-top: var(--iaut-space-2);
 }
 
 .wide { grid-column: 1 / -1; margin: 0; }
-.hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }
+.hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); overflow-wrap: anywhere; }
 .steps { padding-left: 1.25rem; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); li { margin: 0.25rem 0; } }
 
 .warn {
@@ -24,6 +24,7 @@
   background: var(--mat-sys-tertiary-container);
   color: var(--mat-sys-on-tertiary-container);
   font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
   mat-icon { flex: none; }
 }
 
@@ -45,16 +46,41 @@ mat-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var
   &.s-error { background: var(--mat-sys-error-container); color: var(--mat-sys-on-error-container); }
 }
 
-.codes { display: flex; flex-wrap: wrap; gap: var(--iaut-space-3); padding-top: var(--iaut-space-2); }
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 1.25rem;
+  padding-top: 1.25rem;
+
+  > * { min-width: 0; }
+  > mat-form-field { width: 100%; }
+  > :not(mat-form-field) { grid-column: 1 / -1; }
+  > p { margin: 0; }
+  > button { justify-self: start; }
+}
 
 figure {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--iaut-space-2);
+  align-items: flex-start;
+  gap: 1.25rem;
   margin: 0;
-  img { border-radius: 8px; background: #fff; }
+  padding: 1.25rem;
+  border: 1px solid var(--iaut-line);
+  border-radius: var(--iaut-radius-m);
+  background: var(--iaut-surface-soft);
+  img { width: min(224px, 100%); height: auto; border-radius: 8px; background: #fff; }
 }
 
-figcaption { display: grid; gap: 0.25rem; justify-items: start; overflow-wrap: anywhere; }
-.manual-copy { width: min(100%, 28rem); }
+figcaption {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+  gap: 0.625rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+  label { font: var(--mat-sys-label-large); }
+}
+
+.manual-copy { width: 100%; }

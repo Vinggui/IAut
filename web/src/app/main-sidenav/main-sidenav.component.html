@@ -1,6 +1,6 @@
 <mat-sidenav-container #mainSidenavContainer class="fill">
   <mat-sidenav #mainSidenav
-    role="main"
+    role="navigation" [attr.aria-label]="'mainSidenav.navigation' | translate"
     [class.collapsed]="!iconsOnly"
     [mode]="isXs ? 'push' : 'side'"
     [opened]="!isXs">
@@ -30,7 +30,8 @@
           @for (option of sideNavOptions.notLogged; track option) {
             <a mat-list-item (click)="navigated()"
               routerLink="{{option.link}}"
-              routerLinkActive="{{option.activeLink}}"
+              routerLinkActive="{{option.activeLink}}" ariaCurrentWhenActive="page"
+              [attr.aria-label]="option.text | translate"
               [matTooltipPosition]="'right'"
               matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
               <mat-icon matListItemIcon> {{option.icon}} </mat-icon>
@@ -49,7 +50,8 @@
             @if (!option.adminOnly || user.role === 'admin') {
             <a mat-list-item (click)="navigated()"
               routerLink="{{option.link}}"
-              routerLinkActive="{{option.activeLink}}"
+              routerLinkActive="{{option.activeLink}}" ariaCurrentWhenActive="page"
+              [attr.aria-label]="option.text | translate"
               [matTooltipPosition]="'right'"
               matTooltip="{{iconsOnly? '':(option.tooltip | translate)}}">
               <mat-icon matListItemIcon> {{option.icon}} </mat-icon>
@@ -69,14 +71,12 @@
           <mat-icon matListItemIcon>settings</mat-icon>
           @if (iconsOnly) { <span matListItemTitle>{{ 'appSettings.title' | translate }}</span> }
         </button>
-        <a class=""mat-list-item (click)="toggleIcons()" class="hide-xs"
+        <button mat-list-item type="button" (click)="toggleIcons()" class="hide-xs"
+          [attr.aria-label]="(iconsOnly ? 'mainSidenav.collapse' : 'mainSidenav.expand') | translate" [attr.aria-expanded]="iconsOnly"
           [matTooltipPosition]="'right'"
-          matTooltip="{{ 'mainSidenav.hide' | translate }}">
+          matTooltip="{{ (iconsOnly ? 'mainSidenav.collapse' : 'mainSidenav.expand') | translate }}">
           <mat-icon [@rotatedState]='state' matListItemIcon> arrow_back </mat-icon>
-          @if (iconsOnly) {
-            
-          }
-        </a>
+        </button>
       </div>
     </mat-nav-list>
     </div>

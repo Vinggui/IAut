@@ -1,13 +1,18 @@
 <section class="page">
   <header class="page-header">
-    <h1 class="iaut-headline">{{ 'devices.title' | translate }}</h1>
+    <div>
+      <p class="eyebrow">{{ 'devices.eyebrow' | translate }}</p>
+      <h1 class="iaut-headline">{{ 'devices.title' | translate }}</h1>
+      <p class="page-description">{{ 'devices.description' | translate }}</p>
+    </div>
     <div class="header-actions">
-      <span class="live" [class.on]="store.live()" data-testid="live-indicator" [attr.title]="(store.live() ? 'devices.live' : 'devices.connecting') | translate">
-        <mat-icon>{{ store.live() ? 'sensors' : 'sync' }}</mat-icon>
+      <span class="live" [class.on]="store.live()" data-testid="live-indicator" role="status">
+        <mat-icon aria-hidden="true">{{ store.live() ? 'sensors' : 'sync' }}</mat-icon>
+        {{ (store.live() ? 'devices.live' : 'devices.connecting') | translate }}
       </span>
       @if (auth.isAdmin()) {
-        <button mat-icon-button type="button" (click)="discover()" [attr.aria-label]="'discovery.open' | translate" data-testid="discover-devices">
-          <mat-icon>add</mat-icon>
+        <button mat-flat-button type="button" (click)="discover()" [attr.aria-label]="'discovery.open' | translate" data-testid="discover-devices">
+          <mat-icon>add</mat-icon>{{ 'discovery.open' | translate }}
         </button>
       }
     </div>
@@ -36,6 +41,10 @@
       <p>{{ 'devices.empty' | translate }}</p>
     </div>
   } @else {
+    <div class="device-summary">
+      <span class="summary-dot" [class.none]="onlineCount() === 0" aria-hidden="true"></span>
+      {{ 'devices.onlineSummary' | translate: { online: onlineCount(), total: store.devices().length } }}
+    </div>
     @for (g of groups(); track g.id) {
       @if (g.name) {
         <h2 class="group-title" data-testid="zone-group">{{ g.name }}</h2>

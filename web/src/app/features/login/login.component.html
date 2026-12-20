@@ -1,4 +1,18 @@
 <div class="login-wrap">
+  <aside class="login-intro">
+    <span class="intro-label">IAUT / {{ 'mainSidenav.controlCenter' | translate }}</span>
+    <div>
+      <h1>{{ 'login.welcomeTitle' | translate }}</h1>
+      <p>{{ 'login.welcomeDescription' | translate }}</p>
+    </div>
+    <div class="home-orbit" aria-hidden="true">
+      <span class="orbit-ring orbit-ring-outer"></span>
+      <span class="orbit-ring orbit-ring-inner"></span>
+      <span class="orbit-node node-one"></span>
+      <span class="orbit-node node-two"></span>
+      <mat-icon>home</mat-icon>
+    </div>
+  </aside>
   <mat-card class="login-card" appearance="outlined">
     <mat-card-header>
       <mat-card-title>{{ (auth.needsSetup() ? 'setup.title' : 'login.title') | translate }}</mat-card-title>

@@ -33,6 +33,7 @@ export class DevicesComponent implements OnDestroy {
   protected readonly store = inject(DeviceStore);
 
   protected readonly zones = signal<Zone[]>([]);
+  protected readonly onlineCount = computed(() => this.store.devices().filter((device) => device.online).length);
 
   protected readonly groups = computed(() => {
     const zones = this.zones();

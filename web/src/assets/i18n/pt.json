@@ -66,6 +66,8 @@
 	"login": {
 		"title": "Entrar",
 		"subtitle": "Acesse sua casa",
+		"welcomeTitle": "Seu espaço em sintonia.",
+		"welcomeDescription": "Seus dispositivos e automações reunidos em um só lugar.",
 		"username": "Usuário",
 		"password": "Senha",
 		"submit": "Entrar",
@@ -176,6 +178,11 @@
 	},
 	"mainSidenav": {
 		"ai": "Assistente de IA",
+		"controlCenter": "Controle da casa",
+		"navigation": "Navegação principal",
+		"openMenu": "Abrir navegação",
+		"collapse": "Recolher navegação",
+		"expand": "Expandir navegação",
 		"configuration": "Configurações",
 		"devices": "Dispositivos",
 		"drivers": "Drivers",
@@ -311,6 +318,10 @@
 	},
 	"devices": {
 		"title": "Dispositivos",
+		"eyebrow": "Seu espaço",
+		"description": "Veja e controle seus dispositivos conectados.",
+		"online": "Online",
+		"onlineSummary": "{{online}} / {{total}} dispositivos online",
 		"offline": "Offline",
 		"noControls": "Nada para controlar",
 		"zone": "Zona",

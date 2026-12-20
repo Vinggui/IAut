@@ -3,13 +3,11 @@
 
 /* You can add global styles to this file, and also import other style files */
 
-html,
-body {
-    height: 100vh;
-}
+html, body { height: 100%; }
 
 body {
-    margin: 0;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
 }
 
 .fill-space {
@@ -36,25 +34,38 @@ $bp-xs: 599.98px;
 
 // Shared page layout
 .page {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: var(--iaut-space-3);
+  padding: clamp(1.25rem, 3vw, 2.5rem);
 }
 
 .page-header {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: var(--iaut-space-2);
-  margin-bottom: var(--iaut-space-3);
+  flex-wrap: wrap;
+  gap: var(--iaut-space-3);
+  margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
 
   h1 { margin: 0; }
 }
 
+.page h1, .iaut-headline {
+  font-size: clamp(1.75rem, 3vw, 2.35rem);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.page mat-card[appearance='outlined'] {
+  border-color: var(--iaut-line);
+  border-radius: var(--iaut-radius-l);
+  background: var(--iaut-surface);
+  box-shadow: var(--iaut-shadow);
+}
+
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
-  gap: var(--iaut-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: clamp(0.75rem, 1.5vw, 1.25rem);
 }
 
 .empty {
@@ -67,4 +78,14 @@ $bp-xs: 599.98px;
   text-align: center;
 
   mat-icon { font-size: 3rem; width: 3rem; height: 3rem; }
+}
+
+:focus-visible {
+  outline: 3px solid var(--iaut-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: $bp-xs) {
+  .page { padding: 1.25rem 1rem 2rem; }
+  .page-header { align-items: flex-start; }
 }

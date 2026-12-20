@@ -66,6 +66,8 @@
 	"login": {
 		"title": "Sign in",
 		"subtitle": "Access your home",
+		"welcomeTitle": "Your space, in sync.",
+		"welcomeDescription": "Your devices and automations, together in one place.",
 		"username": "Username",
 		"password": "Password",
 		"submit": "Sign in",
@@ -176,6 +178,11 @@
 	},
 	"mainSidenav": {
 		"ai": "AI assistant",
+		"controlCenter": "Home control",
+		"navigation": "Main navigation",
+		"openMenu": "Open navigation",
+		"collapse": "Collapse navigation",
+		"expand": "Expand navigation",
 		"configuration": "Configurations",
 		"devices": "Devices",
 		"drivers": "Drivers",
@@ -311,6 +318,10 @@
 	},
 	"devices": {
 		"title": "Devices",
+		"eyebrow": "Your space",
+		"description": "See and control your connected devices.",
+		"online": "Online",
+		"onlineSummary": "{{online}} / {{total}} devices online",
 		"offline": "Offline",
 		"noControls": "Nothing to control",
 		"zone": "Zone",

@@ -16,7 +16,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false, tunnel = false, recovery = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
-    devices: [
+    services: [], devices: [
       { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
         { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
         { id: 'level', name: 'Brightness', type: 'slider', value: '10', ranges: ['0', '100'], writable: true },
@@ -130,6 +130,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       }
     }
     if (path === '/devices' && m === 'GET') return state.devicesStatus === 200 ? send(route, 200, state.devices) : send(route, state.devicesStatus, { error: 'device load failed' });
+    if (path === '/services' && m === 'GET') return send(route, 200, state.services);
     if (path === '/discoveries' && m === 'GET') {
       if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
       return state.discoveryStatus === 200 ? send(route, 200, state.discoveries) : send(route, state.discoveryStatus, { error: 'discovery failed' });
@@ -1006,9 +1007,10 @@ test('the app is installable: manifest, theme colour and icons', async ({ page, 
   await mockKernel(page);
   await page.goto('/');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.webmanifest');
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b57d0');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#15292b');
   const m = await (await request.get('/manifest.webmanifest')).json();
   expect(m).toMatchObject({ short_name: 'IAUT', display: 'standalone', start_url: './' });
+  expect(m.theme_color).toBe('#15292b');
   expect(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable')).toBe(true);
   expect((await request.get('/' + m.icons[0].src)).status()).toBe(200);
   expect((await request.get('/ngsw-worker.js')).status()).toBe(200);
@@ -1426,6 +1428,79 @@ test('connections: clipboard failure offers the full link for manual copying', a
   await expect(input).toHaveCount(0);
 });
 
+test('connections: invitation fields, hint and QR remain readable without overlaps', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 800 });
+  if (info.project.name === 'tablet') await page.addInitScript(() => localStorage.setItem('iaut.lang', 'pt'));
+  const state = await mockKernel(page);
+  state.localUrl = 'http://192.168.1.20:8080';
+  state.remote = { provider: 'cloudflare', mode: 'named', hostname: 'home.example.com', hasToken: true,
+    status: { provider: 'cloudflare', state: 'online', url: `https://${'a'.repeat(60)}.example.com` }, viaTunnel: false };
+  await seedSession(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    document.execCommand = () => false;
+  });
+  await page.goto('/remote');
+  const qr = page.getByTestId('connection-qr');
+  await expect(qr).toBeVisible();
+  const account = page.getByTestId('connection-user').locator('xpath=ancestor::mat-form-field');
+  const address = page.getByTestId('connection-local-address').locator('xpath=ancestor::mat-form-field');
+  await expect(account).toHaveClass(/mat-form-field-appearance-outline/);
+  await expect(address).toHaveClass(/mat-form-field-appearance-outline/);
+  const [accountBox, addressBox, hintBox, qrBox] = await Promise.all([
+    account.boundingBox(), address.boundingBox(), address.locator('mat-hint').boundingBox(), qr.boundingBox(),
+  ]);
+  expect(accountBox.x + accountBox.width <= addressBox.x + 1 || accountBox.y + accountBox.height <= addressBox.y + 1).toBe(true);
+  expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(addressBox.y + addressBox.height + 1);
+  expect(qrBox.y).toBeGreaterThanOrEqual(Math.max(accountBox.y + accountBox.height, addressBox.y + addressBox.height) - 1);
+  const caption = qr.locator('figcaption');
+  await expect.poll(() => caption.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByTestId('connection-copy').click();
+  const manual = page.getByTestId('connection-manual-link').locator('xpath=ancestor::mat-form-field');
+  await expect(manual).toBeVisible();
+  const [manualBox, figureBox] = await Promise.all([manual.boundingBox(), qr.boundingBox()]);
+  expect(manualBox.x + manualBox.width).toBeLessThanOrEqual(figureBox.x + figureBox.width + 1);
+  expect(await caption.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const warning = await page.getByTestId('remote-pair-hint').boundingBox();
+  expect(warning.y).toBeGreaterThanOrEqual(figureBox.y + figureBox.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('desktop pages and rule canvas use the available drawer width', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The wide layout is checked at a desktop viewport.');
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  const state = await mockKernel(page);
+  state.rules = [structuredClone(demoRule)];
+  await seedSession(page);
+  await page.goto('/rules/r1');
+  const content = page.locator('mat-sidenav-content');
+  const section = page.locator('.page.editor');
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  const [contentBox, sectionBox, scrollBox, canvasBox] = await Promise.all([
+    content.boundingBox(), section.boundingBox(), page.locator('.canvas-scroll').boundingBox(), page.getByTestId('canvas').boundingBox(),
+  ]);
+  expect(Math.abs(contentBox.width - sectionBox.width)).toBeLessThanOrEqual(1);
+  expect(canvasBox.width).toBeGreaterThanOrEqual(scrollBox.width - 2);
+  const head = page.getByTestId('node-n2').locator('.node-head');
+  await head.scrollIntoViewIfNeeded();
+  const [canvas, initial] = await Promise.all([page.getByTestId('canvas').boundingBox(), head.boundingBox()]);
+  await page.mouse.move(initial.x + 20, initial.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + 900, initial.y + 10, { steps: 8 });
+  await page.mouse.up();
+  const moved = await page.getByTestId('node-n2').boundingBox();
+  expect(moved.x - canvas.x).toBeGreaterThan(640);
+  const end = await page.getByTestId('edge').evaluate((edge) => {
+    const p = edge.getPointAtLength(edge.getTotalLength());
+    const svg = edge.ownerSVGElement.getBoundingClientRect();
+    return { x: svg.left + p.x, y: svg.top + p.y, width: svg.width };
+  });
+  const input = await page.getByTestId('in-n2').boundingBox();
+  expect(end.width).toBeGreaterThanOrEqual(canvas.width - 1);
+  expect(Math.abs(end.x - (input.x + input.width / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(end.y - (input.y + input.height / 2))).toBeLessThanOrEqual(1);
+});
+
 test('connections: no local QR is offered for a loopback-only server', async ({ page }) => {
   await mockKernel(page);
   await seedSession(page);
@@ -1498,6 +1573,32 @@ test('devices page renders generic cards grouped by zone with read-only and offl
   const fan = page.getByTestId('device-dummy/fan');
   await expect(fan).toContainText('Offline');
   await expect(fan.getByRole('switch')).toHaveCount(0);
+});
+
+test('device overview reflects online and offline states', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.locator('.device-summary')).toContainText('1 / 2 devices online');
+  await expect(page.getByTestId('device-dummy/lamp')).toContainText('Online');
+  await expect(page.getByTestId('device-dummy/fan')).toContainText('Offline');
+
+  state.devices[0].online = false;
+  await page.reload();
+  await expect(page.locator('.device-summary')).toContainText('0 / 2 devices online');
+  await expect(page.getByTestId('device-dummy/lamp')).toContainText('Offline');
+});
+
+test('collapsed navigation remains accessible by name', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'Phone navigation is a drawer rather than a collapsible sidebar.');
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
+  await expect(navigation.getByRole('link', { name: 'Devices', exact: true })).toHaveAttribute('aria-current', 'page');
+  await navigation.getByRole('button', { name: 'Expand navigation' }).click();
+  await expect(navigation.getByRole('link', { name: 'Devices', exact: true })).toBeVisible();
 });
 
 test('toggling a device sends the command, shows pending and reports failures', async ({ page }) => {
@@ -2350,6 +2451,42 @@ test('rule editor: if/else block has yes and no outputs that save as branches', 
     { from: 'n2', to: 'n3', branch: 'true' },
     { from: 'n2', to: 'n4', branch: 'false' },
   ]);
+});
+
+test('rule editor: branch labels and edge endpoints align with the ports', async ({ page }, info) => {
+  if (info.project.name === 'tablet') await page.addInitScript(() => localStorage.setItem('iaut.lang', 'pt'));
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/rules/new');
+  await page.getByTestId('add-trigger.time').click();
+  await page.getByTestId('add-condition.ifelse').click();
+  await page.getByTestId('add-action.delay').click();
+  const condition = page.getByTestId('node-n2');
+  const labels = condition.locator('.branch-label');
+  const summaryBottom = await condition.locator('.node-body').evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().bottom;
+  });
+  for (const [index, branch] of ['true', 'false'].entries()) {
+    const [label, port] = await Promise.all([
+      labels.nth(index).boundingBox(), page.getByTestId(`out-n2-${branch}`).boundingBox(),
+    ]);
+    expect(Math.abs(label.x + label.width / 2 - port.x - port.width / 2)).toBeLessThanOrEqual(1);
+    expect(label.y).toBeGreaterThanOrEqual(summaryBottom);
+    expect(label.y + label.height).toBeLessThanOrEqual(port.y - 2);
+    expect(Math.abs(port.width - port.height)).toBeLessThanOrEqual(0.5);
+  }
+  await page.getByTestId('out-n2-true').click();
+  await page.getByTestId('in-n3').click();
+  const start = await page.getByTestId('edge').evaluate((edge) => {
+    const p = edge.getPointAtLength(0);
+    const svg = edge.ownerSVGElement.getBoundingClientRect();
+    return { x: svg.left + p.x, y: svg.top + p.y };
+  });
+  const port = await page.getByTestId('out-n2-true').boundingBox();
+  expect(Math.abs(start.x - (port.x + port.width / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(start.y - (port.y + port.height / 2))).toBeLessThanOrEqual(1);
 });
 
 test('rule editor: wait block accepts seconds, minutes, hours and days', async ({ page }) => {

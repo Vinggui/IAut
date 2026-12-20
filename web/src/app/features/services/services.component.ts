@@ -18,9 +18,9 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
   imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule],
   template: `
     <section class="page">
-      <header>
-        <h1>{{ 'services.title' | translate }}</h1>
-        <button mat-button (click)="load()" [disabled]="loading()">{{ 'common.refresh' | translate }}</button>
+      <header class="page-header">
+        <h1 class="iaut-headline">{{ 'services.title' | translate }}</h1>
+        <button mat-stroked-button (click)="load()" [disabled]="loading()"><mat-icon>refresh</mat-icon>{{ 'common.refresh' | translate }}</button>
       </header>
       @if (loading()) { <p role="status">{{ 'common.loading' | translate }}</p> }
       @if (error()) { <p role="alert">{{ 'error.generic' | translate }}</p> }
@@ -35,7 +35,7 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
         }
       }
       @if (!loading() && services().length === 0) { <p>{{ 'services.empty' | translate }}</p> }
-      <div class="grid">
+      <div class="card-grid">
         @for (service of services(); track service.key) {
           <mat-card appearance="outlined">
             <mat-card-header>
@@ -55,8 +55,12 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
       </div>
     </section>
   `,
-  styles: `.page { padding: 1rem; } header, .candidate { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    .candidate { padding: .5rem 0; } .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }`,
+  styles: `.candidate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+      padding: 0.75rem 1rem; margin-bottom: 0.5rem; border: 1px solid var(--iaut-line);
+      border-radius: var(--iaut-radius-m); background: var(--iaut-surface); }
+    mat-card-header { align-items: center; }
+    mat-icon[mat-card-avatar] { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 0;
+      border-radius: 15px; background: var(--iaut-surface-soft); color: var(--iaut-accent); }`,
 })
 export class ServicesComponent {
   private readonly http = inject(HttpClient);

@@ -85,6 +85,7 @@
               class="node"
               [class.sel]="selected() === n.id"
               [class.trigger]="isTrigger(n)"
+              [class.ifelse]="n.type === 'condition.ifelse'"
               [class.ok]="stepStatus().get(n.id) === 'ok'"
               [class.skipped]="stepStatus().get(n.id) === 'skipped'"
               [class.error]="stepStatus().get(n.id) === 'error'"
@@ -109,7 +110,7 @@
               }
               @if (n.type === 'condition.ifelse') {
                 @for (b of branches; track b) {
-                  <button type="button" class="port out branch" [class.t]="b === 'true'" [class.f]="b === 'false'" [class.on]="isArmed(n, b)" [style.left.px]="outX(b) - 11"
+                  <button type="button" class="port out branch" [class.t]="b === 'true'" [class.f]="b === 'false'" [class.on]="isArmed(n, b)" [style.left.px]="outX(b)"
                     (pointerdown)="linkStart($event, n, b); $event.stopPropagation()" (pointermove)="linkMove($event)" (pointerup)="linkEnd($event)" (pointercancel)="linkDrag.set(null)" (click)="outClick(n, b); $event.stopPropagation()"
                     [attr.aria-label]="('rules.branch_' + b) | translate" [attr.data-testid]="'out-' + n.id + '-' + b"></button>
                   <span class="branch-label" [style.left.px]="outX(b)">{{ 'rules.branch_' + b | translate }}</span>

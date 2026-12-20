@@ -94,7 +94,7 @@ no proxy is needed. To reach the dev server from a phone on your LAN: `npx ng se
 
 The **Devices** page (the landing page) shows one generic card per approved device:
 toggles, sliders, buttons and read-outs are picked from each IO's type. Admins
-use **+** to review discoveries from installed drivers, select a driver and
+use **Add discovered devices** to review discoveries from installed drivers, select a driver and
 confirm adding a device. Approvals persist across restarts. Matching reliable
 physical identifiers groups discoveries across drivers; devices without shared
 identifiers cannot be automatically deduplicated. Values update live over

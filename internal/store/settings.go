@@ -48,6 +48,24 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// CompareAndSetSetting updates an existing setting only if its value has not changed.
+// An empty expected value also matches a missing setting.
+func (s *Store) CompareAndSetSetting(ctx context.Context, key, expected, value string) (bool, error) {
+	var res sql.Result
+	var err error
+	if expected == "" {
+		res, err = s.db.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value=''`, key, value)
+	} else {
+		res, err = s.db.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=? AND value=?`, value, key, expected)
+	}
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // ClaimRecoveryStart prevents a persistent recovery flag from rearming on restart.
 func (s *Store) ClaimRecoveryStart(ctx context.Context) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES('device_recovery.flag','active')

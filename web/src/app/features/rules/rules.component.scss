@@ -40,10 +40,11 @@
 
 .folder {
   position: relative;
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: 0.75rem;
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid var(--iaut-line);
+  border-radius: var(--iaut-radius-l);
+  background: var(--iaut-surface-soft);
 }
 
 .folder summary {
@@ -79,6 +80,6 @@
 
 .folder-manage {
   position: absolute;
-  top: 1rem;
-  right: 1rem;
+  top: 1.25rem;
+  right: 1.25rem;
 }

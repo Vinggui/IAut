@@ -17,21 +17,27 @@
 mat-nav-list { display: flex; flex-direction: column; flex: 1; box-sizing: border-box; }
 
 .active-list-item {
-  color: var(--mat-sys-tertiary) !important;
+  --mdc-list-list-item-label-text-color: var(--iaut-accent);
+  --mdc-list-list-item-leading-icon-color: var(--iaut-accent);
+  background: var(--iaut-surface-soft);
+  font-weight: 600;
 }
 
 .system-badge {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 0.5rem 0.75rem 1rem;
+  gap: 0.75rem;
+  margin: 1rem 0.75rem 0.5rem;
+  padding: 0.75rem;
   min-height: 3.5rem;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  border: 1px solid var(--iaut-line);
+  border-radius: var(--iaut-radius-m);
+  background: var(--iaut-surface);
 }
 
 .system-icon {
   flex: none;
-  color: var(--mat-sys-primary);
+  color: var(--iaut-accent);
 }
 
 .system-name {
@@ -47,10 +53,13 @@ mat-nav-list { display: flex; flex-direction: column; flex: 1; box-sizing: borde
   flex-direction: column;
   padding: 0.5rem 0;
   gap: 0;
+  margin-inline: 0.35rem;
 }
 
 mat-sidenav {
-  background: var(--mat-sys-surface-container);
+  background: var(--iaut-canvas);
+  border-right: 1px solid var(--iaut-line);
+  border-radius: 0;
   width: 16rem;
   max-width: 85vw;
   transition: width var(--iaut-transition);
@@ -59,3 +68,23 @@ mat-sidenav {
 mat-sidenav.collapsed {
   width: 4.5rem;
 }
+
+mat-nav-list {
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem 1rem;
+}
+
+mat-nav-list a, mat-nav-list button {
+  border-radius: 12px;
+  margin-bottom: 0.25rem;
+}
+
+mat-nav-list button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.bottomOptions { padding-top: 0.75rem; border-top: 1px solid var(--iaut-line); }

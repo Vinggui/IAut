@@ -194,6 +194,29 @@ Compose service name, bypassing host-published AI port forwarding. These service
 need outbound internet for model downloads; the network is intentionally not an
 egress-blocked Docker `internal` network.
 
+### Windows Ollama with Docker in WSL
+
+When Windows Ollama listens only on `127.0.0.1:11434`, IAUT in a Docker container
+cannot reach it at its own `127.0.0.1`. If WSL can reach that Windows listener at
+`127.0.0.1:11434`, add this to the local `compose.override.yaml`:
+
+```yaml
+include:
+  - deploy/compose.windows-ollama.yaml
+```
+
+If the override already has an `include` list, add the path to that list instead
+of adding a second `include` key.
+
+Run `docker compose up -d windows-ollama-relay` and set IAUT's local model endpoint
+to `http://host.docker.internal:11435`. Select an installed Windows Ollama model
+and save and test the connection. The helper uses host networking but listens
+only on the Docker host-gateway address, not the LAN; other local containers
+that can reach that address can also access Ollama. The Docker gateway mapping
+must match IAUT's `host.docker.internal` mapping. If the gateway changes, recreate
+both IAUT and the relay. This relay requires Ollama to be reachable from WSL's
+localhost and does not make Windows Ollama start automatically.
+
 ## Initial browser access and LAN
 
 IAUT requires authorization before login. While unclaimed, the setup wizard prints

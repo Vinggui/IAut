@@ -40,8 +40,12 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
         <mat-card-title>{{ device().name }}</mat-card-title>
         <mat-card-subtitle>
           @if (device().online) {
+            <span class="status-dot online" aria-hidden="true"></span>
+            <span class="status-text">{{ 'devices.online' | translate }}</span>
+            <span aria-hidden="true"> · </span>
             {{ device().driverId }}
           } @else {
+            <span class="status-dot" aria-hidden="true"></span>
             {{ 'devices.offline' | translate }}
           }
         </mat-card-subtitle>
@@ -121,14 +125,23 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
     </mat-card>
   `,
   styles: `
-    .offline { opacity: 0.6; }
-    .io { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--iaut-space-2); padding: 0.5rem 0; }
+    :host { display: block; min-width: 0; }
+    mat-card { height: 100%; box-sizing: border-box; }
+    mat-card-header { align-items: center; padding: 1.25rem 1.25rem 0; }
+    mat-icon[mat-card-avatar] { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 0; border-radius: 15px; background: var(--iaut-surface-soft); color: var(--iaut-accent); }
+    mat-card-title { font-size: 1rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    mat-card-subtitle { margin-top: 0.25rem; font-size: 0.75rem; }
+    mat-card-content { padding: 1rem 1.25rem; }
+    .status-dot { display: inline-block; width: 7px; height: 7px; margin-right: 0.35rem; border-radius: 50%; background: var(--mat-sys-outline); vertical-align: middle; }
+    .status-dot.online { background: var(--iaut-accent); }
+    .status-text { color: var(--iaut-accent); }
+    .io { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--iaut-space-2); padding: 0.75rem 0; border-top: 1px solid var(--iaut-line); }
     .io-name { color: var(--mat-sys-on-surface-variant); }
-    .value { font-variant-numeric: tabular-nums; }
+    .value { font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
     .slider { flex: 1 1 8rem; max-width: 14rem; }
     .text-field { max-width: 9rem; }
     .io-busy { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; }
-    .empty-ios { color: var(--mat-sys-on-surface-variant); }
+    .empty-ios { margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--iaut-line); color: var(--mat-sys-on-surface-variant); }
     .zone-label { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; padding: 0 0.5rem; }
     .zone-select { background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 0.25rem; }
   `,

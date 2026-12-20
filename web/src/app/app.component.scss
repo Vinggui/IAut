@@ -19,9 +19,19 @@ app-main-sidenav { display: block; }
   background: var(--iaut-brand-bar);
   color: var(--iaut-on-brand-bar);
   --mat-icon-button-icon-color: var(--iaut-on-brand-bar);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.app-toolbar { position: relative; }
+.app-toolbar { position: relative; z-index: 2; }
+.brand-logo { display: block; width: 84px; height: auto; }
+.toolbar-divider { width: 1px; height: 24px; margin: 0 1rem; background: rgba(255, 255, 255, 0.2); }
+.toolbar-context { color: #c2d6cf; font-size: 0.8125rem; font-weight: 500; letter-spacing: 0.025em; }
+
+@media (max-width: 599px) {
+  .brand-logo { width: 70px; }
+  .toolbar-divider { margin: 0 0.75rem; }
+  .toolbar-context { font-size: 0.75rem; }
+}
 
 .busy-bar {
   position: absolute;

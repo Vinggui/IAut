@@ -6,17 +6,23 @@
   --iaut-space-3: 16px;
   --iaut-space-4: 24px;
   --iaut-space-5: 32px;
-  --iaut-radius-s: 8px;
-  --iaut-radius-m: 12px;
-  --iaut-radius-l: 20px;
-  --iaut-transition: 150ms ease-out;
+  --iaut-radius-s: 10px;
+  --iaut-radius-m: 16px;
+  --iaut-radius-l: 24px;
+  --iaut-transition: 180ms ease-out;
 
-  --iaut-brand-bar: light-dark(#0b57d0, #0a2a63);
-  --iaut-on-brand-bar: #ffffff;
+  --iaut-brand-bar: #15292b;
+  --iaut-on-brand-bar: #f3faf7;
+  --iaut-canvas: light-dark(#f3f5f1, #111b1b);
+  --iaut-surface: light-dark(#ffffff, #1a2828);
+  --iaut-surface-soft: light-dark(#e9f1ed, #243633);
+  --iaut-line: light-dark(#dce5df, #344843);
+  --iaut-accent: light-dark(#176859, #9bdac4);
+  --iaut-shadow: light-dark(0 10px 28px rgba(31, 56, 46, 0.045), 0 10px 28px rgba(0, 0, 0, 0.15));
 
   // Semantic status colours (light/dark aware through color-scheme)
-  --iaut-info: light-dark(#0b57d0, #a8c7fa);
-  --iaut-success: light-dark(#146c2e, #6dd58c);
+  --iaut-info: light-dark(#176859, #9bdac4);
+  --iaut-success: light-dark(#176859, #9bdac4);
   --iaut-warning: light-dark(#8a5300, #ffb951);
   --iaut-error: var(--mat-sys-error);
 }
