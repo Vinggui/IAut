@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/gpuhistory"
 	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
 )
@@ -37,6 +38,7 @@ type Info struct {
 }
 
 type Server struct {
+	gpuHistory        *gpuhistory.Recorder
 	workflow          aiWorkflow
 	aiSequences       sequenceJobs
 	aiPolicyMu        sync.Mutex
@@ -99,6 +101,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("PUT /api/v1/drivers/{id}/configuration", s.admin(s.putDriverConfiguration))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	s.registerAI()
+	s.registerGPUHistory()
 	s.registerHouse3D()
 	s.registerPairing()
 	return s
@@ -109,6 +112,9 @@ func (s *Server) Stop() {
 	s.once.Do(func() {
 		close(s.done)
 		s.stopSequences()
+		if s.gpuHistory != nil {
+			s.gpuHistory.Close()
+		}
 		s.workflow.clearTelegramHistory(func(string, *telegramConversation) bool { return true })
 	})
 }

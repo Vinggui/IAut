@@ -74,7 +74,15 @@ func (m Model) Check(ctx context.Context, c Config) error {
 
 // Model only produces proposals. It never directly accesses devices or executes code.
 type Model struct {
-	Client *http.Client
+	Client  *http.Client
+	Observe func(context.Context, string, string) func(error)
+}
+
+func (m Model) observe(ctx context.Context, source, model string) func(error) {
+	if m.Observe != nil {
+		return m.Observe(ctx, source, model)
+	}
+	return func(error) {}
 }
 
 func (m Model) client() *http.Client {
@@ -111,7 +119,7 @@ func (m Model) request(ctx context.Context, endpoint, key string, body any, out 
 	return nil
 }
 
-func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, error) {
+func (m Model) Generate(ctx context.Context, c Config, prompt string) (text string, err error) {
 	if c.Mode == ModeDisabled {
 		return "", ErrDisabled
 	}
@@ -121,6 +129,8 @@ func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, e
 		if c.Local.Model == "" {
 			return "", errors.New("select an installed Ollama model first")
 		}
+		finish := m.observe(ctx, "ollama", c.Local.Model)
+		defer func() { finish(err) }()
 		var out struct {
 			Message struct {
 				Content string `json:"content"`
@@ -163,7 +173,7 @@ func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, e
 
 // GenerateVision sends transient image frames with a prompt to the selected model.
 // The caller must enforce media limits and obtain consent before using a provider.
-func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, images []string) (string, error) {
+func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, images []string) (text string, err error) {
 	if len(images) == 0 {
 		return m.Generate(ctx, c, prompt)
 	}
@@ -174,6 +184,8 @@ func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, imag
 		if c.Local.Model == "" {
 			return "", errors.New("select an installed Ollama vision model first")
 		}
+		finish := m.observe(ctx, "ollama", c.Local.Model)
+		defer func() { finish(err) }()
 		var out struct {
 			Message struct {
 				Content string `json:"content"`

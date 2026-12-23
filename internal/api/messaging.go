@@ -380,6 +380,11 @@ func (s *Server) telegramMessage(ctx context.Context, bot string, cfg ai.Config,
 }
 
 func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg ai.Config, t ai.Telegram, m ai.TelegramMessage, preview **ruleDraftResponse) (string, error) {
+	trigger := "telegram_text"
+	if m.Voice != nil {
+		trigger = "telegram_voice"
+	}
+	ctx = withGPUTrigger(ctx, trigger)
 	if m.Chat.Type != "private" || m.From.Bot || m.From.ID != m.Chat.ID {
 		return "", nil
 	}
@@ -487,7 +492,7 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 		if err != nil {
 			return "", err
 		}
-		text, err = ai.Transcribe(ctx, cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel, audio)
+		text, err = s.aiModel().Transcribe(ctx, cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel, audio)
 		if err != nil {
 			return "", err
 		}

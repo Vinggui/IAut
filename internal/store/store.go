@@ -199,6 +199,26 @@ var migrations = []string{
 		name TEXT NOT NULL UNIQUE COLLATE NOCASE
 	);
 	ALTER TABLE rules ADD COLUMN folder_id TEXT REFERENCES rule_folders(id) ON DELETE SET NULL;`,
+	`CREATE TABLE gpu_requests (
+		id TEXT PRIMARY KEY,
+		source TEXT NOT NULL,
+		model TEXT NOT NULL,
+		started INTEGER NOT NULL,
+		ended INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'running',
+		sampling_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX gpu_requests_started ON gpu_requests(started);
+	CREATE TABLE gpu_samples (
+		request_id TEXT NOT NULL REFERENCES gpu_requests(id) ON DELETE CASCADE,
+		ts INTEGER NOT NULL,
+		gpu_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		used_mib INTEGER NOT NULL,
+		total_mib INTEGER NOT NULL,
+		PRIMARY KEY(request_id, ts, gpu_id)
+	);`,
+	`ALTER TABLE gpu_requests ADD COLUMN trigger TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

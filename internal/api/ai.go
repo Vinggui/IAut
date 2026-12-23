@@ -316,7 +316,7 @@ func (s *Server) testAI(w http.ResponseWriter, r *http.Request, _ *auth.Principa
 		fail(w, 500, "internal error")
 		return
 	}
-	_, err = s.generateAI(r.Context(), cfg, `Return only JSON {"reply":"Connected","actions":[]}`)
+	_, err = s.generateAI(withGPUTrigger(r.Context(), "connection_test"), cfg, `Return only JSON {"reply":"Connected","actions":[]}`)
 	if err != nil {
 		fail(w, 502, err.Error())
 		return

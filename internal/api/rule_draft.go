@@ -13,6 +13,7 @@ import (
 
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/automation"
+	"github.com/Vinggui/iaut/internal/gpuhistory"
 )
 
 const maxRuleDraftNodes = 30
@@ -80,6 +81,9 @@ func (s *Server) generateRuleDraft(ctx context.Context, p *auth.Principal, descr
 }
 
 func (s *Server) generateRuleDraftWithContext(ctx context.Context, p *auth.Principal, description string, editor *ruleEditorContext) (ruleDraftResponse, int, error) {
+	if gpuhistory.Trigger(ctx) == "" {
+		ctx = withGPUTrigger(ctx, "rule_editor")
+	}
 	var out ruleDraftResponse
 	if s.hub == nil || s.engine == nil {
 		return out, http.StatusServiceUnavailable, errors.New("device catalogue or automation engine is unavailable")

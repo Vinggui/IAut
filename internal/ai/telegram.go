@@ -202,6 +202,10 @@ func CheckTranscription(ctx context.Context, endpoint, model string) error {
 
 // Transcribe calls an administrator-configured local OpenAI-compatible transcription service.
 func Transcribe(ctx context.Context, endpoint, model string, audio []byte) (string, error) {
+	return (Model{}).Transcribe(ctx, endpoint, model, audio)
+}
+
+func (m Model) Transcribe(ctx context.Context, endpoint, model string, audio []byte) (text string, err error) {
 	if endpoint == "" {
 		return "", errors.New("voice input is not configured; send text or configure a local transcription endpoint")
 	}
@@ -229,6 +233,8 @@ func Transcribe(ctx context.Context, endpoint, model string, audio []byte) (stri
 		return "", err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	finish := m.observe(ctx, "whisper", model)
+	defer func() { finish(err) }()
 	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {

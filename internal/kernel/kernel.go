@@ -254,6 +254,11 @@ func (k *Kernel) Run(ctx context.Context) error {
 			return fmt.Errorf("print setup status: %w", err)
 		}
 		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote)
+		if err := k.api.SetGPUHistory(os.Getenv("IAUT_GPU_METRICS_URL"), k.log); err != nil {
+			ln.Close()
+			k.Shutdown("GPU history initialization failed")
+			return fmt.Errorf("initialize GPU history: %w", err)
+		}
 		if bootstrap != "" {
 			if recovery {
 				k.api.SetRecovery(bootstrap)

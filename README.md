@@ -329,6 +329,45 @@ is deliberately unavailable, with no silent cloud fallback. *Full control* curre
 same input-policy-controlled capabilities as control mode; generating/installing drivers is
 not implemented.
 
+#### GPU memory history
+
+Administrators can open **AI assistant > GPU memory history** to inspect Ollama and
+Whisper requests, including their outcome, duration, per-GPU memory timeline and sampled
+peak. History and samples persist in IAut's database for **30 days**; expired entries are
+hidden immediately and deleted at startup and hourly. No prompts, audio or user identities
+are saved in this history. External-provider inference and availability checks are not tracked.
+
+Each request includes a start marker with a millisecond timestamp and its trigger (web
+chat, Telegram text/voice, automation, house proposal, rule editor or connection test).
+The trigger is a fixed label, never the prompt or transcript. Older records show
+**Trigger not recorded**.
+
+Enable the optional read-only NVIDIA collector with NVIDIA Container Toolkit installed:
+
+```sh
+docker compose -f compose.yaml -f compose.override.yaml -f deploy/compose.gpu-history.yaml up -d --build iaut gpu-metrics
+```
+
+Omit `-f compose.override.yaml` if no local override exists. Keep the same files on later
+Compose invocations. The override sets `IAUT_GPU_METRICS_URL=http://gpu-metrics:9108/metrics`
+for IAut. Non-Docker installations may set this variable to a trusted internal collector
+running `node deploy/gpu-metrics.cjs`. Do not expose the collector on a public network.
+The collector sees all host GPUs but only needs NVIDIA's `utility` capability, not compute
+access. It does not change Ollama or Whisper's GPU selection. WSL readings include Windows
+GPU allocations.
+
+Snapshots are taken approximately every 250 milliseconds during inference, plus a final snapshot.
+GPU polling and new history records are task-triggered: they start with an Ollama or Whisper
+request and stop when its recording finishes. Idle health checks only check the collector
+process; they do not query NVIDIA or store samples. The hourly 30-day retention cleanup
+still runs independently.
+They show **total GPU memory used by all processes**, not memory attributed to a specific
+model. Concurrent requests share GPU usage; short peaks between samples may be missed.
+The collector must run on the inference host; it cannot measure GPUs on another machine.
+Missing or unsupported readings appear as unavailable, never as zero. Collection failures
+do not block inference and are reported in the history and IAut logs. Select **Refresh
+history** to see completed or still-running requests; **Older requests** pages through history.
+
 #### Personalization and privacy
 
 For each admin or regular account, AI personalization is enabled by default and shared across

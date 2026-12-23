@@ -1,0 +1,90 @@
+<mat-card appearance="outlined" data-testid="gpu-history">
+  <mat-card-header>
+    <mat-icon mat-card-avatar>memory</mat-icon>
+    <mat-card-title>{{ 'gpuHistory.title' | translate }}</mat-card-title>
+    <mat-card-subtitle>{{ 'gpuHistory.retention' | translate }}</mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    <p class="hint">{{ 'gpuHistory.scope' | translate }}</p>
+    @if (error()) { <p role="alert">{{ 'gpuHistory.loadFailed' | translate }}</p> }
+    @if (loading()) { <p role="status">{{ 'common.loading' | translate }}</p> }
+    @if (history(); as h) {
+      @if (!h.configured) { <p class="notice" data-testid="gpu-history-unavailable">{{ 'gpuHistory.unavailable' | translate }}</p> }
+      @if (!h.requests.length) {
+        <p data-testid="gpu-history-empty">{{ 'gpuHistory.empty' | translate }}</p>
+      }
+      @if (selected(); as r) {
+        <section class="detail" data-testid="gpu-history-detail">
+          <div class="detail-heading">
+            <h3>{{ r.source === 'whisper' ? 'Whisper' : 'Ollama' }} <span>{{ r.model }}</span></h3>
+            <span class="status">{{ 'gpuHistory.status_' + r.status | translate }}</span>
+          </div>
+          <p class="hint">{{ r.started | date:'medium' }}
+            @if (r.ended) { &middot; {{ (r.ended - r.started) / 1000 | number:'1.1-1' }} s }
+          </p>
+          <p data-testid="gpu-history-trigger">{{ triggerKey(r.trigger) | translate }} &middot; {{ r.started | date:'yyyy-MM-dd HH:mm:ss.SSS' }}</p>
+          @if (r.samplingError) { <p role="alert">{{ 'gpuHistory.samplingError' | translate }}</p> }
+          @if (detailError()) { <p role="alert">{{ 'gpuHistory.loadFailed' | translate }}</p> }
+          @if (loadingDetail()) {
+            <p role="status">{{ 'common.loading' | translate }}</p>
+          } @else if (series().length) {
+            <div class="chart-scroll">
+              <svg viewBox="0 0 750 240" role="img" [attr.aria-label]="'gpuHistory.chart' | translate" data-testid="gpu-history-chart">
+                <title>{{ 'gpuHistory.chart' | translate }}</title>
+                @for (fraction of [0, 0.5, 1]; track fraction) {
+                  <line x1="64" x2="714" [attr.y1]="y(ceiling() * fraction)" [attr.y2]="y(ceiling() * fraction)" class="grid-line" />
+                  <text x="54" [attr.y]="y(ceiling() * fraction) + 4" text-anchor="end">{{ ceiling() * fraction / 1024 | number:'1.0-1' }}</text>
+                  <text [attr.x]="64 + 650 * fraction" y="225" text-anchor="middle">{{ duration() * fraction / 1000 | number:'1.0-1' }} s</text>
+                }
+                <text x="14" y="14">GiB</text>
+                <line x1="64" x2="64" y1="20" y2="200" class="trigger-marker" />
+                <g tabindex="0" data-testid="gpu-history-marker" [attr.aria-label]="(triggerKey(r.trigger) | translate) + ' · ' + (r.started | date:'yyyy-MM-dd HH:mm:ss.SSS')">
+                  <path d="M 58 18 L 70 18 L 64 26 Z" class="trigger-pointer" />
+                  <title>{{ triggerKey(r.trigger) | translate }} &middot; {{ r.started | date:'yyyy-MM-dd HH:mm:ss.SSS' }}</title>
+                </g>
+                @for (gpu of series(); track gpu.id; let i = $index) {
+                  <g [attr.class]="'series color-' + i % 4">
+                    <polyline [attr.points]="line(gpu.points)" />
+                    @for (point of gpu.points; track point.ts) {
+                      <circle [attr.cx]="x(point.ts)" [attr.cy]="y(point.usedMiB)" r="2.5">
+                        <title>{{ gpu.name }}: {{ point.usedMiB }} MiB &middot; {{ (point.ts - r.started) / 1000 | number:'1.1-1' }} s</title>
+                      </circle>
+                    }
+                  </g>
+                }
+              </svg>
+            </div>
+            <ul class="legend" data-testid="gpu-history-peaks">
+              @for (gpu of series(); track gpu.id; let i = $index) {
+                <li>
+                  <span [class]="'dot color-' + i % 4"></span>
+                  <span><strong>{{ gpu.name }}</strong><br />{{ 'gpuHistory.peak' | translate }}:
+                    {{ gpu.peak | number }} / {{ gpu.total | number }} MiB</span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p data-testid="gpu-history-no-samples">{{ 'gpuHistory.noSamples' | translate }}</p>
+          }
+        </section>
+      }
+      <div class="requests" role="group" [attr.aria-label]="'gpuHistory.requests' | translate">
+        @for (r of h.requests; track r.id) {
+          <button type="button" class="request" (click)="select(r)" [attr.aria-pressed]="selected()?.id === r.id" data-testid="gpu-history-request">
+            <span><strong>{{ r.source === 'whisper' ? 'Whisper' : 'Ollama' }}</strong> &middot; {{ r.model }}</span>
+            <span>{{ r.started | date:'short' }} &middot; {{ 'gpuHistory.status_' + r.status | translate }}</span>
+            <span>{{ triggerKey(r.trigger) | translate }}</span>
+          </button>
+        }
+      </div>
+    }
+  </mat-card-content>
+  <mat-card-actions>
+    <button mat-button type="button" (click)="load()" [disabled]="loading()" data-testid="gpu-history-refresh">
+      <mat-icon>refresh</mat-icon>{{ (older() ? 'gpuHistory.latest' : 'gpuHistory.refresh') | translate }}
+    </button>
+    @if (history()?.nextBefore; as cursor) {
+      <button mat-button type="button" (click)="load(cursor)" [disabled]="loading()" data-testid="gpu-history-older">{{ 'gpuHistory.older' | translate }}</button>
+    }
+  </mat-card-actions>
+</mat-card>

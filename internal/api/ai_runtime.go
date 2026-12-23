@@ -15,6 +15,7 @@ import (
 	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/devices"
+	"github.com/Vinggui/iaut/internal/gpuhistory"
 	"github.com/Vinggui/iaut/internal/store"
 )
 
@@ -100,7 +101,7 @@ func (s *Server) generateAI(ctx context.Context, cfg ai.Config, prompt string) (
 	default:
 		return "", errors.New("AI is busy; try again after the current requests finish")
 	}
-	return (ai.Model{}).Generate(ctx, cfg, prompt)
+	return s.aiModel().Generate(ctx, cfg, prompt)
 }
 
 func (s *Server) principalFor(ctx context.Context, userID string) (*auth.Principal, error) {
@@ -215,6 +216,15 @@ func (s *Server) applyAIActions(ctx context.Context, userID, scope, mode string,
 }
 
 func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation string) (aiReply, error) {
+	if gpuhistory.Trigger(ctx) == "" {
+		trigger := "web_chat"
+		if scope == "rule" {
+			trigger = "automation"
+		} else if strings.HasPrefix(scope, "telegram:") {
+			trigger = "telegram_text"
+		}
+		ctx = withGPUTrigger(ctx, trigger)
+	}
 	p, err := s.principalFor(ctx, userID)
 	if err != nil {
 		return aiReply{}, err

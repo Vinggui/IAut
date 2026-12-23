@@ -18,6 +18,7 @@ import { AiAutonomy, AiConfig, AiMode } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 import { AiChatService } from '../../core/ai-chat.service';
+import { GpuHistoryComponent } from './gpu-history.component';
 
 @Component({
   selector: 'app-ai',
@@ -35,6 +36,7 @@ import { AiChatService } from '../../core/ai-chat.service';
     TranslateModule,
     SkeletonComponent,
     TelegramLinkComponent,
+    GpuHistoryComponent,
   ],
   templateUrl: './ai.component.html',
   styleUrl: './ai.component.scss',

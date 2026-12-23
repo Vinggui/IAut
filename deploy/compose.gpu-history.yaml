@@ -1,0 +1,35 @@
+services:
+  iaut:
+    environment:
+      IAUT_GPU_METRICS_URL: http://gpu-metrics:9108/metrics
+
+  gpu-metrics:
+    image: node:22.22.3-bookworm-slim@sha256:e21fc383b50d5347dc7a9f1cae45b8f4e2f0d39f7ade28e4eef7d2934522b752
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    volumes:
+      - type: bind
+        source: ./deploy/gpu-metrics.cjs
+        target: /opt/iaut/gpu-metrics.cjs
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["node", "/opt/iaut/gpu-metrics.cjs"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9108/health', {signal: AbortSignal.timeout(2500)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 4s
+      retries: 3

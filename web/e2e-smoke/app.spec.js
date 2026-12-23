@@ -26,6 +26,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
     aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiConfirmError: '', aiDenials: [], aiDenyError: '', aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0, memoryEnabled: true, memoryClears: 0,
+    gpuHistory: { configured: true, requests: [], nextBefore: '' }, gpuError: false,
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
@@ -309,6 +310,11 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         status: on ? { provider: body.provider, state: 'starting' } : { provider: 'none', state: 'off' } };
       state.remoteNext = on ? { provider: body.provider, state: 'online', url: body.mode === 'quick' ? 'https://random-words.trycloudflare.com' : 'https://' + host } : null;
       return send(route, 200, state.remote);
+    }
+    if (path === '/ai/gpu-history') return state.gpuError ? send(route, 503, { error: 'unavailable' }) : send(route, 200, state.gpuHistory);
+    if (path.startsWith('/ai/gpu-history/')) {
+      const record = state.gpuHistory.requests.find((r) => r.id === path.split('/').pop());
+      return record ? send(route, 200, record) : send(route, 404, { error: 'missing' });
     }
     if (path === '/ai/test') { state.ai.connected = true; return send(route, 200, { connected: true }); }
     if (path === '/ai/voice/test') {
@@ -3043,6 +3049,50 @@ test('App settings: theme and language live at the sidebar bottom on every scree
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'pt');
   await expect(page.locator('html')).toHaveClass(/theme-light/);
+});
+
+test('GPU history: plots both GPUs and selects Whisper or Ollama requests', async ({ page }) => {
+  const state = await mockKernel(page);
+  const started = Date.now() - 6000;
+  const samples = [
+    { ts: started, gpuId: '3060', name: 'RTX 3060', usedMiB: 1024, totalMiB: 12288 },
+    { ts: started, gpuId: '1070', name: 'GTX 1070', usedMiB: 512, totalMiB: 8192 },
+    { ts: started + 1000, gpuId: '3060', name: 'RTX 3060', usedMiB: 4096, totalMiB: 12288 },
+    { ts: started + 1000, gpuId: '1070', name: 'GTX 1070', usedMiB: 2560, totalMiB: 8192 },
+  ];
+  state.gpuHistory.requests = [
+    { id: 'one', source: 'ollama', model: 'test-model', trigger: 'web_chat', started, ended: started + 2000, status: 'succeeded', samplingError: '', sampleCount: 4, samples },
+    { id: 'two', source: 'whisper', model: 'small', started: started - 10000, ended: started - 9000, status: 'failed', samplingError: 'unavailable', sampleCount: 0, samples: [] },
+  ];
+  await seedSession(page);
+  await page.goto('/ai');
+  await expect(page.getByTestId('gpu-history-chart')).toBeVisible();
+  await expect(page.getByTestId('gpu-history-chart').locator('polyline')).toHaveCount(2);
+  await expect(page.getByTestId('gpu-history-trigger')).toContainText('Web chat');
+  await expect(page.getByTestId('gpu-history-marker')).toHaveAttribute('aria-label', /Web chat.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}/);
+  await expect(page.getByTestId('gpu-history-peaks')).toContainText('RTX 3060');
+  await expect(page.getByTestId('gpu-history-peaks')).toContainText('2,560');
+  await page.getByTestId('gpu-history-request').filter({ hasText: 'Whisper' }).click();
+  await expect(page.getByTestId('gpu-history-detail')).toContainText('Failed');
+  await expect(page.getByTestId('gpu-history-trigger')).toContainText('Trigger not recorded');
+  await expect(page.getByTestId('gpu-history-detail')).toContainText('Some memory samples could not be recorded');
+  await expect(page.getByTestId('gpu-history-no-samples')).toBeVisible();
+  await expect(page.getByTestId('gpu-history-chart')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('GPU history: reports unavailable collection and recovers load failures', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.gpuError = true;
+  await seedSession(page);
+  await page.goto('/ai');
+  await expect(page.getByTestId('gpu-history')).toContainText('Could not load GPU history');
+  state.gpuError = false;
+  state.gpuHistory.configured = false;
+  await page.getByTestId('gpu-history-refresh').click();
+  await expect(page.getByTestId('gpu-history-unavailable')).toBeVisible();
+  await expect(page.getByTestId('gpu-history-empty')).toBeVisible();
+  await expect(page.getByTestId('gpu-history-chart')).toHaveCount(0);
 });
 
 test('global AI chat: toggle preserves replies and drafts across page navigation', async ({ page }) => {

@@ -1,0 +1,31 @@
+:host { display: block; min-width: 0; }
+mat-card { overflow: hidden; }
+mat-card-content { min-width: 0; }
+mat-icon[mat-card-avatar] { color: var(--mat-sys-primary); padding: 8px; box-sizing: border-box; }
+.hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }
+.notice, .detail { background: var(--mat-sys-surface-container-low); padding: 1rem; border-radius: 12px; }
+.detail { margin-block: 1rem; }
+.detail-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+h3 { margin: 0; font: var(--mat-sys-title-small); overflow-wrap: anywhere; }
+h3 span { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-medium); }
+.status { font: var(--mat-sys-label-medium); padding: 0.25rem 0.625rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: 20px; }
+.chart-scroll { overflow-x: auto; }
+svg { width: 100%; min-width: 30rem; display: block; }
+svg text { fill: var(--mat-sys-on-surface-variant); font: 12px sans-serif; }
+.grid-line { stroke: var(--mat-sys-outline-variant); stroke-width: 1; }
+.trigger-marker { stroke: var(--mat-sys-on-surface); stroke-width: 1; stroke-dasharray: 4 4; }
+.trigger-pointer { fill: var(--mat-sys-on-surface); }
+.color-0 { color: var(--mat-sys-primary); }
+.color-1 { color: var(--mat-sys-tertiary); }
+.color-2 { color: var(--mat-sys-secondary); }
+.color-3 { color: var(--mat-sys-on-surface); }
+.series polyline { fill: none; stroke: currentColor; stroke-width: 2; }
+.series circle { fill: currentColor; }
+.legend { list-style: none; padding: 0; display: flex; gap: 1rem 2rem; flex-wrap: wrap; font: var(--mat-sys-body-small); }
+.legend li { display: flex; align-items: start; gap: 0.5rem; }
+.dot { width: 0.65rem; height: 0.65rem; margin-top: 0.25rem; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.requests { max-height: 20rem; overflow: auto; display: grid; gap: 0.375rem; }
+.request { width: 100%; text-align: start; padding: 0.75rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: 10px; background: transparent; color: var(--mat-sys-on-surface); cursor: pointer; font: var(--mat-sys-body-small); display: grid; gap: 0.25rem; overflow-wrap: anywhere; }
+.request[aria-pressed=true] { border-color: var(--mat-sys-primary); background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.request:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -3px; }
+mat-card-actions { padding: 0.5rem 1rem 1rem; flex-wrap: wrap; }

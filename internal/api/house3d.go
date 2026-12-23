@@ -369,7 +369,7 @@ func (s *Server) proposeHouse3D(w http.ResponseWriter, r *http.Request, _ *auth.
 		fail(w, 429, "AI is busy; try again")
 		return
 	}
-	reply, err := (ai.Model{}).GenerateVision(r.Context(), cfg, prompt, in.Images)
+	reply, err := s.aiModel().GenerateVision(withGPUTrigger(r.Context(), "house_proposal"), cfg, prompt, in.Images)
 	if err != nil {
 		fail(w, 502, err.Error())
 		return
