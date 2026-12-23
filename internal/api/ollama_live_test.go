@@ -136,3 +136,57 @@ func TestOllamaLiveWorkflow(t *testing.T) {
 	}
 	t.Log("Local Ollama query, Medium confirmation and direct Low synthetic command passed")
 }
+
+// Opt-in: tests follow-up approval with synthetic devices and local inference only.
+func TestOllamaLiveApprovalFollowUp(t *testing.T) {
+	if os.Getenv("IAUT_OLLAMA_LIVE_TEST") != "1" {
+		t.Skip("set IAUT_OLLAMA_LIVE_TEST=1 for local inference smoke test")
+	}
+	endpoint := os.Getenv("IAUT_OLLAMA_ENDPOINT")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:11434"
+	}
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	u, err := st.CreateUser(ctx, "test", "Test", "unused", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{devs: map[string]devices.Device{
+		"dummy/office": {Key: "dummy/office", Name: "Office light", Domain: "light", Online: true, IOs: []devices.IO{{ID: "switch", Name: "Switch", Type: "toggle", Value: "on", Writable: true, AISecurityLevel: 2}}},
+	}}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	defer s.Stop()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyActuate, Local: ai.Endpoint{Endpoint: endpoint, Model: "qwen3.5:9b"}}
+	raw, _ := json.Marshal(cfg)
+	if err := st.SetSetting(ctx, aiSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.runAI(ctx, u.ID, "web:test", "turn off my office light", "")
+	if err != nil || first.Confirmation == "" || len(first.Actions) != 1 || first.Actions[0].Value != "off" || len(hub.sent) != 0 {
+		t.Fatalf("first proposal: %+v commands=%v err=%v", first, hub.sent, err)
+	}
+	confirmed, err := s.runAI(ctx, u.ID, "web:test", "", first.Confirmation)
+	if err != nil || len(hub.sent) != 1 {
+		t.Fatalf("first confirmation: %+v commands=%v err=%v", confirmed, hub.sent, err)
+	}
+	device := hub.devs["dummy/office"]
+	device.IOs[0].Value = "off"
+	hub.devs["dummy/office"] = device
+	ctx = context.WithValue(ctx, webChatHistoryKey{}, []ruleEditorTurn{
+		{Role: "user", Text: "turn off my office light"},
+		{Role: "assistant", Text: first.Reply},
+		{Role: "assistant", Text: confirmed.Reply},
+	})
+	second, err := s.runAI(ctx, u.ID, "web:test", "turn it back on", "")
+	if err != nil || second.Confirmation == "" || len(second.Actions) != 1 || second.Actions[0].Value != "on" || len(hub.sent) != 1 {
+		t.Fatalf("follow-up proposal: %+v commands=%v err=%v", second, hub.sent, err)
+	}
+	if _, err := s.runAI(ctx, u.ID, "web:test", "", second.Confirmation); err != nil || len(hub.sent) != 2 {
+		t.Fatalf("follow-up confirmation: commands=%v err=%v", hub.sent, err)
+	}
+}

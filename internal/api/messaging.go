@@ -115,6 +115,7 @@ var telegramPortuguese = map[string]string{
 	"confirmation is invalid or expired":                                                                 "confirmação inválida ou expirada",
 	"Device commands completed.":                                                                         "Comandos dos dispositivos concluídos.",
 	"Confirmed device commands completed.":                                                               "Comandos confirmados dos dispositivos concluídos.",
+	"Approval required. No device commands have been sent.":                                              "É necessária aprovação. Nenhum comando foi enviado aos dispositivos.",
 	"Device commands submitted. Some drivers complete asynchronously; verify device state.":              "Comandos enviados. Alguns drivers concluem de forma assíncrona; verifique o estado dos dispositivos.",
 	"a device command failed; earlier commands may have completed; inspect device state before retrying": "um comando falhou; comandos anteriores podem ter sido concluídos; verifique os dispositivos antes de tentar novamente",
 	"device control permission denied":                                                                   "permissão para controlar o dispositivo negada",

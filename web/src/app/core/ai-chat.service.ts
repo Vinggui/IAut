@@ -49,6 +49,7 @@ export class AiChatService {
   private editorGeneration = 0;
   private ruleEditor: RuleEditorSession | null = null;
   private ruleHistory: { role: 'user' | 'assistant'; text: string }[] = [];
+  private history: { role: 'user' | 'assistant'; text: string }[] = [];
   private language = '';
   readonly available = signal(false);
   readonly statusError = signal('');
@@ -63,7 +64,9 @@ export class AiChatService {
   readonly cancelling = signal(false);
   readonly jobError = signal('');
   private readonly runningId = computed(() => this.job()?.status === 'running' ? this.job()?.id : undefined);
-  readonly canSend = computed(() => this.available() && !this.sending() && !this.runningId());
+  readonly canSend = computed(() => this.available() && !this.sending() && !this.runningId() && !this.pending());
+  readonly canDecide = computed(() => !this.sending() && !this.runningId());
+  readonly canSaveRule = computed(() => this.available() && this.canDecide());
 
   constructor() {
     effect((onCleanup) => {
@@ -77,6 +80,7 @@ export class AiChatService {
       this.ruleEditor = null;
       this.editorGeneration++;
       this.ruleHistory = [];
+      this.history = [];
       this.language = '';
       this.ruleEditorActive.set(false);
       this.lines.set([]);
@@ -96,9 +100,8 @@ export class AiChatService {
         if (generation !== this.generation || base !== apiBase()) return;
         this.available.set(status.enabled && status.connected);
         this.statusError.set(status.error ?? '');
-        if (!status.enabled || !status.connected) {
+        if ((!status.enabled || !status.connected) && !this.pending()) {
           if (!this.runningId()) this.opened.set(false);
-          this.pending.set(null);
           this.ruleProposal.set(null);
         }
       });
@@ -127,14 +130,16 @@ export class AiChatService {
     });
   }
 
-  refresh(): void {
-    this.pending.set(null);
-    this.ruleProposal.set(null);
+  refresh(clearProposal = true): void {
+    if (clearProposal) {
+      this.pending.set(null);
+      this.ruleProposal.set(null);
+    }
     this.refreshStatus.next();
   }
 
   toggle(): void {
-    if (this.available() || this.job()) this.opened.update((open) => !open);
+    if (this.available() || this.job() || this.pending()) this.opened.update((open) => !open);
   }
 
   openRuleEditor(editor: RuleEditorSession): void {
@@ -168,7 +173,7 @@ export class AiChatService {
     if (editor) {
       await this.requestRuleEdit(text, editor);
     } else {
-      await this.request({ message: text });
+      await this.request({ message: text, history: this.history.slice(-8) });
     }
   }
 
@@ -205,13 +210,38 @@ export class AiChatService {
 
   async confirm(): Promise<void> {
     const confirmation = this.pending()?.confirmation;
-    if (!confirmation || !this.canSend()) return;
+    if (!confirmation || !this.canDecide()) return;
     await this.request({ confirmation });
+  }
+
+  async deny(): Promise<void> {
+    const confirmation = this.pending()?.confirmation;
+    if (!confirmation || !this.canDecide()) return;
+    const generation = this.generation;
+    this.sending.set(true);
+    try {
+      await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { denyConfirmation: confirmation }));
+      if (generation !== this.generation) return;
+      this.pending.set(null);
+      this.ruleProposal.set(null);
+      const text = this.t.instant('ai.denied');
+      this.lines.update((lines) => [...lines, { from: 'note', text }]);
+      this.remember('assistant', text);
+    } catch (e) {
+      if (generation !== this.generation) return;
+      if (e instanceof HttpErrorResponse && e.status === 422) {
+        this.pending.set(null);
+        this.ruleProposal.set(null);
+      }
+      this.lines.update((lines) => [...lines, { from: 'note', text: this.failure(e) }]);
+    } finally {
+      if (generation === this.generation) this.sending.set(false);
+    }
   }
 
   async saveRule(): Promise<void> {
     const saveConfirmation = this.ruleProposal()?.saveConfirmation;
-    if (!saveConfirmation || !this.canSend()) return;
+    if (!saveConfirmation || !this.canSaveRule()) return;
     await this.request({ saveConfirmation });
   }
 
@@ -233,15 +263,26 @@ export class AiChatService {
     return `/api/v1/ai/sequences/${encodeURIComponent(id)}`;
   }
 
-  private async request(body: { message: string } | { confirmation: string } | { saveConfirmation: string }): Promise<void> {
+  private remember(role: 'user' | 'assistant', text: string): void {
+    if (!text.trim()) return;
+    this.history.push({ role, text: text.slice(0, 500) });
+    this.history = this.history.slice(-8);
+  }
+
+  private async request(body: { message: string; history: { role: 'user' | 'assistant'; text: string }[] } | { confirmation: string } | { saveConfirmation: string }): Promise<void> {
     const generation = this.generation;
+    const decision = 'confirmation' in body || 'saveConfirmation' in body;
     this.sending.set(true);
-    this.pending.set(null);
-    this.ruleProposal.set(null);
+    if (!decision) {
+      this.pending.set(null);
+      this.ruleProposal.set(null);
+    }
     try {
       const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { ...body, language: this.language }));
       if (generation !== this.generation) return;
       if (reply.language) this.language = reply.language;
+      if ('message' in body) this.remember('user', body.message);
+      this.remember('assistant', reply.reply);
       this.lines.update((lines) => [...lines, { from: 'ai', text: reply.reply }]);
       this.pending.set(reply.confirmation ? reply : null);
       this.ruleProposal.set(reply.ruleDraft ? reply : null);
@@ -251,6 +292,10 @@ export class AiChatService {
       }
     } catch (e) {
       if (generation !== this.generation) return;
+      if (decision && e instanceof HttpErrorResponse && e.status === 422) {
+        this.pending.set(null);
+        this.ruleProposal.set(null);
+      }
       this.lines.update((lines) => [...lines, { from: 'note', text: this.failure(e) }]);
     } finally {
       if (generation === this.generation) this.sending.set(false);

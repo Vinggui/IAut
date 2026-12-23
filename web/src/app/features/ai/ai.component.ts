@@ -180,7 +180,7 @@ export class AiComponent {
     try {
       await firstValueFrom(this.http.post('/api/v1/ai/test', {}));
       this.config.update((c) => c ? { ...c, connected: true } : c);
-      this.chatService.refresh();
+      this.chatService.refresh(false);
       this.snack.open(this.t.instant('ai.connected'), undefined, { duration: 3000 });
     } catch (e) {
       this.config.update((c) => c ? { ...c, connected: false } : c);

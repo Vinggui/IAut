@@ -243,15 +243,17 @@ The **AI assistant** page contains configuration only. When the selected model i
 **AI chat** icon appears at the top right on desktop, tablet and phone. Click it to open/close the
 dedicated chat panel; its close button or Escape also closes it. Replies, drafts and pending
 confirmations survive closing/reopening and navigation within the app. They are held in memory
-only, cleared on reload, sign-out or system/account change, and are not conversation history
-sent to the model. Web chat is available to **admins and regular users, not guests**.
+only and cleared on reload, sign-out or system/account change. Web chat is available to
+**admins and regular users, not guests**.
 Device reads and commands follow the signed-in account's permissions and input AI safety policy.
 AI configuration and connection tests remain admin-only.
 
 Web chat asks the model to reply in the user's language and remembers the model's language
 selection for that chat until reload, sign-out or a system/account change. A clear language switch
-updates it; short or ambiguous messages use the previous language. Only the language code is sent
-with later requests, not the global conversation. This does not change the app language. Language
+updates it; short or ambiguous messages use the previous language. To understand follow-up requests,
+up to eight recent chat messages (each truncated to 500 characters) are sent to the configured model,
+including an external provider if selected. Confirmation tokens are not automatically included. History is untrusted
+context, never approval; each Medium action requires a fresh decision. This does not change the app language. Language
 recognition and translated replies depend on the selected model; kernel-generated status and error
 messages are not translated by the model.
 
@@ -259,8 +261,11 @@ The icon checks model availability on sign-in, every 30 seconds, and after savin
 settings. `GET /api/v1/ai/status` uses Ollama's `/api/tags` or an external provider's `/models`
 endpoint to verify the configured model is listed; this sends no device data and runs no inference.
 External providers must support model listing for the global chat icon. The explicit connection
-test still performs real inference. If availability is lost, the panel closes and confirmations
-are cleared; the icon returns after a successful check.
+test still performs real inference. If availability is lost, the panel closes unless a confirmation
+is pending or a sequence is running. Review proposed commands and choose **Confirm** or **Deny**; denying
+invalidates the request without sending commands. Confirmations expire after two minutes and remain
+subject to current permissions and safety settings, even if the model becomes unavailable. Decide
+the pending request before sending a new chat message.
 
 **Short device sequences (web chat).** In a control-enabled AI mode, try “Turn the Dummy lamp
 on, wait 500 milliseconds, then turn it off.” Review the ordered steps and confirm before any

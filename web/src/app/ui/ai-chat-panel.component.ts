@@ -65,7 +65,7 @@ import { AiChatService } from '../core/ai-chat.service';
               }
               @if (proposal.ruleBlocked) { <p role="status">{{ 'ai.ruleBlocked' | translate }} {{ proposal.ruleBlocked }}</p> }
               @if (proposal.saveConfirmation) {
-                <button mat-button (click)="chat.saveRule()" [disabled]="!chat.canSend()" data-testid="ai-rule-save">{{ 'ai.ruleSave' | translate }}</button>
+                <button mat-button type="button" (click)="chat.saveRule()" [disabled]="!chat.canSaveRule()" data-testid="ai-rule-save">{{ 'ai.ruleSave' | translate }}</button>
               }
               @if (!proposal.confirmation) {
                 <button mat-button (click)="chat.ruleProposal.set(null)">{{ 'common.close' | translate }}</button>
@@ -75,20 +75,25 @@ import { AiChatService } from '../core/ai-chat.service';
         }
         @if (chat.pending(); as proposal) {
           <div class="pending" data-testid="ai-pending">
-            <p>{{ (proposal.ruleDraft ? 'ai.ruleConfirm' : proposal.sequence ? 'ai.sequenceConfirm' : 'ai.confirmHint') | translate }}</p>
-            @for (action of proposal.actions; track $index) { <p>{{ action.device }} · {{ action.io }} = {{ action.value }}</p> }
-            @if (proposal.sequence; as steps) {
-              <ol data-testid="ai-sequence-preview">
-                @for (step of steps; track $index) {
-                  @if (step.kind === 'wait') { <li>{{ 'ai.sequenceWait' | translate: { ms: step.ms } }}</li> }
-                  @else { <li>{{ step.device }} · {{ step.io }} = {{ step.value }}</li> }
-                }
-              </ol>
-            }
-            <button mat-flat-button (click)="chat.confirm()" [disabled]="!chat.canSend()" data-testid="ai-confirm">{{ (proposal.ruleDraft ? 'ai.ruleActivate' : 'ai.confirm') | translate }}</button>
-            <button mat-button (click)="chat.pending.set(null); chat.ruleProposal.set(null)">{{ 'common.cancel' | translate }}</button>
+            <div class="pending-details">
+              <p>{{ (proposal.ruleDraft ? 'ai.ruleConfirm' : proposal.sequence ? 'ai.sequenceConfirm' : 'ai.confirmHint') | translate }}</p>
+              @for (action of proposal.actions; track $index) { <p>{{ action.device }} · {{ action.io }} = {{ action.value }}</p> }
+              @if (proposal.sequence; as steps) {
+                <ol data-testid="ai-sequence-preview">
+                  @for (step of steps; track $index) {
+                    @if (step.kind === 'wait') { <li>{{ 'ai.sequenceWait' | translate: { ms: step.ms } }}</li> }
+                    @else { <li>{{ step.device }} · {{ step.io }} = {{ step.value }}</li> }
+                  }
+                </ol>
+              }
+            </div>
+            <div class="pending-buttons">
+              <button mat-flat-button type="button" (click)="chat.confirm()" [disabled]="!chat.canDecide()" data-testid="ai-confirm">{{ (proposal.ruleDraft ? 'ai.ruleActivate' : 'ai.confirm') | translate }}</button>
+              <button mat-button type="button" (click)="chat.deny()" [disabled]="!chat.canDecide()" data-testid="ai-deny">{{ 'ai.deny' | translate }}</button>
+            </div>
           </div>
         }
+        @if (chat.pending()) { <p class="decision-hint" role="status">{{ 'ai.decideFirst' | translate }}</p> }
         <form class="compose" (submit)="$event.preventDefault(); chat.send()">
           <mat-form-field subscriptSizing="dynamic" class="message">
             <mat-label>{{ 'ai.message' | translate }}</mat-label>
@@ -114,8 +119,11 @@ import { AiChatService } from '../core/ai-chat.service';
       background: var(--mat-sys-surface-container-high); overflow-wrap: anywhere; align-self: flex-start; }
     .line.me { align-self: flex-end; background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
     .line.note, .hint { color: var(--mat-sys-on-surface-variant); }
-    .pending { flex-shrink: 0; max-height: 35%; overflow-y: auto; padding: 0.75rem;
+    .pending { flex-shrink: 0; max-height: 35%; display: flex; flex-direction: column; padding: 0.75rem;
       border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
+    .pending-details { min-height: 0; overflow-y: auto; }
+    .pending-buttons { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+    .decision-hint { margin: 0; color: var(--mat-sys-on-surface-variant); }
     .rule-preview { flex-shrink: 0; max-height: 35%; overflow-y: auto; padding: 0.75rem;
       border: 1px solid var(--mat-sys-outline); border-radius: 12px; overflow-wrap: anywhere; }
     .rule-node { margin: 0.5rem 0; padding: 0.5rem; border-radius: 8px; background: var(--mat-sys-surface-container-high); }

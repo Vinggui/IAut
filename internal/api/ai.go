@@ -187,8 +187,10 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 
 type chatIn struct {
 	Message          string             `json:"message"`
+	History          []ruleEditorTurn   `json:"history,omitempty"`
 	Confirmation     string             `json:"confirmation,omitempty"`
 	SaveConfirmation string             `json:"saveConfirmation,omitempty"`
+	DenyConfirmation string             `json:"denyConfirmation,omitempty"`
 	RuleEditor       *ruleEditorContext `json:"ruleEditor,omitempty"`
 	Language         *string            `json:"language,omitempty"`
 }
@@ -205,11 +207,23 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		}
 		r = r.WithContext(context.WithValue(r.Context(), chatLanguageKey{}, *in.Language))
 	}
-	if in.Confirmation != "" && in.SaveConfirmation != "" {
-		fail(w, 400, "choose either activation or saving")
+	if (in.Confirmation != "" && in.SaveConfirmation != "") ||
+		(in.DenyConfirmation != "" && (in.Confirmation != "" || in.SaveConfirmation != "")) ||
+		((in.Confirmation != "" || in.SaveConfirmation != "" || in.DenyConfirmation != "") && (strings.TrimSpace(in.Message) != "" || len(in.History) != 0)) {
+		fail(w, 400, "choose one chat action")
 		return
 	}
-	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && in.SaveConfirmation == "" && (m == "" || len(m) > 4000) {
+	if len(in.History) > 8 || (in.RuleEditor != nil && len(in.History) != 0) {
+		fail(w, 400, "invalid chat history")
+		return
+	}
+	for _, turn := range in.History {
+		if (turn.Role != "user" && turn.Role != "assistant") || strings.TrimSpace(turn.Text) == "" || len(turn.Text) > 2000 {
+			fail(w, 400, "invalid chat history")
+			return
+		}
+	}
+	if m := strings.TrimSpace(in.Message); in.Confirmation == "" && in.SaveConfirmation == "" && in.DenyConfirmation == "" && (m == "" || len(m) > 4000) {
 		fail(w, 400, "message is required (max 4000 characters)")
 		return
 	}
@@ -219,7 +233,7 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 			fail(w, 403, "rule editing requires an administrator")
 			return
 		}
-		if in.Confirmation != "" || in.SaveConfirmation != "" {
+		if in.Confirmation != "" || in.SaveConfirmation != "" || in.DenyConfirmation != "" {
 			fail(w, 400, "rule editing cannot include a confirmation")
 			return
 		}
@@ -235,6 +249,15 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 			reply = "Rule draft updated. Review the unsaved changes in the editor."
 		}
 		write(w, 200, aiReply{Reply: reply, RuleDraft: &draft, Language: draft.Language})
+		return
+	}
+	if in.DenyConfirmation != "" {
+		if err := s.denyAI(p.User.ID, "web:"+p.TokenID, in.DenyConfirmation); err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		s.st.Audit(r.Context(), p.User.ID, "ai.denied", "", "web:"+p.TokenID)
+		write(w, 200, aiReply{Reply: "Request denied."})
 		return
 	}
 	token, key, ip := bearer(r), r.Header.Get(DeviceHeader), clientIP(r)
@@ -254,6 +277,9 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		return current, nil
 	})
 	ctx := context.WithValue(r.Context(), sequenceAuthKey{}, check)
+	if len(in.History) != 0 {
+		ctx = context.WithValue(ctx, webChatHistoryKey{}, in.History)
+	}
 	if in.SaveConfirmation != "" {
 		ctx = context.WithValue(ctx, saveRuleKey{}, true)
 		in.Confirmation = in.SaveConfirmation

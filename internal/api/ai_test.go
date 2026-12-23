@@ -7,8 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/auth"
+	"github.com/Vinggui/iaut/internal/devices"
 	"github.com/Vinggui/iaut/internal/store"
 )
 
@@ -171,4 +174,64 @@ func TestAIChatDisabled(t *testing.T) {
 	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "  "})
 	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": strings.Repeat("x", 4001)})
 	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "hi"})
+}
+
+func TestAIChatDenyConfirmation(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer st.Close()
+	hub := &fakeHub{devs: map[string]devices.Device{
+		"d/lamp": {Key: "d/lamp", Online: true, IOs: []devices.IO{{ID: "power", Writable: true}}},
+	}}
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"Proposed turning on the lamp.","actions":[{"device":"d/lamp","io":"power","value":"on"}]}`}})
+	}))
+	defer model.Close()
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetDevices(hub)
+	defer s.Stop()
+	e := testEnv(t, s)
+	admin := e.adminToken()
+	e.expect(200, "PUT", "/api/v1/ai/config", admin, map[string]any{
+		"mode": ai.ModeLocal, "autonomy": ai.AutonomyActuate,
+		"local": map[string]string{"endpoint": model.URL, "model": "test"},
+	})
+	otherSession := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "root", "password": "password1"})["token"].(string)
+	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "other", "password": "password1", "role": "user"})
+	otherUser := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "other", "password": "password1"})["token"].(string)
+
+	propose := func() string {
+		t.Helper()
+		out := e.expect(200, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "turn on lamp"})
+		confirmation, ok := out["confirmation"].(string)
+		if !ok || confirmation == "" {
+			t.Fatalf("missing confirmation: %v", out)
+		}
+		return confirmation
+	}
+	code := propose()
+	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"confirmation": code, "denyConfirmation": code})
+	e.expect(400, "POST", "/api/v1/ai/chat", admin, map[string]string{"message": "hello", "denyConfirmation": code})
+	e.expect(422, "POST", "/api/v1/ai/chat", otherSession, map[string]string{"denyConfirmation": code})
+	e.expect(422, "POST", "/api/v1/ai/chat", otherUser, map[string]string{"denyConfirmation": code})
+	e.expect(200, "POST", "/api/v1/ai/chat", admin, map[string]string{"denyConfirmation": code})
+	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"denyConfirmation": code})
+	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"confirmation": code})
+	if len(hub.sent) != 0 {
+		t.Fatalf("denied action sent commands: %v", hub.sent)
+	}
+
+	code = propose()
+	s.workflow.mu.Lock()
+	pending := s.workflow.pending[auth.HashSecret(code)]
+	pending.Until = time.Now().Add(-time.Second)
+	s.workflow.pending[auth.HashSecret(code)] = pending
+	s.workflow.mu.Unlock()
+	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"denyConfirmation": code})
+	e.expect(422, "POST", "/api/v1/ai/chat", admin, map[string]string{"confirmation": code})
+	if len(hub.sent) != 0 {
+		t.Fatalf("expired action sent commands: %v", hub.sent)
+	}
 }

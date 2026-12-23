@@ -25,7 +25,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { key: 'dummy/fan', driverId: 'dummy', id: 'fan', name: 'Fan', online: false, canControl: true, ios: [{ id: 'power', type: 'toggle', value: 'off', writable: true }] },
     ],
     ai: { mode: 'disabled', autonomy: 'query', local: { endpoint: '', model: '' }, provider: { name: '', endpoint: '', model: '', hasKey: false }, localConfigured: false, connected: false },
-    aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0, memoryEnabled: true, memoryClears: 0,
+    aiSaved: [], chats: [], chatRequests: [], aiError: '', aiReply: { reply: 'The lamp is off.', actions: [] }, aiConfirms: [], aiConfirmError: '', aiDenials: [], aiDenyError: '', aiRuleSaves: [], telegramLinks: 0, telegramUnlinks: 0, memoryEnabled: true, memoryClears: 0,
     aiSecuritySaved: [], aiSecurityError: '', aiStatusRequests: 0, aiChatDelay: 0, aiJob: null, voiceTests: [], voiceError: '',
     remote: { provider: 'none', mode: 'named', hostname: '', hasToken: false, status: { provider: 'none', state: 'off' }, viaTunnel: false },
     remoteSaved: [], remoteNext: null,
@@ -323,6 +323,10 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.chatRequests.push(body);
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
+      if (body.denyConfirmation) {
+        state.aiDenials.push(body.denyConfirmation);
+        return state.aiDenyError ? send(route, 503, { error: state.aiDenyError }) : send(route, 200, { reply: 'Request denied.' });
+      }
       if (body.ruleEditor) {
         state.draftRequests.push(body);
         return state.ruleDraftError
@@ -335,6 +339,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       }
       if (body.confirmation) {
         state.aiConfirms.push(body.confirmation);
+        if (state.aiConfirmError) return send(route, 503, { error: state.aiConfirmError });
         return send(route, 200, state.aiJob ? { reply: 'Lighting sequence started.', job: state.aiJob } : { reply: 'Confirmed device commands completed.' });
       }
       state.chats.push(body.message);
@@ -3147,6 +3152,107 @@ test('global AI chat: closing during inference preserves the response and confir
   await page.getByTestId('ai-confirm').click();
   await expect(page.getByTestId('ai-log')).toContainText('Confirmed device commands completed.');
   expect(state.aiConfirms).toEqual(['one-time-code']);
+});
+
+test('global AI chat: a follow-up needs a separate explicit decision', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = { reply: 'Approval required. No device commands have been sent.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'off' }], confirmation: 'first-code' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('turn off my office light');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-confirm')).toBeVisible();
+  await page.getByTestId('ai-message').fill('turn it back on');
+  await expect(page.getByTestId('ai-send')).toBeDisabled();
+  await page.getByTestId('ai-message').press('Enter');
+  expect(state.aiConfirms).toEqual([]);
+  expect(state.chats).toEqual(['turn off my office light']);
+  await page.getByTestId('ai-confirm').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Confirmed device commands completed.');
+  expect(state.aiConfirms).toEqual(['first-code']);
+  state.aiReply = { reply: 'Approval required. No device commands have been sent.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'second-code' };
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-pending')).toContainText('dummy/lamp · switch = on');
+  expect(state.aiConfirms).toEqual(['first-code']);
+  const followUp = state.chatRequests.find((request) => request.message === 'turn it back on');
+  expect(followUp.history).toEqual([
+    { role: 'user', text: 'turn off my office light' },
+    { role: 'assistant', text: 'Approval required. No device commands have been sent.' },
+    { role: 'assistant', text: 'Confirmed device commands completed.' },
+  ]);
+  expect(JSON.stringify(followUp.history)).not.toContain('first-code');
+  await page.getByTestId('ai-confirm').click();
+  await expect.poll(() => state.aiConfirms).toEqual(['first-code', 'second-code']);
+});
+
+test('global AI chat: deny revokes a pending action and reports failures', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = { reply: 'Proposed change.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'one-time-code' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('turn on lamp');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-pending')).toContainText('dummy/lamp · switch = on');
+  await expect(page.getByTestId('ai-confirm')).toBeVisible();
+  state.aiDenyError = 'Could not deny request';
+  await page.getByTestId('ai-deny').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Could not deny request');
+  await expect(page.getByTestId('ai-deny')).toBeVisible();
+  state.aiDenyError = '';
+  await page.getByTestId('ai-deny').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Request denied.');
+  await expect(page.getByTestId('ai-pending')).toHaveCount(0);
+  expect(state.aiDenials).toEqual(['one-time-code', 'one-time-code']);
+  expect(state.aiConfirms).toEqual([]);
+});
+
+test('global AI chat: pending decisions survive model disconnection', async ({ page }) => {
+  await page.clock.install();
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = { reply: 'Proposed change.', actions: [{ device: 'dummy/lamp', io: 'switch', value: 'on' }], confirmation: 'one-time-code' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('turn on lamp');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-deny')).toBeVisible();
+  state.ai.connected = false;
+  await page.clock.fastForward(31000);
+  await expect(page.getByTestId('ai-pending')).toBeVisible();
+  await page.getByTestId('ai-chat-close').click();
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-confirm')).toBeEnabled();
+  await page.getByTestId('ai-deny').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Request denied.');
+  expect(state.aiDenials).toEqual(['one-time-code']);
+});
+
+test('global AI chat: confirmation errors retain the proposal and decision controls', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiReply = { reply: 'Proposed changes.', actions: Array.from({ length: 5 }, (_, i) => ({ device: `dummy/lamp${i}`, io: 'switch', value: 'on' })), confirmation: 'one-time-code' };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('turn on lights');
+  await page.getByTestId('ai-send').click();
+  const pending = page.getByTestId('ai-pending');
+  const deny = page.getByTestId('ai-deny');
+  const box = await pending.boundingBox();
+  const denyBox = await deny.boundingBox();
+  expect(denyBox.y + denyBox.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  state.aiConfirmError = 'Could not confirm request';
+  await page.getByTestId('ai-confirm').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Could not confirm request');
+  await expect(deny).toBeVisible();
+  await deny.click();
+  await expect(pending).toHaveCount(0);
+  expect(state.aiDenials).toEqual(['one-time-code']);
 });
 
 test('global AI chat: review timed steps and cancel a running sequence', async ({ page }) => {
