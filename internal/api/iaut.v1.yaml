@@ -112,6 +112,17 @@ paths:
   /zones/{id}:
     patch: { summary: "Rename zone (admin), body {name}", responses: { "200": { description: renamed }, "400": { description: invalid name }, "404": { description: zone not found }, "409": { description: duplicate name } } }
     delete: { summary: "Delete zone (admin)", responses: { "204": { description: ok } } }
+  /house3d:
+    get: { summary: "Read the shared 3D house, filtered by zone and device grants; disabled houses return only enabled=false", responses: { "200": { description: "{enabled,revision,layout}" } } }
+    put: { summary: "Save a validated shared house layout (admin); rooms with an empty zoneId create zones named after the rooms atomically, with optimistic concurrency", responses: { "200": { description: "Saved {revision,layout,createdZones}" }, "400": { description: invalid layout }, "403": { description: admin only }, "409": { description: disabled or stale house or zones } } }
+  /house3d/settings:
+    put: { summary: "Enable or disable the 3D house for this installation (admin), body {enabled}; disabling preserves the layout", responses: { "200": { description: "{enabled}" }, "403": { description: admin only } } }
+  /house3d/proposal:
+    post: { summary: "Generate an unsaved approximate house and zone proposal (admin), with empty zoneId for new zones. Body {message,layout,images,externalConsent}; images are up to six base64 JPEG frames, never persisted. External mode requires explicit consent; local_proxy never falls back to the provider.", responses: { "200": { description: validated proposed layout }, "400": { description: invalid request }, "403": { description: admin or external consent required }, "409": { description: 3D house disabled }, "429": { description: AI busy }, "502": { description: model failure or invalid proposal } } }
+  /house3d/assets:
+    get: { summary: "Fetch the public Poly Haven model catalog without persisting it", responses: { "200": { description: model catalog }, "409": { description: 3D house disabled }, "502": { description: asset provider unavailable } } }
+  /house3d/assets/{id}:
+    get: { summary: "Fetch public Poly Haven model metadata without persisting it", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { "200": { description: model download metadata }, "400": { description: invalid asset ID }, "409": { description: 3D house disabled }, "502": { description: asset provider unavailable } } }
   /drivers:
     get: { summary: "List drivers and advertised configurationMode (form or webpage; absent means none)", responses: { "200": { description: drivers } } }
   /drivers/{id}/configuration:

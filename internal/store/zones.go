@@ -21,6 +21,55 @@ func (s *Store) CreateZone(ctx context.Context, name string) (Zone, error) {
 	return z, err
 }
 
+// SaveSettingWithZones atomically creates zones and updates a setting if its value is unchanged.
+func (s *Store) SaveSettingWithZones(ctx context.Context, key, expected string, names, existingIDs []string, value func([]Zone) (string, error)) ([]Zone, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var current string
+	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&current)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if current != expected {
+		return nil, ErrConflict
+	}
+	for _, id := range existingIDs {
+		var found string
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM zones WHERE id=?`, id).Scan(&found); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrConflict
+			}
+			return nil, err
+		}
+	}
+	created := make([]Zone, 0, len(names))
+	for _, name := range names {
+		z := Zone{ID: newID(), Name: name}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO zones(id,name) VALUES (?,?)`, z.ID, z.Name); err != nil {
+			if isUnique(err) {
+				return nil, ErrConflict
+			}
+			return nil, err
+		}
+		created = append(created, z)
+	}
+	next, err := value(created)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, next); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
 func (s *Store) ListZones(ctx context.Context) ([]Zone, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,name FROM zones ORDER BY name`)
 	if err != nil {

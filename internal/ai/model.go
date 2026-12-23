@@ -116,61 +116,6 @@ func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, e
 		return "", ErrDisabled
 	}
 
-	// GenerateVision sends transient image frames with a prompt to the selected model.
-	// The caller must enforce media limits and obtain consent before using a provider.
-	func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, images []string) (string, error) {
-		if len(images) == 0 {
-			return m.Generate(ctx, c, prompt)
-		}
-		if c.Mode == ModeDisabled {
-			return "", ErrDisabled
-		}
-		if c.UsesLocal() {
-			if c.Local.Model == "" {
-				return "", errors.New("select an installed Ollama vision model first")
-			}
-			var out struct {
-				Message struct {
-					Content string `json:"content"`
-				} `json:"message"`
-			}
-			err := m.request(ctx, strings.TrimRight(c.Local.Endpoint, "/")+"/api/chat", "", map[string]any{
-				"model": c.Local.Model, "messages": []any{map[string]any{"role": "user", "content": prompt, "images": images}},
-				"stream": false, "think": false, "format": "json", "options": map[string]any{"num_ctx": 8192, "temperature": 0.1},
-			}, &out)
-			if err != nil {
-				return "", err
-			}
-			if strings.TrimSpace(out.Message.Content) == "" {
-				return "", errors.New("model returned an empty reply")
-			}
-			return out.Message.Content, nil
-		}
-		if c.Provider.Model == "" {
-			return "", errors.New("select a provider vision model first")
-		}
-		content := []any{map[string]any{"type": "text", "text": prompt}}
-		for _, image := range images {
-			content = append(content, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + image}})
-		}
-		var out struct {
-			Choices []struct {
-				Message struct {
-					Content string `json:"content"`
-				} `json:"message"`
-			} `json:"choices"`
-		}
-		if err := m.request(ctx, strings.TrimRight(c.Provider.Endpoint, "/")+"/chat/completions", c.Provider.APIKey, map[string]any{
-			"model": c.Provider.Model, "messages": []any{map[string]any{"role": "user", "content": content}},
-			"temperature": 0.1, "response_format": map[string]string{"type": "json_object"},
-		}, &out); err != nil {
-			return "", err
-		}
-		if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
-			return "", errors.New("model returned an empty reply")
-		}
-		return out.Choices[0].Message.Content, nil
-	}
 	messages := []map[string]string{{"role": "user", "content": prompt}}
 	if c.UsesLocal() {
 		if c.Local.Model == "" {
@@ -207,6 +152,62 @@ func (m Model) Generate(ctx context.Context, c Config, prompt string) (string, e
 	if err := m.request(ctx, strings.TrimRight(c.Provider.Endpoint, "/")+"/chat/completions", c.Provider.APIKey, map[string]any{
 		"model": c.Provider.Model, "messages": messages, "temperature": 0.1,
 		"response_format": map[string]string{"type": "json_object"},
+	}, &out); err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
+		return "", errors.New("model returned an empty reply")
+	}
+	return out.Choices[0].Message.Content, nil
+}
+
+// GenerateVision sends transient image frames with a prompt to the selected model.
+// The caller must enforce media limits and obtain consent before using a provider.
+func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, images []string) (string, error) {
+	if len(images) == 0 {
+		return m.Generate(ctx, c, prompt)
+	}
+	if c.Mode == ModeDisabled {
+		return "", ErrDisabled
+	}
+	if c.UsesLocal() {
+		if c.Local.Model == "" {
+			return "", errors.New("select an installed Ollama vision model first")
+		}
+		var out struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		err := m.request(ctx, strings.TrimRight(c.Local.Endpoint, "/")+"/api/chat", "", map[string]any{
+			"model": c.Local.Model, "messages": []any{map[string]any{"role": "user", "content": prompt, "images": images}},
+			"stream": false, "think": false, "format": "json", "options": map[string]any{"num_ctx": 8192, "temperature": 0.1},
+		}, &out)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(out.Message.Content) == "" {
+			return "", errors.New("model returned an empty reply")
+		}
+		return out.Message.Content, nil
+	}
+	if c.Provider.Model == "" {
+		return "", errors.New("select a provider vision model first")
+	}
+	content := []any{map[string]any{"type": "text", "text": prompt}}
+	for _, image := range images {
+		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + image}})
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := m.request(ctx, strings.TrimRight(c.Provider.Endpoint, "/")+"/chat/completions", c.Provider.APIKey, map[string]any{
+		"model": c.Provider.Model, "messages": []any{map[string]any{"role": "user", "content": content}},
+		"temperature": 0.1, "response_format": map[string]string{"type": "json_object"},
 	}, &out); err != nil {
 		return "", err
 	}

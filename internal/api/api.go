@@ -99,6 +99,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("PUT /api/v1/drivers/{id}/configuration", s.admin(s.putDriverConfiguration))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	s.registerAI()
+	s.registerHouse3D()
 	s.registerPairing()
 	return s
 }

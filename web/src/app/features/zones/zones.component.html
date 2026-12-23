@@ -3,6 +3,22 @@
     <h1 class="iaut-headline">{{ 'zones.title' | translate }}</h1>
   </header>
 
+  @if (!house.loading() && house.enabled()) {
+    <div class="view-toggle" role="group" [attr.aria-label]="'house3d.viewMode' | translate">
+      <button mat-stroked-button type="button" [disabled]="house.editing()" [attr.aria-pressed]="house.mode() === 'simple'" (click)="house.setMode('simple')" data-testid="house3d-simple">
+        <mat-icon>view_list</mat-icon>{{ 'house3d.simple' | translate }}
+      </button>
+      <button mat-stroked-button type="button" [attr.aria-pressed]="house.mode() === '3d'" (click)="house.setMode('3d')" data-testid="house3d-view">
+        <mat-icon>view_in_ar</mat-icon>{{ 'house3d.view' | translate }}
+      </button>
+    </div>
+  }
+  @if (house.error()) {
+    <p role="alert">{{ 'house3d.loadFailed' | translate }} <button mat-button type="button" (click)="house.load()">{{ 'common.retry' | translate }}</button></p>
+  }
+  @if (house.enabled() && house.mode() === '3d' && !loading() && !failed()) {
+    <app-house3d [zones]="zones()" (zonesCreated)="onZonesCreated($event)" />
+  } @else {
   @if (auth.isAdmin()) {
     <form class="add-form" (ngSubmit)="add()">
       <mat-form-field subscriptSizing="dynamic">
@@ -128,5 +144,6 @@
         </mat-card>
       }
     </div>
+  }
   }
 </section>

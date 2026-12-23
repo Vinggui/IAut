@@ -18,6 +18,8 @@ import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { CardCommand, DeviceCardComponent } from '../devices/device-card.component';
+import { House3dComponent } from './house3d.component';
+import { House3dService } from './house3d.service';
 
 @Component({
   selector: 'app-zones',
@@ -33,6 +35,7 @@ import { CardCommand, DeviceCardComponent } from '../devices/device-card.compone
     TranslateModule,
     SkeletonComponent,
     DeviceCardComponent,
+    House3dComponent,
   ],
   templateUrl: './zones.component.html',
   styleUrl: './zones.component.scss',
@@ -44,6 +47,7 @@ export class ZonesComponent implements OnDestroy {
   private readonly t = inject(TranslateService);
   protected readonly auth = inject(AuthService);
   protected readonly devices = inject(DeviceStore);
+  protected readonly house = inject(House3dService);
   private destroyed = false;
 
   protected readonly zones = signal<Zone[]>([]);
@@ -145,6 +149,11 @@ export class ZonesComponent implements OnDestroy {
 
   protected zoneName(id?: string): string {
     return this.zones().find((zone) => zone.id === id)?.name ?? this.t.instant('devices.noZone');
+  }
+
+  protected onZonesCreated(created: Zone[]): void {
+    this.zones.update((zones) => [...zones, ...created].sort((a, b) => a.name.localeCompare(b.name)));
+    if (!this.activeZoneId() && created.length) this.activeZoneId.set(created[0].id);
   }
 
   protected zoneDevices(id: string): Device[] {

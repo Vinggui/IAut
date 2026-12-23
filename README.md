@@ -115,6 +115,37 @@ form or an independently hosted page. Driver pages use their own authentication
 and may not be reachable remotely. Each driver also receives a separate SQLite
 database, but drivers are not sandboxed and their data is not encrypted.
 
+### 3D house in Zones
+
+The **Zones** page can switch between the simple view and a shared 3D house. The view choice
+is remembered by each browser. An administrator can open **Set up or edit**, start from existing
+zones, adjust room dimensions and item positions, link items to devices, and save the house.
+Select a linked item or use the device list below the scene for the same controls and permissions
+as the Devices page. Non-administrators see rooms permitted by a zone grant or containing a device
+they may read; other linked devices are hidden. Administrators can disable the feature for the installation in **App settings**;
+disabling it preserves the saved house.
+
+Administrators can ask the configured AI to propose an approximate, editable layout and new zones
+from a description, up to six images, or a video, even when no zones exist yet. Review the proposed
+rooms and choose existing zones or create new ones when saving. Linked devices are not automatically
+reassigned to zones; use the simple Zones view to assign them. A vision-capable model is required for
+images. Video is sampled in the browser into six JPEG frames; recordings and uploaded originals
+are not saved by IAut. Camera recording requires browser support and a secure context (HTTPS or
+localhost); when unavailable, upload a video instead. Uploads show frame-extraction progress and
+must finish before selecting **Propose changes**. If the browser cannot decode a video, try MP4
+with H.264 video or WebM. Local AI is used when configured; if the selected mode is external, explicit consent
+is required before the description, existing layout and frames are sent to that provider. A
+proposal does not change the shared house until an administrator reviews and saves it.
+Measurements and inferred devices may be inaccurate and must be checked.
+
+3D models are selected from [Poly Haven](https://polyhaven.com/models) (CC0) and downloaded
+on demand, without storing model files on the IAut server. Searches use the catalog locally; the
+provider receives requests for selected asset IDs and the viewer's IP address. Downloads use
+no-store browser requests and remain in memory while needed. An internet connection is required;
+simple shapes remain available if a model cannot be found or loaded. Browser extensions or
+system-level caches are outside IAut's control. [Kenney's Furniture Kit](https://kenney.nl/assets/furniture-kit)
+is another CC0 source.
+
 ### Automations
 
 Admins get an **Automations** page with a visual editor. Choose blocks from the

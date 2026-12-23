@@ -6,6 +6,9 @@
   margin-bottom: var(--iaut-space-3);
 }
 
+.view-toggle { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; }
+.view-toggle [aria-pressed='true'] { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
+
 .add-form mat-form-field {
   flex: 1 1 14rem;
 }

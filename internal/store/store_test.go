@@ -20,6 +20,31 @@ func newStore(t *testing.T) *Store {
 	return s
 }
 
+func TestSaveSettingWithZonesRollsBackOnConflict(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	existing, err := st.CreateZone(ctx, "Kitchen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeValue := func(zones []Zone) (string, error) { return zones[0].ID, nil }
+	if _, err := st.SaveSettingWithZones(ctx, "house", "", []string{"Bedroom", "kitchen"}, nil, makeValue); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected duplicate conflict, got %v", err)
+	}
+	if zones, err := st.ListZones(ctx); err != nil || len(zones) != 1 {
+		t.Fatalf("partial zone creation: %v %v", zones, err)
+	}
+	if _, err := st.SaveSettingWithZones(ctx, "house", "", []string{"Bedroom"}, []string{existing.ID}, makeValue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSettingWithZones(ctx, "house", "", []string{"Office"}, nil, makeValue); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected stale setting conflict, got %v", err)
+	}
+	if zones, err := st.ListZones(ctx); err != nil || len(zones) != 2 {
+		t.Fatalf("stale save created zones: %v %v", zones, err)
+	}
+}
+
 func TestAIMemoryIsScopedAndRevocable(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)

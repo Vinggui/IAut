@@ -63,7 +63,7 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
                     [checked]="on(io.value)"
                     [disabled]="busy(io)"
                     (change)="send.emit({ io: io.id, value: $event.checked ? 'on' : 'off' })"
-                    [attr.aria-label]="io.name || io.id"
+                    [aria-label]="io.name || io.id"
                   />
                 }
                 @case ('button') {
