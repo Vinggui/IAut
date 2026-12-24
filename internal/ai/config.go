@@ -42,11 +42,18 @@ type Provider struct {
 }
 
 type Config struct {
+	Routing   *Routing  `json:"-"`
 	Mode      string    `json:"mode"`
 	Autonomy  string    `json:"autonomy"`
 	Local     Endpoint  `json:"local"`
 	Provider  Provider  `json:"provider"`
 	Messaging Messaging `json:"messaging"`
+}
+
+type Routing struct {
+	APIKey        string `json:"-"`
+	Endpoint      string `json:"endpoint"`
+	HeavyExternal bool   `json:"heavyExternal"`
 }
 
 type Messaging struct {
@@ -80,9 +87,14 @@ func Default() Config {
 func (c Config) UsesLocal() bool    { return c.Mode == ModeLocal || c.Mode == ModeLocalProxy }
 func (c Config) UsesProvider() bool { return c.Mode == ModeLocalProxy || c.Mode == ModeExternal }
 
-// LocalConfigured reports whether a local model is selected and has an address. The "AI prompt"
-// rule block is offered only then.
-func (c Config) LocalConfigured() bool { return c.UsesLocal() && c.Local.Endpoint != "" }
+// LocalConfigured reports whether native local AI or a routing endpoint is configured.
+// Availability is checked separately before offering the "AI prompt" rule block.
+func (c Config) LocalConfigured() bool {
+	if c.Routing != nil && c.UsesLocal() {
+		return c.Routing.Endpoint != ""
+	}
+	return c.UsesLocal() && c.Local.Endpoint != ""
+}
 
 func (c *Config) Normalize() {
 	c.Local.Endpoint = strings.TrimSpace(c.Local.Endpoint)
@@ -126,7 +138,11 @@ func (c Config) Validate() error {
 		return errors.New("unknown autonomy level")
 	}
 	if c.UsesLocal() {
-		if err := checkURL(c.Local.Endpoint); err != nil {
+		endpoint := c.Local.Endpoint
+		if c.Routing != nil {
+			endpoint = c.Routing.Endpoint
+		}
+		if err := checkURL(endpoint); err != nil {
 			return errors.New("local endpoint: " + err.Error())
 		}
 	}

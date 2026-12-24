@@ -6,6 +6,7 @@ import { AuthService } from '../service/auth.service';
 import { errorKey } from './api.interceptor';
 import { RuleDraft, RuleGraph } from './models';
 import { apiBase } from './systems';
+import { ReasoningRequestService } from './reasoning-request.service';
 
 interface AiReply {
   reply: string;
@@ -25,7 +26,7 @@ interface SequenceJob {
   total: number;
   error?: string;
 }
-interface AiStatus { enabled: boolean; connected: boolean; error?: string; }
+interface AiStatus { enabled: boolean; connected: boolean; reasoningEnabled?: boolean; error?: string; }
 
 export interface RuleEditorSnapshot {
   id: string;
@@ -41,6 +42,9 @@ export interface RuleEditorSession {
 
 @Injectable({ providedIn: 'root' })
 export class AiChatService {
+  private readonly reasoningRequests = inject(ReasoningRequestService);
+  readonly reasoning = signal<'auto' | 'light' | 'heavy'>('auto');
+  readonly reasoningEnabled = signal(false);
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly t = inject(TranslateService);
@@ -75,6 +79,7 @@ export class AiChatService {
       const base = apiBase();
       const generation = ++this.generation;
       this.available.set(false);
+      this.reasoningEnabled.set(false);
       this.statusError.set('');
       this.opened.set(false);
       this.ruleEditor = null;
@@ -85,6 +90,7 @@ export class AiChatService {
       this.ruleEditorActive.set(false);
       this.lines.set([]);
       this.draft.set('');
+      this.reasoning.set('auto');
       this.pending.set(null);
       this.ruleProposal.set(null);
       this.job.set(null);
@@ -99,6 +105,8 @@ export class AiChatService {
       ).subscribe((status) => {
         if (generation !== this.generation || base !== apiBase()) return;
         this.available.set(status.enabled && status.connected);
+        this.reasoningEnabled.set(!!status.reasoningEnabled);
+        if (!status.reasoningEnabled) this.reasoning.set('auto');
         this.statusError.set(status.error ?? '');
         if ((!status.enabled || !status.connected) && !this.pending()) {
           if (!this.runningId()) this.opened.set(false);
@@ -183,11 +191,12 @@ export class AiChatService {
     const snapshot = structuredClone(editor.snapshot());
     this.sending.set(true);
     try {
-      const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', {
+      const reply = await this.reasoningRequests.post<AiReply>('/api/v1/ai/chat', {
         message,
         language: this.language,
         ruleEditor: { name: snapshot.name, enabled: snapshot.enabled, graph: snapshot.graph, history: this.ruleHistory.slice(-12) },
-      }));
+      }, () => generation === this.generation && editorGeneration === this.editorGeneration && this.ruleEditor === editor
+        && JSON.stringify(editor.snapshot()) === JSON.stringify(snapshot));
       if (generation !== this.generation || editorGeneration !== this.editorGeneration || this.ruleEditor !== editor) return;
       if (reply.language) this.language = reply.language;
       if (JSON.stringify(editor.snapshot()) !== JSON.stringify(snapshot)) {
@@ -278,7 +287,9 @@ export class AiChatService {
       this.ruleProposal.set(null);
     }
     try {
-      const reply = await firstValueFrom(this.http.post<AiReply>('/api/v1/ai/chat', { ...body, language: this.language }));
+      const reply = await this.reasoningRequests.post<AiReply>('/api/v1/ai/chat', {
+        ...body, language: this.language, ...('message' in body && this.reasoning() !== 'auto' ? { reasoning: this.reasoning() } : {}),
+      }, () => generation === this.generation);
       if (generation !== this.generation) return;
       if (reply.language) this.language = reply.language;
       if ('message' in body) this.remember('user', body.message);

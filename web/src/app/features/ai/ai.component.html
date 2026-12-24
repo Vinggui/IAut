@@ -3,7 +3,6 @@
     <h1 class="iaut-headline">{{ 'ai.title' | translate }}</h1>
   </header>
   <app-gpu-history />
-
   @if (loading()) {
     <div class="skeletons" data-testid="ai-loading" role="status" [attr.aria-label]="'common.loading' | translate">
       <app-skeleton width="100%" height="12rem" />
@@ -31,7 +30,7 @@
               }
             </mat-select>
           </mat-form-field>
-          <p class="hint wide" data-testid="ai-mode-hint">{{ 'ai.modeHint_' + mode() | translate }}</p>
+          <p class="hint wide" data-testid="ai-mode-hint">{{ (config()?.reasoning && usesLocal() ? 'reasoning.endpointHint' : 'ai.modeHint_' + mode()) | translate }}</p>
 
           @if (mode() !== 'disabled') {
             <mat-form-field subscriptSizing="dynamic">
@@ -47,6 +46,12 @@
 
           @if (usesLocal()) {
             <h3 class="wide">{{ 'ai.local' | translate }}</h3>
+            @if (config()?.reasoning) {
+              <mat-form-field subscriptSizing="dynamic" class="wide">
+                <mat-label>{{ 'reasoning.endpoint' | translate }}</mat-label>
+                <input matInput [value]="config()?.reasoning?.endpoint ?? ''" readonly data-testid="ai-litellm-endpoint" />
+              </mat-form-field>
+            } @else {
             <mat-form-field subscriptSizing="dynamic">
               <mat-label>{{ 'ai.endpoint' | translate }}</mat-label>
               <input matInput formControlName="localEndpoint" placeholder="http://127.0.0.1:11434" data-testid="ai-local-endpoint" />
@@ -55,6 +60,7 @@
               <mat-label>{{ 'ai.model' | translate }}</mat-label>
               <input matInput formControlName="localModel" placeholder="qwen3.5:9b" data-testid="ai-local-model" />
             </mat-form-field>
+            }
           }
           @if (mode() !== 'disabled') {
             <h3 class="wide">{{ 'ai.telegram' | translate }}</h3>

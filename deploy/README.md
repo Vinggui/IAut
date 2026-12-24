@@ -24,6 +24,102 @@ The generated JSON is secrets-free and readable by the container's non-root UID.
 Its containing directory, environment file, and helper remain private. Do not add
 bot tokens or API keys to this JSON; configure credentials through IAUT instead.
 
+## LiteLLM reasoning tiers
+
+LiteLLM starts with the normal Compose deployment (no profile), with no host port.
+The setup wizard generates a private `IAUT_LITELLM_KEY` in
+`deploy/generated/.env`, shared only by IAUT and LiteLLM. For an existing/manual
+deployment, generate a strong `sk-` key (for example with Python `secrets.token_hex(32)`)
+and save it in that private environment file. Do not commit or share it.
+The proxy refuses startup without its key; authentication is not disabled.
+
+Edit the private environment file, then recreate `litellm` and `iaut` using the
+generated Compose helper. Preserve your other installation settings:
+
+```dotenv
+IAUT_OLLAMA_API_BASE=http://ollama:11434
+IAUT_LIGHT_MODEL=qwen3.5:9b
+IAUT_HEAVY_MODEL=
+IAUT_HEAVY_EXTERNAL=false
+IAUT_HEAVY_API_BASE=
+IAUT_HEAVY_API_KEY=
+```
+
+`IAUT_OLLAMA_API_BASE` must be reachable from the proxy; a host Ollama relay may
+instead require `http://host.docker.internal:11435`. For local heavy, set
+`IAUT_HEAVY_MODEL` to an **installed Ollama tag**, without the `ollama_chat/` prefix.
+An optional `IAUT_HEAVY_API_BASE` selects a different local Ollama server.
+No heavy model is downloaded automatically.
+
+On WSL mirrored networking, Windows Ollama can instead be reached from a
+host-networked LiteLLM at `http://127.0.0.1:11434`. To avoid exposing the proxy on
+every WSL interface, set `IAUT_LITELLM_BIND=host.docker.internal`, direct IAUT to
+`http://host.docker.internal:4000/v1`, and change LiteLLM's health-check URL to
+`http://host.docker.internal:4000/health/liveliness`. Ensure this hostname resolves
+to an address actually bound on the Docker host. Host networking shares the host's
+network namespace and is less isolated than the default bridge network; retain
+the LiteLLM master key. This route depends on WSL mirrored localhost forwarding
+and may not work with other networking modes.
+
+Local aliases set Ollama's per-request `keep_alive`: **20 minutes for light**
+and **10 minutes for heavy**, measured from the end of the last request.
+These are idle unload timers, not delays before responding. A new request resets
+the timer; switching models under the one-loaded-model limit can unload the
+previous model sooner. External providers do not receive Ollama's `keep_alive`.
+
+The bundled Ollama service sets `OLLAMA_MAX_LOADED_MODELS=1`, so light and heavy
+models share a single loaded-model slot. Switching models may require unloading
+one and loading the other, increasing latency. This limits loaded models, not
+parallel requests for the same model, and does not limit Whisper.
+After changing this setting, recreate a running bundled Ollama with
+`./deploy/generated/compose.sh up -d ollama`.
+
+For an existing Windows Ollama installation, set the variable on Windows, not on
+LiteLLM or the WSL relay:
+
+```powershell
+[Environment]::SetEnvironmentVariable("OLLAMA_MAX_LOADED_MODELS", "1", "User")
+```
+
+Quit Ollama from its system tray menu, then relaunch it so its process inherits
+the updated environment. If running `ollama serve` manually, stop that server and
+start it from a new PowerShell window with
+`$env:OLLAMA_MAX_LOADED_MODELS = "1"` set before `ollama serve`.
+If Ollama runs as a service under another account, configure that service's
+environment instead. IAUT's Compose setting does not change an external server.
+
+For an external heavy provider, set `IAUT_HEAVY_EXTERNAL=true`,
+`IAUT_HEAVY_MODEL` to LiteLLM's provider-prefixed name (for example
+`openai/<model-name>`), and its API base/key. The same external flag is supplied to
+both services. Only the proxy receives the external key. Browser task consent is
+required before sending prompt, authorized context or images; rule drafts never
+use external heavy. Existing explicitly selected external AI mode is unchanged.
+
+Light/heavy mappings are authoritative for routed local-mode inference. The AI
+chat's compact Reasoning selector appears only when the proxy advertises both
+`light` and `heavy` aliases. Availability checks do not run inference and do not
+prove that a heavy upstream model is currently loaded or reachable.
+The AI
+settings UI shows only the actual, read-only LiteLLM endpoint, managed through
+`IAUT_LITELLM_URL` in deployment configuration. No model selection is required in
+the form. Availability checks use the proxy's `light` alias, and the explicit
+connection test performs light inference. Legacy local endpoint/model values are
+preserved but unused while routing is configured. Native non-routed setups retain
+their Ollama endpoint/model fields and connection checks.
+Whisper remains a separate voice service and does not route through LiteLLM.
+
+Unavailable heavy never silently uses light: the web chat, rule editor and house
+proposal UI require explicit per-task confirmation. Reasoning approval never
+approves device commands. Telegram can request heavy with `/heavy <task>`; after
+an unavailable-heavy warning, `/light <task>` explicitly permits a light retry for
+that task. Telegram and automations do not silently
+grant external consent or fallback. Use the browser for external-heavy consent.
+The AI harness still has no shell or driver-installation tools.
+
+LiteLLM's health check tests process liveness only, not inference. Generated proxy
+configuration is in tmpfs, has no inline provider secrets, and disables message
+and spend logging and telemetry. Request-bound GPU history continues for local inference only.
+
 ## Optional system info driver
 
 The IAUT image includes `systeminfo`, disabled by default. In the selected IAUT

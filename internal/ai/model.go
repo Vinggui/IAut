@@ -19,6 +19,9 @@ func (m Model) Check(ctx context.Context, c Config) error {
 	if c.Mode == ModeDisabled {
 		return ErrDisabled
 	}
+	if c.Routing != nil && c.UsesLocal() {
+		return m.Check(ctx, Config{Mode: ModeExternal, Provider: Provider{Endpoint: c.Routing.Endpoint, Model: "light", APIKey: c.Routing.APIKey}})
+	}
 	endpoint, model, key := c.Provider.Endpoint, c.Provider.Model, c.Provider.APIKey
 	suffix := "/models"
 	if c.UsesLocal() {
@@ -123,6 +126,9 @@ func (m Model) Generate(ctx context.Context, c Config, prompt string) (text stri
 	if c.Mode == ModeDisabled {
 		return "", ErrDisabled
 	}
+	if c.Routing != nil && c.UsesLocal() {
+		return m.generateRouted(ctx, c, prompt, nil)
+	}
 
 	messages := []map[string]string{{"role": "user", "content": prompt}}
 	if c.UsesLocal() {
@@ -179,6 +185,9 @@ func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, imag
 	}
 	if c.Mode == ModeDisabled {
 		return "", ErrDisabled
+	}
+	if c.Routing != nil && c.UsesLocal() {
+		return m.generateRouted(ctx, c, prompt, images)
 	}
 	if c.UsesLocal() {
 		if c.Local.Model == "" {

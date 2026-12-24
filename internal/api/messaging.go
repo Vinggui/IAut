@@ -391,6 +391,13 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 	key := "telegram.binding." + bot + "." + strconv.FormatInt(m.From.ID, 10)
 	language := s.telegramLanguage(ctx, bot, m)
 	text := strings.TrimSpace(m.Text)
+	if m.Voice == nil && strings.HasPrefix(text, "/light ") {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "/light "))
+		ctx = ai.WithLightFallback(ctx)
+	} else if m.Voice == nil && strings.HasPrefix(text, "/heavy ") {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "/heavy "))
+		ctx = ai.WithReasoning(ctx, ai.Reasoning{Tier: "heavy"})
+	}
 	if strings.HasPrefix(text, "/link ") {
 		hash := auth.HashSecret(strings.TrimSpace(strings.TrimPrefix(text, "/link ")))
 		s.workflow.mu.Lock()
@@ -567,6 +574,12 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 	}
 	result, err := s.runAI(ctx, binding.UserID, scope, text, confirm)
 	if err != nil {
+		if errors.Is(err, ai.ErrHeavyUnavailable) {
+			return "", fmt.Errorf("%w. To approve light reasoning for this task, resend it as /light <task>. Device approvals remain separate", err)
+		}
+		if errors.Is(err, ai.ErrReasoningConsent) {
+			return "", fmt.Errorf("%w. Use web chat to review and approve external-provider access", err)
+		}
 		return "", err
 	}
 	if conversationMessage || confirm != "" {

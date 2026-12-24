@@ -171,6 +171,7 @@ PY
 # This secrets-free file must be readable by the image's non-root UID.
 chmod 644 "$output/iaut.json"
 profile_list=$(IFS=,; echo "${profiles[*]}")
+litellm_key=$(python3 -c 'import secrets; print("sk-" + secrets.token_hex(32))')
 cat > "$output/.env" <<EOF
 COMPOSE_PROJECT_NAME=iaut
 COMPOSE_PROFILES=$profile_list
@@ -178,6 +179,9 @@ IAUT_BIND=$bind
 IAUT_PORT=$port
 IAUT_CONFIG=./deploy/generated/iaut.json
 IAUT_BUILD_TARGET=$build_target
+IAUT_OLLAMA_API_BASE=${ollama_url:-http://ollama:11434}
+IAUT_LIGHT_MODEL=${ollama_model:-qwen3.5:9b}
+IAUT_LITELLM_KEY=$litellm_key
 EOF
 cat > "$output/compose.sh" <<'SH'
 #!/usr/bin/env bash

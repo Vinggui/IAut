@@ -140,6 +140,7 @@ export type AiMode = 'disabled' | 'local' | 'local_proxy' | 'external';
 export type AiAutonomy = 'query' | 'actuate' | 'full';
 
 export interface AiConfig {
+  reasoning?: { endpoint: string; heavyExternal: boolean };
   mode: AiMode;
   autonomy: AiAutonomy;
   local: { endpoint: string; model: string };

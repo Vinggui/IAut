@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Vinggui/iaut/internal/ai"
 	"github.com/Vinggui/iaut/internal/auth"
 	"github.com/Vinggui/iaut/internal/automation"
 	"github.com/Vinggui/iaut/internal/gpuhistory"
@@ -21,7 +22,8 @@ const maxRuleDraftNodes = 30
 var ruleNodeID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
 type ruleDraftRequest struct {
-	Description string `json:"description"`
+	AllowLightFallback bool   `json:"allowLightFallback,omitempty"`
+	Description        string `json:"description"`
 }
 
 type ruleDraftResponse struct {
@@ -68,7 +70,7 @@ func (s *Server) draftRule(w http.ResponseWriter, r *http.Request, p *auth.Princ
 	if !decode(w, r, &in) {
 		return
 	}
-	result, status, err := s.generateRuleDraft(r.Context(), p, in.Description)
+	result, status, err := s.generateRuleDraft(ai.WithReasoning(r.Context(), ai.Reasoning{AllowLightFallback: in.AllowLightFallback, LocalOnly: true}), p, in.Description)
 	if err != nil {
 		fail(w, status, err.Error())
 		return
@@ -84,6 +86,10 @@ func (s *Server) generateRuleDraftWithContext(ctx context.Context, p *auth.Princ
 	if gpuhistory.Trigger(ctx) == "" {
 		ctx = withGPUTrigger(ctx, "rule_editor")
 	}
+	reasoning := ai.ReasoningFor(ctx)
+	reasoning.Tier = "heavy"
+	reasoning.LocalOnly = true
+	ctx = ai.WithReasoning(ctx, reasoning)
 	var out ruleDraftResponse
 	if s.hub == nil || s.engine == nil {
 		return out, http.StatusServiceUnavailable, errors.New("device catalogue or automation engine is unavailable")

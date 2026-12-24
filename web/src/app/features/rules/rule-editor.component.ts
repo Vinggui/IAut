@@ -136,7 +136,7 @@ export class RuleEditorComponent implements OnInit {
     try {
       const devs = firstValueFrom(this.http.get<Device[]>('/api/v1/devices'));
       // Not essential: without it the AI block is simply not offered.
-      const ai = firstValueFrom(this.http.get<AiConfig>('/api/v1/ai/config')).then((c) => c.localConfigured && !!c.local.model, () => false);
+      const ai = firstValueFrom(this.http.get<AiConfig>('/api/v1/ai/config')).then((c) => c.localConfigured && (!!c.reasoning || !!c.local.model), () => false);
       if (this.id() !== 'new') {
         const rules = await firstValueFrom(this.http.get<Rule[]>('/api/v1/rules'));
         const r = rules.find((x) => x.id === this.id());

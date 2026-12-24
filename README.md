@@ -226,13 +226,37 @@ rules are unaffected. Query-only mode permits drafting and saving disabled, not
 AI activation or guarded execution. The Low/Medium read limit is specific to
 AI-activated rules; input AI levels otherwise remain an actuation policy.
 
+### LiteLLM light and heavy reasoning
+
+The default Compose deployment includes an authenticated, internal-only **LiteLLM**
+service. Routine status/device requests use `light`; house 3D proposals, rule drafts,
+and recognized complex build/design requests use `heavy`. Chat also offers an
+Automatic/Light/Heavy selector. Routing does not add shell access or driver-building
+tools, and device approvals remain separate.
+
+The light alias uses the installation's selected Ollama model. Heavy is **unset by
+default** until you configure an installed model or an external provider. If heavy
+is unavailable, the browser warns and asks before retrying the original task with
+light. No silent proxy fallback is configured. External heavy requires per-task
+consent before task content is sent; rule editing remains local-only.
+
+Model aliases are deployment configuration, not the legacy saved AI model fields.
+Routed AI settings show only the read-only LiteLLM endpoint, with no model-name
+field. Connection checks use the proxy's `light` alias.
+See [LiteLLM configuration](deploy/README.md#litellm-reasoning-tiers). Native
+non-Compose installations retain their existing model behavior unless
+`IAUT_LITELLM_URL` is explicitly configured. AI still defaults to disabled.
+
 ### AI assistant (optional)
 
 Language and light/dark/system theme preferences live in **App settings** at the bottom of the
 left navigation, including on phones. These preferences stay on the current browser.
 The account badge and its menu are unchanged.
 
-AI is optional and disabled by default. In **AI assistant**, select **Local AI only**, set the
+AI is optional and disabled by default. For the default LiteLLM deployment, select
+**Local AI only** in **AI assistant**, verify the displayed LiteLLM endpoint,
+**Save**, then **Test saved connection**. No model name or API key is entered here.
+For a native installation without LiteLLM routing, select **Local AI only**, set the
 Ollama address (`http://127.0.0.1:11434`) and an installed model (`qwen3.5:9b` is a good starting
 point for a desktop RTX 5080), **Save**, then **Test saved connection**. The address is relative to
 the kernel host: if Ollama is on Windows and IAUT is in WSL, localhost depends on WSL networking;

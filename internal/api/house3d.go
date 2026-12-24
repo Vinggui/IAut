@@ -287,10 +287,11 @@ func (s *Server) putHouse3D(w http.ResponseWriter, r *http.Request, p *auth.Prin
 
 func (s *Server) proposeHouse3D(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
 	var in struct {
-		Message         string      `json:"message"`
-		Layout          houseLayout `json:"layout"`
-		Images          []string    `json:"images"`
-		ExternalConsent bool        `json:"externalConsent"`
+		Message            string      `json:"message"`
+		Layout             houseLayout `json:"layout"`
+		Images             []string    `json:"images"`
+		ExternalConsent    bool        `json:"externalConsent"`
+		AllowLightFallback bool        `json:"allowLightFallback"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	dec := json.NewDecoder(r.Body)
@@ -369,7 +370,8 @@ func (s *Server) proposeHouse3D(w http.ResponseWriter, r *http.Request, _ *auth.
 		fail(w, 429, "AI is busy; try again")
 		return
 	}
-	reply, err := s.aiModel().GenerateVision(withGPUTrigger(r.Context(), "house_proposal"), cfg, prompt, in.Images)
+	ctx := ai.WithReasoning(withGPUTrigger(r.Context(), "house_proposal"), ai.Reasoning{Tier: "heavy", AllowLightFallback: in.AllowLightFallback, ExternalConsent: in.ExternalConsent})
+	reply, err := s.aiModel().GenerateVision(ctx, cfg, prompt, in.Images)
 	if err != nil {
 		fail(w, 502, err.Error())
 		return

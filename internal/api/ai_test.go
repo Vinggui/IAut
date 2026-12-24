@@ -31,6 +31,68 @@ func TestAIConfigDefaultsAndAuthorization(t *testing.T) {
 	}
 }
 
+func TestLiteLLMTaskApprovalAndRuntimeSecret(t *testing.T) {
+	inferences := 0
+	heavyConfigured := false
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer private-proxy-key" {
+			t.Error("proxy authentication missing")
+			w.WriteHeader(401)
+			return
+		}
+		if r.Method == "GET" {
+			models := []any{map[string]string{"id": "light"}}
+			if heavyConfigured {
+				models = append(models, map[string]string{"id": "heavy"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"data": models})
+			return
+		}
+		inferences++
+		var in struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		if in.Model != "light" {
+			t.Error("unexpected model", in.Model)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": `{"reply":"Synthetic routing reply.","actions":[]}`}}}})
+	}))
+	defer proxy.Close()
+	t.Setenv("IAUT_LITELLM_URL", proxy.URL)
+	t.Setenv("IAUT_LITELLM_KEY", "private-proxy-key")
+	e := newRulesEnv(t)
+	token := e.adminToken()
+	cfg := e.expect(200, "GET", "/api/v1/ai/config", token, nil)
+	if cfg["reasoning"] == nil {
+		t.Fatal("fresh configuration omitted runtime routing")
+	}
+	saved := e.expect(200, "PUT", "/api/v1/ai/config", token, map[string]any{"mode": "local", "autonomy": "query"})
+	raw, _ := json.Marshal(saved)
+	if strings.Contains(string(raw), "private-proxy-key") || saved["reasoning"] == nil {
+		t.Fatal("runtime secret leaked or metadata lost")
+	}
+	status := e.expect(200, "GET", "/api/v1/ai/status", token, nil)
+	if status["connected"] != true || status["reasoningEnabled"] != false || saved["localConfigured"] != true {
+		t.Fatal("endpoint-only routed configuration unavailable", status)
+	}
+	heavyConfigured = true
+	status = e.expect(200, "GET", "/api/v1/ai/status", token, nil)
+	if status["connected"] != true || status["reasoningEnabled"] != true {
+		t.Fatal("two advertised tiers did not enable selector", status)
+	}
+	heavyConfigured = false
+	e.expect(422, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "design a house", "reasoning": "heavy"})
+	if inferences != 0 {
+		t.Fatal("missing heavy silently ran light")
+	}
+	e.expect(200, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "design a house", "reasoning": "heavy", "allowLightFallback": true})
+	if inferences != 1 {
+		t.Fatal("approved fallback did not run light")
+	}
+	e.expect(400, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "test", "reasoning": "invalid"})
+}
+
 func TestMessagingSecretsAndAccountLinkAPI(t *testing.T) {
 	st, err := store.OpenMemory()
 	if err != nil {

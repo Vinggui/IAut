@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/Vinggui/iaut/internal/ai"
@@ -64,6 +65,12 @@ func (s *Server) aiStatus(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 	}
 	err = (ai.Model{}).Check(r.Context(), cfg)
 	out := map[string]any{"enabled": true, "connected": err == nil}
+	if cfg.Routing != nil && cfg.UsesLocal() {
+		out["reasoningEnabled"] = err == nil && (ai.Model{}).Check(r.Context(), ai.Config{
+			Mode:     ai.ModeExternal,
+			Provider: ai.Provider{Endpoint: cfg.Routing.Endpoint, Model: "heavy", APIKey: cfg.Routing.APIKey},
+		}) == nil
+	}
 	if err != nil {
 		out["error"] = err.Error()
 	}
@@ -72,6 +79,9 @@ func (s *Server) aiStatus(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 
 func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
 	cfg := ai.Default()
+	if endpoint := os.Getenv("IAUT_LITELLM_URL"); endpoint != "" {
+		cfg.Routing = &ai.Routing{Endpoint: endpoint, APIKey: os.Getenv("IAUT_LITELLM_KEY"), HeavyExternal: os.Getenv("IAUT_HEAVY_EXTERNAL") == "true"}
+	}
 	raw, err := s.st.Setting(ctx, aiSettingKey)
 	if err != nil || raw == "" {
 		return cfg, err
@@ -88,10 +98,11 @@ type aiProviderOut struct {
 }
 
 type aiOut struct {
-	Mode     string        `json:"mode"`
-	Autonomy string        `json:"autonomy"`
-	Local    ai.Endpoint   `json:"local"`
-	Provider aiProviderOut `json:"provider"`
+	Reasoning *ai.Routing   `json:"reasoning,omitempty"`
+	Mode      string        `json:"mode"`
+	Autonomy  string        `json:"autonomy"`
+	Local     ai.Endpoint   `json:"local"`
+	Provider  aiProviderOut `json:"provider"`
 	// Connection health is tested explicitly, never inferred from saved settings.
 	LocalConfigured bool         `json:"localConfigured"`
 	Connected       bool         `json:"connected"`
@@ -110,6 +121,7 @@ type messagingOut struct {
 func aiView(c ai.Config) aiOut {
 	return aiOut{
 		Mode: c.Mode, Autonomy: c.Autonomy, Local: c.Local,
+		Reasoning:       c.Routing,
 		Provider:        aiProviderOut{Name: c.Provider.Name, Endpoint: c.Provider.Endpoint, Model: c.Provider.Model, HasKey: c.Provider.APIKey != ""},
 		LocalConfigured: c.LocalConfigured(),
 		Messaging: messagingOut{TelegramEnabled: c.Messaging.TelegramEnabled, HasTelegramToken: c.Messaging.TelegramToken != "",
@@ -144,6 +156,7 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		return
 	}
 	cfg := in.Config
+	cfg.Routing = old.Routing
 	if cfg.Messaging.TelegramHistoryExchanges == nil {
 		cfg.Messaging.TelegramHistoryExchanges = old.Messaging.TelegramHistoryExchanges
 	}
@@ -186,13 +199,16 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 }
 
 type chatIn struct {
-	Message          string             `json:"message"`
-	History          []ruleEditorTurn   `json:"history,omitempty"`
-	Confirmation     string             `json:"confirmation,omitempty"`
-	SaveConfirmation string             `json:"saveConfirmation,omitempty"`
-	DenyConfirmation string             `json:"denyConfirmation,omitempty"`
-	RuleEditor       *ruleEditorContext `json:"ruleEditor,omitempty"`
-	Language         *string            `json:"language,omitempty"`
+	Reasoning          string             `json:"reasoning,omitempty"`
+	AllowLightFallback bool               `json:"allowLightFallback,omitempty"`
+	ExternalConsent    bool               `json:"externalConsent,omitempty"`
+	Message            string             `json:"message"`
+	History            []ruleEditorTurn   `json:"history,omitempty"`
+	Confirmation       string             `json:"confirmation,omitempty"`
+	SaveConfirmation   string             `json:"saveConfirmation,omitempty"`
+	DenyConfirmation   string             `json:"denyConfirmation,omitempty"`
+	RuleEditor         *ruleEditorContext `json:"ruleEditor,omitempty"`
+	Language           *string            `json:"language,omitempty"`
 }
 
 func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
@@ -200,6 +216,11 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.Reasoning != "" && in.Reasoning != "light" && in.Reasoning != "heavy" {
+		fail(w, 400, "reasoning must be light or heavy")
+		return
+	}
+	r = r.WithContext(ai.WithReasoning(r.Context(), ai.Reasoning{Tier: in.Reasoning, AllowLightFallback: in.AllowLightFallback, ExternalConsent: in.ExternalConsent}))
 	if in.Language != nil {
 		if *in.Language != "" && !validChatLanguage(*in.Language) {
 			fail(w, 400, "invalid chat language")

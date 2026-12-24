@@ -457,7 +457,9 @@ export class House3dComponent implements OnDestroy {
     const snapshot = structuredClone(this.draft());
     const generation = this.editGeneration;
     try {
-      const proposal = await this.house.propose(text, snapshot, this.frames(), this.consent());
+      const proposal = await this.house.propose(text, snapshot, this.frames(), this.consent(),
+        () => !this.destroyed && this.editing() && generation === this.editGeneration
+          && JSON.stringify(this.draft()) === JSON.stringify(snapshot));
       if (this.destroyed || !this.editing() || generation !== this.editGeneration) return;
       if (JSON.stringify(this.draft()) !== JSON.stringify(snapshot)) {
         this.error.set(this.t.instant('house3d.draftChanged'));

@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
 import { AuthService } from '../../service/auth.service';
 import { Zone } from '../../core/models';
+import { ReasoningRequestService } from '../../core/reasoning-request.service';
 
 export type HouseKind = 'lamp' | 'outlet' | 'sofa' | 'bed' | 'table' | 'chair' | 'cabinet' | 'plant' | 'other';
 export interface HouseObject {
@@ -30,6 +31,7 @@ interface HouseResponse { enabled: boolean; revision?: number; layout?: HouseLay
 
 @Injectable({ providedIn: 'root' })
 export class House3dService {
+  private readonly reasoningRequests = inject(ReasoningRequestService);
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly translate = inject(TranslateService);
@@ -101,8 +103,8 @@ export class House3dService {
     return result.createdZones;
   }
 
-  async propose(message: string, layout: HouseLayout, images: string[], externalConsent: boolean): Promise<HouseLayout> {
-    return firstValueFrom(this.http.post<HouseLayout>('/api/v1/house3d/proposal', { message, layout, images, externalConsent }));
+  async   propose(message: string, layout: HouseLayout, images: string[], externalConsent: boolean, isCurrent?: () => boolean): Promise<HouseLayout> {
+    return this.reasoningRequests.post<HouseLayout>('/api/v1/house3d/proposal', { message, layout, images, externalConsent }, isCurrent);
   }
 
   failure(error: unknown): string {

@@ -263,6 +263,18 @@
 		"refreshFailed": "Não foi possível atualizar as permissões da conta. Tentando novamente…",
 		"loadFailed": "Não foi possível carregar os usuários."
 	},
+	"reasoning": {
+		"endpoint": "Endpoint LiteLLM",
+		"endpointHint": "Usa o endpoint LiteLLM definido na instalação. Os modelos leve e intenso são configurados no Compose, não neste formulário.",
+		"tier": "Raciocínio",
+		"auto": "Automático",
+		"light": "Leve",
+		"heavy": "Intenso",
+		"confirmTitle": "Confirmar alteração de raciocínio",
+		"approve": "Aprovar para este pedido",
+		"fallbackWarning": "O raciocínio intenso não está disponível. Usar o modelo leve neste pedido? Os resultados podem ser menos fiáveis. Esta aprovação não autoriza comandos de dispositivos.",
+		"externalWarning": "O nível intenso usa um fornecedor externo. Enviar este pedido, o contexto autorizado dos dispositivos e as imagens selecionadas? Esta aprovação não autoriza comandos de dispositivos."
+	},
 	"gpuHistory": {
 		"title": "Histórico de memória da GPU",
 		"retention": "O histórico de pedidos é guardado durante 30 dias.",

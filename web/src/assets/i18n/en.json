@@ -263,6 +263,18 @@
 		"refreshFailed": "Could not refresh account permissions. Retrying…",
 		"loadFailed": "Could not load the users."
 	},
+	"reasoning": {
+		"endpoint": "LiteLLM endpoint",
+		"endpointHint": "Uses the deployment-managed LiteLLM endpoint. Light and heavy model mappings are configured in Compose, not in this form.",
+		"tier": "Reasoning",
+		"auto": "Automatic",
+		"light": "Light",
+		"heavy": "Heavy",
+		"confirmTitle": "Confirm reasoning change",
+		"approve": "Approve for this task",
+		"fallbackWarning": "Heavy reasoning is unavailable. Use the light model for this task instead? Results may be less reliable. This approval does not approve device commands.",
+		"externalWarning": "The heavy tier uses an external provider. Send this task, its authorized device context and any selected images to that provider? This approval does not approve device commands."
+	},
 	"gpuHistory": {
 		"title": "GPU memory history",
 		"retention": "Request history is retained for 30 days.",

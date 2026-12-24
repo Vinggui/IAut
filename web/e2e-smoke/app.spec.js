@@ -284,15 +284,15 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/ai/config' && m === 'GET') return send(route, 200, state.ai);
     if (path === '/ai/status') {
       state.aiStatusRequests++;
-      return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
+      return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, reasoningEnabled: !!state.ai.reasoning && state.twoReasoningModes !== false, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
     }
     if (path === '/ai/config' && m === 'PUT') {
       state.aiSaved.push(body);
-      if (body.mode === 'local' && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
-      state.ai = { mode: body.mode, autonomy: body.autonomy, local: body.local,
+      if (body.mode === 'local' && !state.ai.reasoning && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
+      state.ai = { reasoning: state.ai.reasoning, mode: body.mode, autonomy: body.autonomy, local: body.local,
         provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
         messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel, telegramHistoryExchanges: body.messaging.telegramHistoryExchanges, telegramHistoryHours: body.messaging.telegramHistoryHours },
-        localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && !!body.local.endpoint, connected: false };
+        localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && (!!state.ai.reasoning || !!body.local.endpoint), connected: false };
       return send(route, 200, state.ai);
     }
     if (path === '/remote' && m === 'GET') {
@@ -327,6 +327,8 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     }
     if (path === '/ai/chat') {
       state.chatRequests.push(body);
+      if (body.message && state.heavyMissing && !body.allowLightFallback) return send(route, 502, { error: 'Heavy reasoning is unavailable. Confirm using the light model for this task' });
+      if (body.message && state.heavyExternal && !body.externalConsent) return send(route, 502, { error: 'Heavy reasoning uses an external provider. Confirm sending this task and its context' });
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
       if (body.denyConfirmation) {
@@ -3093,6 +3095,122 @@ test('GPU history: reports unavailable collection and recovers load failures', a
   await expect(page.getByTestId('gpu-history-unavailable')).toBeVisible();
   await expect(page.getByTestId('gpu-history-empty')).toBeVisible();
   await expect(page.getByTestId('gpu-history-chart')).toHaveCount(0);
+});
+
+test('reasoning: missing heavy requires task-only approval without approving devices', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
+  state.heavyMissing = true;
+  state.aiReply = { reply: 'Confirm the device separately.', confirmation: 'device-pending', actions: [{ deviceKey: 'dummy/lamp', input: 'switch', value: 'on' }] };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  const reasoning = await page.getByTestId('ai-reasoning').locator('..').boundingBox();
+  const message = await page.getByTestId('ai-message').boundingBox();
+  expect(reasoning.height).toBeLessThanOrEqual(28);
+  expect(reasoning.width).toBeLessThanOrEqual(120);
+  expect(reasoning.y + reasoning.height).toBeLessThanOrEqual(message.y);
+  const panel = await page.getByTestId('ai-chat-panel').boundingBox();
+  const send = await page.getByTestId('ai-send').boundingBox();
+  expect(Math.abs(reasoning.x + reasoning.width - (send.x + send.width))).toBeLessThanOrEqual(1);
+  expect(reasoning.x).toBeGreaterThan(panel.x + panel.width / 2);
+  await expect(page.getByTestId('ai-reasoning')).toContainText('Reasoning');
+  await page.getByTestId('ai-reasoning').click();
+  await page.getByRole('option', { name: 'Heavy', exact: true }).click();
+  await page.getByTestId('ai-message').fill('design a house');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toContainText('Results may be less reliable');
+  expect(state.chatRequests).toHaveLength(1);
+  await page.getByTestId('reasoning-approve').click();
+  await expect(page.getByTestId('ai-log')).toContainText('Confirm the device separately.');
+  expect(state.chatRequests).toHaveLength(2);
+  expect(state.chatRequests[1]).toMatchObject({ message: 'design a house', reasoning: 'heavy', allowLightFallback: true });
+  expect(state.aiConfirms).toEqual([]);
+});
+
+test('reasoning: abbreviated tier labels have matching pastel colors', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  const select = page.getByTestId('ai-reasoning');
+  const button = select.locator('..');
+  await expect(select).toContainText('Reasoning: A');
+  await expect(button).toHaveCSS('background-color', 'rgb(220, 252, 231)');
+  for (const [name, suffix, color] of [
+    ['Heavy', 'H', 'rgb(243, 232, 255)'],
+    ['Light', 'L', 'rgb(219, 234, 254)'],
+    ['Automatic', 'A', 'rgb(220, 252, 231)'],
+  ]) {
+    await select.click();
+    await page.getByRole('option', { name, exact: true }).click();
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(select).toContainText('Reasoning: ' + suffix);
+    await expect(button).toHaveCSS('background-color', color);
+    await expect(select).toHaveAttribute('aria-label', 'Reasoning: ' + name);
+  }
+});
+
+test('reasoning: single-tier systems hide the selector but keep chat working', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
+  state.twoReasoningModes = false;
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-reasoning')).toHaveCount(0);
+  await page.getByTestId('ai-message').fill('lamp status?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chatRequests[0].reasoning).toBeUndefined();
+});
+
+test('reasoning: settings show only the actual proxy endpoint and preserve legacy values', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true,
+    local: { endpoint: 'http://old-ollama:11434', model: 'old-model' },
+    reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
+  await seedSession(page);
+  await page.goto('/ai');
+  await expect(page.getByTestId('ai-litellm-endpoint')).toHaveValue('http://litellm:4000/v1');
+  await expect(page.getByTestId('ai-reasoning-settings')).toHaveCount(0);
+  await expect(page.getByTestId('ai-litellm-endpoint')).toHaveJSProperty('readOnly', true);
+  await expect(page.getByTestId('ai-local-model')).toHaveCount(0);
+  await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
+  await page.getByTestId('ai-save').click();
+  await expect.poll(() => state.aiSaved.length).toBe(1);
+  expect(state.aiSaved[0].local).toEqual({ endpoint: 'http://old-ollama:11434', model: 'old-model' });
+  await page.getByTestId('ai-test').click();
+  await expect.poll(() => state.ai.connected).toBe(true);
+  state.ai.local = { endpoint: '', model: '' };
+  await page.goto('/rules/new');
+  await expect(page.getByTestId('rule-ai-assistant')).toBeEnabled();
+});
+
+test('reasoning: cancel does not retry and external consent is explicit', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.heavyExternal = true;
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-message').fill('design a house');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toContainText('external provider');
+  await page.getByRole('dialog', { name: 'Confirm reasoning change' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByTestId('ai-log')).toContainText('Confirm sending');
+  expect(state.chatRequests).toHaveLength(1);
+  await page.getByTestId('ai-message').fill('design a house');
+  await page.getByTestId('ai-send').click();
+  await page.getByTestId('reasoning-approve').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chatRequests).toHaveLength(3);
+  expect(state.chatRequests[2].externalConsent).toBe(true);
+  await page.getByTestId('ai-message').fill('design another house');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toBeVisible();
+  expect(state.chatRequests[3].externalConsent).toBeUndefined();
 });
 
 test('global AI chat: toggle preserves replies and drafts across page navigation', async ({ page }) => {

@@ -216,6 +216,7 @@ func (s *Server) applyAIActions(ctx context.Context, userID, scope, mode string,
 }
 
 func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation string) (aiReply, error) {
+	ctx = ai.ForTask(ctx, message)
 	if gpuhistory.Trigger(ctx) == "" {
 		trigger := "web_chat"
 		if scope == "rule" {
@@ -314,7 +315,7 @@ For one-shot timed device commands, use "sequence" INSTEAD of "actions". Example
 Only use writable inputs with effective aiSecurityLevel exactly 1 (Low), of any device type. No separate driver opt-in is required. Respect each input's type and ranges. Use at most 100 writes across 50 devices and at most seven writes per input. Total waits must not exceed 12 seconds; execution has a 15-second deadline including driver calls. Wait at least 500 ms or aiSequenceMinGapMs (whichever is higher) between writes to the same input. Waits must be between writes. All sequences require confirmation. Ask about ambiguous devices, repeat count, or final state instead of guessing. Never substitute immediate actions for a timed request.`
 	}
 	ruleHelp := ""
-	if p.User.Role == store.RoleAdmin && scope != "rule" && s.engine != nil && cfg.LocalConfigured() && cfg.Local.Model != "" {
+	if p.User.Role == store.RoleAdmin && scope != "rule" && s.engine != nil && cfg.LocalConfigured() && (cfg.Routing != nil || cfg.Local.Model != "") {
 		ruleHelp = `
 For a request to create a persistent automation rule (not an immediate command or short one-shot sequence), set "ruleRequest":true, leave "actions" and "sequence" empty, and explain that IAUT will prepare a reviewable draft. Do this even if the request uses informal device names or omits exact identifiers; the draft assistant can resolve unique matches or ask for clarification. Never substitute immediate commands for a persistent rule, or invent or execute a rule yourself.`
 	}

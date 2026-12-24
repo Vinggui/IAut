@@ -7,6 +7,10 @@ services:
       context: .
       target: ${IAUT_BUILD_TARGET:-iaut}
     restart: unless-stopped
+    environment:
+      IAUT_LITELLM_URL: http://litellm:4000/v1
+      IAUT_LITELLM_KEY: "${IAUT_LITELLM_KEY:-}"
+      IAUT_HEAVY_EXTERNAL: "${IAUT_HEAVY_EXTERNAL:-false}"
     ports:
       - "${IAUT_BIND:-127.0.0.1}:${IAUT_PORT:-8080}:8080"
     volumes:
@@ -32,10 +36,46 @@ services:
       retries: 12
       start_period: 15s
 
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
+    restart: unless-stopped
+    environment:
+      IAUT_OLLAMA_API_BASE: "${IAUT_OLLAMA_API_BASE:-http://ollama:11434}"
+      IAUT_LIGHT_MODEL: "${IAUT_LIGHT_MODEL:-qwen3.5:9b}"
+      IAUT_HEAVY_MODEL: "${IAUT_HEAVY_MODEL:-}"
+      IAUT_HEAVY_EXTERNAL: "${IAUT_HEAVY_EXTERNAL:-false}"
+      IAUT_HEAVY_API_BASE: "${IAUT_HEAVY_API_BASE:-}"
+      IAUT_HEAVY_API_KEY: "${IAUT_HEAVY_API_KEY:-}"
+      LITELLM_LOG: ERROR
+      LITELLM_MASTER_KEY: "${IAUT_LITELLM_KEY:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ./deploy/litellm-start.py
+        target: /opt/iaut/litellm-start.py
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["python", "/opt/iaut/litellm-start.py"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
   ollama:
     image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     profiles: [ai]
     restart: unless-stopped
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
       - ollama-models:/root/.ollama
     healthcheck:

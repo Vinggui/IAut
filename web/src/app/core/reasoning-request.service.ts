@@ -1,0 +1,52 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, Injectable, inject } from '@angular/core';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatButtonModule } from '@angular/material/button';
+import { TranslateModule } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
+import { apiBase } from './systems';
+import { session } from './session';
+
+@Component({
+  selector: 'app-reasoning-consent',
+  imports: [MatDialogModule, MatButtonModule, TranslateModule],
+  template: `
+    <h2 mat-dialog-title>{{ 'reasoning.confirmTitle' | translate }}</h2>
+    <mat-dialog-content><p>{{ data.key | translate }}</p></mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button [mat-dialog-close]="false">{{ 'common.cancel' | translate }}</button>
+      <button mat-flat-button [mat-dialog-close]="true" data-testid="reasoning-approve">{{ 'reasoning.approve' | translate }}</button>
+    </mat-dialog-actions>`,
+})
+export class ReasoningConsentComponent {
+  readonly data = inject<{ key: string }>(MAT_DIALOG_DATA);
+}
+
+@Injectable({ providedIn: 'root' })
+export class ReasoningRequestService {
+  private readonly http = inject(HttpClient);
+  private readonly dialogs = inject(MatDialog);
+
+  async post<T>(url: string, body: object, isCurrent: () => boolean = () => true): Promise<T> {
+    const base = apiBase(), token = session.get();
+    let request = structuredClone(body);
+    const approved = new Set<string>();
+    for (;;) {
+      try {
+        return await firstValueFrom(this.http.post<T>(url, request));
+      } catch (error) {
+        const message = error instanceof HttpErrorResponse && typeof error.error?.error === 'string' ? error.error.error : '';
+        const field = message.startsWith('Heavy reasoning is unavailable.') ? 'allowLightFallback'
+          : message.startsWith('Heavy reasoning uses an external provider.') ? 'externalConsent' : '';
+        if (!field || approved.has(field)) throw error;
+        const confirmed = await firstValueFrom(this.dialogs.open(ReasoningConsentComponent, {
+          data: { key: field === 'allowLightFallback' ? 'reasoning.fallbackWarning' : 'reasoning.externalWarning' },
+          maxWidth: '32rem',
+        }).afterClosed());
+        if (!confirmed || !isCurrent() || base !== apiBase() || token !== session.get()) throw error;
+        approved.add(field);
+        request = { ...request, [field]: true };
+      }
+    }
+  }
+}
