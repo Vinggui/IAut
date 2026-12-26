@@ -8,6 +8,18 @@ spec.loader.exec_module(module)
 
 
 class LiteLLMTests(unittest.TestCase):
+    def test_local_speech_route_preserves_provider_and_mode(self):
+        config = module.configuration({"IAUT_WHISPER_MODEL": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                                       "IAUT_WHISPER_API_BASE": "http://127.0.0.1:8001/v1"})
+        speech = config["model_list"][1]
+        self.assertEqual(speech["model_name"], "speech")
+        self.assertEqual(speech["model_info"]["mode"], "audio_transcription")
+        self.assertEqual(speech["litellm_params"]["model"], "openai/deepdml/faster-whisper-large-v3-turbo-ct2")
+        self.assertEqual(speech["litellm_params"]["api_base"], "http://127.0.0.1:8001/v1")
+        self.assertNotIn("num_ctx", speech["litellm_params"])
+        self.assertNotIn("keep_alive", speech["litellm_params"])
+        self.assertEqual(config["router_settings"]["fallbacks"], [])
+
     def test_default_light_only_and_no_automatic_fallbacks(self):
         config = module.configuration({})
         self.assertEqual([m["model_name"] for m in config["model_list"]], ["light"])
@@ -19,6 +31,7 @@ class LiteLLMTests(unittest.TestCase):
         config = module.configuration({"IAUT_HEAVY_MODEL": "large", "IAUT_OLLAMA_API_BASE": "http://local:11434"})
         self.assertEqual(config["model_list"][1]["litellm_params"]["model"], "ollama_chat/large")
         self.assertEqual(config["model_list"][1]["litellm_params"]["keep_alive"], "10m")
+        self.assertEqual(config["model_list"][1]["litellm_params"]["num_ctx"], 16384)
         config = module.configuration({"IAUT_HEAVY_MODEL": "openai/model", "IAUT_HEAVY_EXTERNAL": "true",
                                        "IAUT_HEAVY_API_BASE": "https://provider.example/v1", "IAUT_HEAVY_API_KEY": "secret"})
         params = config["model_list"][1]["litellm_params"]
@@ -26,6 +39,7 @@ class LiteLLMTests(unittest.TestCase):
         self.assertEqual(params["api_key"], "os.environ/IAUT_HEAVY_API_KEY")
         self.assertNotIn("secret", str(config))
         self.assertNotIn("keep_alive", params)
+        self.assertNotIn("num_ctx", params)
 
 
 if __name__ == "__main__":

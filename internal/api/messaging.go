@@ -499,7 +499,7 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 		if err != nil {
 			return "", err
 		}
-		text, err = s.aiModel().Transcribe(ctx, cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel, audio)
+		text, err = s.speechModel(cfg).Transcribe(ctx, cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel, audio)
 		if err != nil {
 			return "", err
 		}

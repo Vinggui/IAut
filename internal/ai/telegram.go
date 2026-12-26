@@ -185,6 +185,10 @@ func (t Telegram) Voice(ctx context.Context, fileID string) ([]byte, error) {
 
 // CheckTranscription uses the service's model listing without uploading audio.
 func CheckTranscription(ctx context.Context, endpoint, model string) error {
+	return (Model{}).CheckTranscription(ctx, endpoint, model)
+}
+
+func (m Model) CheckTranscription(ctx context.Context, endpoint, model string) error {
 	if strings.TrimSpace(endpoint) == "" || strings.TrimSpace(model) == "" {
 		return errors.New("save a transcription endpoint and model first")
 	}
@@ -197,7 +201,7 @@ func CheckTranscription(ctx context.Context, endpoint, model string) error {
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/audio/transcriptions")
 	u.RawPath = ""
-	return (Model{}).Check(ctx, Config{Mode: ModeExternal, Provider: Provider{Endpoint: u.String(), Model: model}})
+	return m.Check(ctx, Config{Mode: ModeExternal, Provider: Provider{Endpoint: u.String(), Model: model, APIKey: m.TranscriptionKey}})
 }
 
 // Transcribe calls an administrator-configured local OpenAI-compatible transcription service.
@@ -206,52 +210,90 @@ func Transcribe(ctx context.Context, endpoint, model string, audio []byte) (stri
 }
 
 func (m Model) Transcribe(ctx context.Context, endpoint, model string, audio []byte) (text string, err error) {
-	if endpoint == "" {
-		return "", errors.New("voice input is not configured; send text or configure a local transcription endpoint")
-	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", errors.New("invalid transcription endpoint")
-	}
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", path.Base("voice.ogg"))
+	out, err := m.transcribeAudio(ctx, endpoint, model, "voice.ogg", audio, false)
 	if err != nil {
 		return "", err
-	}
-	if _, err := part.Write(audio); err != nil {
-		return "", err
-	}
-	if err := writer.WriteField("model", model); err != nil {
-		return "", err
-	}
-	if err := writer.Close(); err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, &body)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	finish := m.observe(ctx, "whisper", model)
-	defer func() { finish(err) }()
-	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return "", errors.New("transcription service is unreachable or timed out")
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return "", fmt.Errorf("transcription returned HTTP %d", res.StatusCode)
-	}
-	var out struct {
-		Text string `json:"text"`
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out); err != nil {
-		return "", errors.New("invalid transcription response")
 	}
 	if strings.TrimSpace(out.Text) == "" || len(out.Text) > 4000 {
 		return "", errors.New("transcription was empty or exceeds 4000 characters")
 	}
 	return out.Text, nil
+}
+
+type TranscriptSegment struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+
+type transcriptResponse struct {
+	Text     string              `json:"text"`
+	Segments []TranscriptSegment `json:"segments"`
+}
+
+func (m Model) TranscribeSegments(ctx context.Context, endpoint, model string, audio []byte) ([]TranscriptSegment, error) {
+	out, err := m.transcribeAudio(ctx, endpoint, model, "walkthrough.wav", audio, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(out.Segments) == 0 && strings.TrimSpace(out.Text) != "" {
+		return nil, errors.New("transcription service did not return timestamped segments")
+	}
+	return out.Segments, nil
+}
+
+func (m Model) transcribeAudio(ctx context.Context, endpoint, model, filename string, audio []byte, timestamps bool) (out transcriptResponse, err error) {
+	if endpoint == "" {
+		return out, errors.New("voice input is not configured; send text or configure a local transcription endpoint")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return out, errors.New("invalid transcription endpoint")
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", path.Base(filename))
+	if err != nil {
+		return out, err
+	}
+	if _, err := part.Write(audio); err != nil {
+		return out, err
+	}
+	if err := writer.WriteField("model", model); err != nil {
+		return out, err
+	}
+	if timestamps {
+		if err := writer.WriteField("response_format", "verbose_json"); err != nil {
+			return out, err
+		}
+		if err := writer.WriteField("timestamp_granularities[]", "segment"); err != nil {
+			return out, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return out, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, &body)
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if m.TranscriptionKey != "" {
+		req.Header.Set("Authorization", "Bearer "+m.TranscriptionKey)
+	}
+	finish := m.observe(ctx, "whisper", model)
+	defer func() { finish(err) }()
+	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return out, errors.New("transcription service is unreachable or timed out")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return out, fmt.Errorf("transcription returned HTTP %d", res.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out); err != nil {
+		return out, errors.New("invalid transcription response")
+	}
+	return out, nil
 }

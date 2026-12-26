@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -83,11 +84,30 @@ func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
 		cfg.Routing = &ai.Routing{Endpoint: endpoint, APIKey: os.Getenv("IAUT_LITELLM_KEY"), HeavyExternal: os.Getenv("IAUT_HEAVY_EXTERNAL") == "true"}
 	}
 	raw, err := s.st.Setting(ctx, aiSettingKey)
-	if err != nil || raw == "" {
+	if err != nil {
 		return cfg, err
 	}
-	err = json.Unmarshal([]byte(raw), &cfg)
-	return cfg, err
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+			return cfg, err
+		}
+	}
+	if model := strings.TrimSpace(os.Getenv("IAUT_TRANSCRIPTION_MODEL")); model != "" {
+		if cfg.Routing == nil || cfg.Routing.Endpoint == "" {
+			return cfg, errors.New("LiteLLM speech routing requires IAUT_LITELLM_URL")
+		}
+		cfg.Messaging.TranscriptionURL = strings.TrimRight(cfg.Routing.Endpoint, "/") + "/audio/transcriptions"
+		cfg.Messaging.TranscriptionModel = model
+	}
+	return cfg, nil
+}
+
+func (s *Server) speechModel(cfg ai.Config) ai.Model {
+	model := s.aiModel()
+	if cfg.Routing != nil && cfg.Messaging.TranscriptionURL == strings.TrimRight(cfg.Routing.Endpoint, "/")+"/audio/transcriptions" {
+		model.TranscriptionKey = cfg.Routing.APIKey
+	}
+	return model
 }
 
 type aiProviderOut struct {
@@ -324,7 +344,7 @@ func (s *Server) testVoice(w http.ResponseWriter, r *http.Request, _ *auth.Princ
 		fail(w, 409, "save enabled AI and a messaging bot first")
 		return
 	}
-	if err := ai.CheckTranscription(r.Context(), cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel); err != nil {
+	if err := s.speechModel(cfg).CheckTranscription(r.Context(), cfg.Messaging.TranscriptionURL, cfg.Messaging.TranscriptionModel); err != nil {
 		fail(w, 502, err.Error())
 		return
 	}

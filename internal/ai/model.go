@@ -77,8 +77,9 @@ func (m Model) Check(ctx context.Context, c Config) error {
 
 // Model only produces proposals. It never directly accesses devices or executes code.
 type Model struct {
-	Client  *http.Client
-	Observe func(context.Context, string, string) func(error)
+	Client           *http.Client
+	Observe          func(context.Context, string, string) func(error)
+	TranscriptionKey string
 }
 
 func (m Model) observe(ctx context.Context, source, model string) func(error) {

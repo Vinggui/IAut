@@ -73,6 +73,9 @@ and **10 minutes for heavy**, measured from the end of the last request.
 These are idle unload timers, not delays before responding. A new request resets
 the timer; switching models under the one-loaded-model limit can unload the
 previous model sooner. External providers do not receive Ollama's `keep_alive`.
+Local aliases request context windows of 8,192 tokens for light and 16,384 for heavy,
+so multi-image house analysis does not inherit Ollama's smaller default context.
+Larger contexts use more memory; external providers do not receive this Ollama setting.
 
 The bundled Ollama service sets `OLLAMA_MAX_LOADED_MODELS=1`, so light and heavy
 models share a single loaded-model slot. Switching models may require unloading
@@ -113,7 +116,24 @@ the form. Availability checks use the proxy's `light` alias, and the explicit
 connection test performs light inference. Legacy local endpoint/model values are
 preserved but unused while routing is configured. Native non-routed setups retain
 their Ollama endpoint/model fields and connection checks.
-Whisper remains a separate voice service and does not route through LiteLLM.
+Whisper remains a separate inference service. To route speech locally through LiteLLM,
+set `IAUT_WHISPER_MODEL` to its installed/downloaded faster-whisper model ID and
+`IAUT_WHISPER_API_BASE` to the Speaches `/v1` base reachable from LiteLLM. This adds
+the `speech` alias in `audio_transcription` mode, with no automatic external fallback.
+Set `IAUT_TRANSCRIPTION_MODEL=speech` on IAut to use the proxy's authenticated
+`/audio/transcriptions` endpoint for video narration, voice messages and availability checks.
+The proxy key is never returned to the browser or sent to a different speech endpoint.
+This environment setting overrides the effective speech endpoint/model without overwriting
+the saved direct-service settings; removing it restores those settings.
+
+For example, `compose.override.yaml` can assign Whisper to the same GPU as Windows Ollama,
+such as an RTX 3060, using `int8_float16` and large-v3-turbo
+(`deepdml/faster-whisper-large-v3-turbo-ct2`). Whisper then unloads after each request
+(`WHISPER__TTL=0`) to release GPU memory before Qwen runs. Its port 8001 is published
+only on host loopback, because the host-networked LiteLLM cannot resolve the bridge
+service name. IAut still reaches the authenticated proxy through `host.docker.internal`.
+Concurrent requests can still compete for GPU memory; idle unloading is not a global
+GPU scheduler. No Windows driver or Ollama model setting is changed.
 
 Unavailable heavy never silently uses light: the web chat, rule editor and house
 proposal UI require explicit per-task confirmation. Reasoning approval never

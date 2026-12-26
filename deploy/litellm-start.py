@@ -21,7 +21,19 @@ def configuration(env):
             params["api_key"] = "os.environ/IAUT_HEAVY_API_KEY"
         else:
             params["keep_alive"] = "10m"
+            params["num_ctx"] = 16384
         models.append({"model_name": "heavy", "litellm_params": params})
+    speech = env.get("IAUT_WHISPER_MODEL", "").strip()
+    if speech:
+        models.append({
+            "model_name": "speech",
+            "litellm_params": {
+                "model": "openai/" + speech,
+                "api_base": env.get("IAUT_WHISPER_API_BASE", "http://whisper:8000/v1"),
+                "api_key": "local-whisper",
+            },
+            "model_info": {"mode": "audio_transcription"},
+        })
     return {
         "model_list": models,
         "router_settings": {"num_retries": 0, "fallbacks": []},

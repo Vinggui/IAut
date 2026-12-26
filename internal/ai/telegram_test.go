@@ -39,6 +39,40 @@ func TestTelegramSendPhoto(t *testing.T) {
 	}
 }
 
+func TestTranscribeTimestampedSegments(t *testing.T) {
+	reply := `{"text":"lamp by door","segments":[{"start":1,"end":2,"text":"lamp by door"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		if r.FormValue("response_format") != "verbose_json" || r.FormValue("timestamp_granularities[]") != "segment" {
+			t.Error("missing timestamp request")
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+		} else {
+			defer file.Close()
+			if header.Filename != "walkthrough.wav" {
+				t.Error("wrong audio format")
+			}
+		}
+		w.Write([]byte(reply))
+	}))
+	defer server.Close()
+	segments, err := (Model{}).TranscribeSegments(context.Background(), server.URL, "small", []byte("wave"))
+	if err != nil || len(segments) != 1 || segments[0].Start != 1 || segments[0].End != 2 {
+		t.Fatalf("segments: %v %v", segments, err)
+	}
+	reply = `{"text":"lamp by door"}`
+	if _, err := (Model{}).TranscribeSegments(context.Background(), server.URL, "small", []byte("wave")); err == nil {
+		t.Fatal("silently accepted missing timestamps")
+	}
+	reply = `{"text":"","segments":[]}`
+	if _, err := (Model{}).TranscribeSegments(context.Background(), server.URL, "small", []byte("wave")); err != nil {
+		t.Fatalf("silence rejected: %v", err)
+	}
+}
 func TestTelegramSendPhotoRejectsInvalidUpload(t *testing.T) {
 	bot := Telegram{Token: "secret-token", Base: "http://127.0.0.1:1"}
 	for _, data := range [][]byte{nil, make([]byte, (10<<20)+1)} {
