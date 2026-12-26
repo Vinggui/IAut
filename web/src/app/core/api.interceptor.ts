@@ -1,4 +1,4 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpEventType, HttpInterceptorFn } from '@angular/common/http';
 import { Injector, inject } from '@angular/core';
 import { catchError, finalize, tap, throwError } from 'rxjs';
 
@@ -29,7 +29,7 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
 
   net.begin();
   return next(authed).pipe(
-    tap({ next: (e) => e.type !== 0 && net.serverReachable.set(true) }),
+    tap({ next: (e) => e.type !== HttpEventType.Sent && e.type !== HttpEventType.UploadProgress && net.serverReachable.set(true) }),
     catchError((err: HttpErrorResponse) => {
       if (err.status === 0) {
         net.serverReachable.set(false);

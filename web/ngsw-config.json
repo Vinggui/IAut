@@ -12,6 +12,7 @@
           "/manifest.webmanifest",
           "/*.css",
           "/*.js",
+          "/assets/pdfjs/**/*",
           "/assets/i18n/*.json"
         ]
       }

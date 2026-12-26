@@ -10,6 +10,13 @@
 
       <span class="fill-space"></span>
 
+      @if (auth.ready() && house.enabled() && house.layout().rooms.length) {
+        <button mat-icon-button type="button" class="house-shortcut" (click)="openHouse()"
+          [attr.aria-label]="'house3d.openScene' | translate" [matTooltip]="'house3d.openScene' | translate" data-testid="house3d-shortcut">
+          <mat-icon>home</mat-icon><span class="house-label" aria-hidden="true">3D</span>
+        </button>
+      }
+
       <button mat-icon-button class="show-xs-only"
         (click)="toggleSideNav()" [attr.aria-label]="'mainSidenav.openMenu' | translate">
         <mat-icon>menu</mat-icon>

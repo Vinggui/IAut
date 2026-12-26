@@ -118,7 +118,24 @@ paths:
   /house3d/settings:
     put: { summary: "Enable or disable the 3D house for this installation (admin), body {enabled}; disabling preserves the layout", responses: { "200": { description: "{enabled}" }, "403": { description: admin only } } }
   /house3d/proposal:
-    post: { summary: "Generate an unsaved approximate house and zone proposal (admin), with empty zoneId for new zones. Body {message,layout,images,externalConsent,allowLightFallback}; images are up to six base64 JPEG frames, never persisted. Routed tasks use heavy; unavailable heavy requires per-task allowLightFallback, and external heavy requires externalConsent. Existing external mode also requires explicit consent.", responses: { "200": { description: validated proposed layout }, "400": { description: invalid request }, "403": { description: admin or external consent required }, "409": { description: 3D house disabled }, "429": { description: AI busy }, "502": { description: model failure or invalid proposal } } }
+    post: { summary: "Generate an unsaved house proposal (admin). Body {message,layout,images,stage,frameTimes,narration,reviewFrames,walkthrough,externalConsent,allowLightFallback}. stage geometry generates rooms while preserving existing objects; stage objects must preserve fixed room geometry. Omitted stage supports legacy combined requests. Images are up to six base64 JPEG frames; frameTimes are seconds; narration segments have start,end,text. Both stages use heavy routing with existing consent/fallback policy. reviewFrames returns {layout,revisit}, otherwise a layout. Objects support color (#RRGGBB), optional width,height,depth (0.05-10 meters), bulb, garage-door and ac kinds.", responses: { "200": { description: validated proposed layout }, "400": { description: invalid request }, "403": { description: admin or external consent required }, "409": { description: 3D house disabled }, "429": { description: AI busy }, "502": { description: model failure or invalid proposal } } }
+  /house3d/media/{id}/narration:
+    post: { summary: "Transcribe retained video narration (admin). Body {start} in seconds, multiples of 30; response {segments:[{start,end,text}],next,done}. Timestamps are absolute video seconds. Chunks are cached beside media. Requires FFmpeg and configured local timestamp-capable transcription for audio-bearing videos, max four hours. No-audio videos return empty segments and done true.", responses: { "200": { description: timestamped narration chunk }, "400": { description: invalid chunk or video duration }, "403": { description: admin required }, "404": { description: video missing }, "409": { description: transcription not configured }, "429": { description: AI busy }, "502": { description: audio extraction or transcription failure } } }
+  /house3d/media:
+    get: { summary: "List stored original house media (admin)", responses: { "200": { description: media metadata }, "403": { description: admin required } } }
+    post: { summary: "Store one original image, video or PDF (admin); name and kind (image, video, pdf) query parameters identify the raw body", responses: { "201": { description: stored media metadata }, "400": { description: invalid metadata }, "413": { description: file too large }, "403": { description: admin required } } }
+  /house3d/media/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get: { summary: "Download original house media (admin)", responses: { "200": { description: original bytes }, "403": { description: admin required }, "404": { description: not found } } }
+    delete: { summary: "Permanently delete original house media (admin)", responses: { "204": { description: deleted }, "403": { description: admin required }, "404": { description: not found } } }
+  /house3d/media/uploads:
+    post: { summary: "Begin a chunked house upload (admin). Body {name,kind,contentType,size}; videos up to 512 MiB, images and PDFs up to 60 MiB.", responses: { "201": { description: upload id }, "400": { description: invalid metadata or size }, "403": { description: admin required } } }
+  /house3d/media/uploads/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put: { summary: "Append up to 8 MiB at the offset query parameter (upload owner only). Final chunk publishes the media atomically.", responses: { "200": { description: received byte count }, "201": { description: received byte count and completed media metadata }, "403": { description: upload owner required }, "409": { description: offset or size mismatch }, "413": { description: chunk too large } } }
+    delete: { summary: "Discard an incomplete house upload (upload owner only)", responses: { "204": { description: discarded }, "403": { description: upload owner required }, "404": { description: not found or already completed } } }
   /house3d/assets:
     get: { summary: "Fetch the public Poly Haven model catalog without persisting it", responses: { "200": { description: model catalog }, "409": { description: 3D house disabled }, "502": { description: asset provider unavailable } } }
   /house3d/assets/{id}:

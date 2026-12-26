@@ -9,6 +9,27 @@ const APP_ORIGIN = process.env.IAUT_TEST_ORIGIN || 'http://127.0.0.1:4300';
 const HOME = 'http://home.test:8080';
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-iaut-device', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' };
 
+function samplePDF(pageCount) {
+  const kids = Array.from({ length: pageCount }, (_, index) => `${3 + index * 2} 0 R`).join(' ');
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${pageCount} /Kids [${kids}] >>`];
+  for (let index = 0; index < pageCount; index++) {
+    const stream = `${index % 2 ? '0 0 1' : '1 0 0'} rg 20 20 160 160 re f\n`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents ${4 + index * 2} 0 R /Resources << >> >>`);
+    objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`);
+  }
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf);
+}
+
 /**
  * Minimal in-memory kernel. Options: setup (needs first-run), delay (ms) for every response, user.
  * standalone: the app origin is NOT a kernel (like `npm start` or the future app); the kernel lives at HOME.
@@ -16,7 +37,7 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false, tunnel = false, recovery = false, liveAssets = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
-    houseEnabled: true, houseRevision: 0, houseLayout: { rooms: [] }, houseProposals: [], houseProposal: null, houseProposalError: '', assetMetadata: [], assetDownloads: [], assetFailure: false,
+    houseEnabled: true, houseRevision: 0, houseLayout: { rooms: [] }, houseMedia: [], houseMediaBytes: new Map(), houseUploadsStarted: 0, houseUploadGate: null, houseUploadStatus: 201, houseProposals: [], houseProposal: null, houseProposalError: '', houseProposalGate: null, houseRevisit: [], assetMetadata: [], assetDownloads: [], assetFailure: false,
     services: [], devices: [
       { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
         { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
@@ -69,7 +90,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     const m = req.method();
     const authed = (req.headers()['authorization'] || '') === 'Bearer iaut_token';
-    const body = req.postDataJSON?.() ?? null;
+    const body = path === '/house3d/media' ? null : req.postDataJSON?.() ?? null;
     const deviceKey = req.headers()['x-iaut-device'];
     if (deviceKey) state.deviceHeaders.push({ path, key: deviceKey });
 
@@ -88,7 +109,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (gated && (!deviceKey || strictBootstrap && !bootstrapAccepted && deviceKey !== 'iautd_bootstrapped') && !(authed && !deviceKey)) {
       return send(route, 401, { error: 'invitation required', code: 'device_required', bootstrapAvailable: (state.setup || recovery && !state.recovered) && !tunnel, recoveryAvailable: recovery && !state.recovered && !tunnel });
     }
-    if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl });
+    if (path === '/system') return send(route, 200, { id: 'sys-home', name: 'Beach House', localUrl: state.localUrl, publicUrl: state.publicUrl });
     if (path === '/connections/invitation' && m === 'POST') {
       state.invitedUser = body.userId;
       state.pairCode = 'iautp_fresh';
@@ -194,6 +215,33 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/zones' && m === 'GET') return send(route, 200, state.zones);
     if (path === '/house3d' && m === 'GET') return send(route, 200, state.houseEnabled
       ? { enabled: true, revision: state.houseRevision, layout: state.houseLayout } : { enabled: false });
+    if (path === '/house3d/media') {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      if (m === 'GET') return send(route, 200, state.houseMedia);
+      if (m === 'POST') {
+        const url = new URL(req.url());
+        const bytes = req.postDataBuffer();
+        const uploadNumber = ++state.houseUploadsStarted;
+        if (state.houseUploadGate) await state.houseUploadGate(uploadNumber);
+        if (state.houseUploadStatus !== 201) return send(route, state.houseUploadStatus, { error: 'upload failed' });
+        const item = { id: String(state.houseMediaBytes.size + 1), name: url.searchParams.get('name'), kind: url.searchParams.get('kind'),
+          contentType: req.headers()['content-type'] || '', size: bytes.length, createdAt: new Date().toISOString() };
+        state.houseMedia.push(item);
+        state.houseMediaBytes.set(item.id, bytes);
+        return send(route, 201, item);
+      }
+    }
+    if (path.startsWith('/house3d/media/') && (m === 'GET' || m === 'DELETE')) {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      const id = path.slice('/house3d/media/'.length);
+      if (!state.houseMediaBytes.has(id)) return send(route, 404, { error: 'not found' });
+      if (m === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/octet-stream' }, body: state.houseMediaBytes.get(id) });
+      if (m === 'DELETE') {
+        state.houseMedia = state.houseMedia.filter((item) => item.id !== id);
+        state.houseMediaBytes.delete(id);
+        return send(route, 204, null);
+      }
+    }
     if (path === '/house3d/assets' && m === 'GET') {
       state.assetMetadata.push('catalog');
       if (liveAssets) return send(route, 200, { ArmChair_01: { type: 2, name: 'Arm Chair 01', tags: ['chair'] } });
@@ -240,8 +288,21 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
       if (state.ai.mode === 'external' && !body.externalConsent) return send(route, 403, { error: 'consent required' });
       state.houseProposals.push(body);
+      if (state.houseProposalGate) await state.houseProposalGate(body, state.houseProposals.length);
       if (state.houseProposalError) return send(route, 502, { error: state.houseProposalError });
-      return send(route, 200, state.houseProposal ?? body.layout);
+      const layout = structuredClone(state.houseProposal ?? body.layout);
+      if (body.stage === 'geometry') {
+        for (const room of layout.rooms) room.objects = body.layout.rooms.find((old) => old.id === room.id)?.objects ?? [];
+      }
+      return send(route, 200, body.reviewFrames ? { layout, revisit: state.houseRevisit } : layout);
+    }
+    if (/^\/house3d\/media\/[^/]+\/narration$/.test(path) && m === 'POST') {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      state.houseNarrationRequests ??= [];
+      state.houseNarrationRequests.push(body);
+      if (state.houseNarrationProxyError) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' });
+      if (state.houseNarrationError) return send(route, 502, { error: state.houseNarrationError });
+      return send(route, 200, { segments: state.houseNarration ?? [], next: body.start + 30, done: true });
     }
     if (path === '/zones' && m === 'POST') {
       const z = { id: 'z' + (state.zones.length + 1), name: body.name };
@@ -1880,7 +1941,7 @@ test('house 3d: setup, device controls and the view preference persist', async (
   await seedSession(page);
   await page.goto('/zones');
   await page.getByTestId('house3d-view').click();
-  await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
+  await expect(page.getByTestId('house3d-scene')).toHaveCount(0);
   expect(state.assetMetadata).toHaveLength(0);
   await page.getByTestId('house3d-setup').click();
   await page.getByRole('button', { name: 'Start from zones' }).click();
@@ -1888,6 +1949,8 @@ test('house 3d: setup, device controls and the view preference persist', async (
   await page.getByTestId('house3d-save').click();
   await expect.poll(() => state.houseRevision).toBe(1);
   expect(state.houseLayout.rooms[0].objects[0].deviceKey).toBe('dummy/lamp');
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
+  await page.getByTestId('house3d-open-scene').click();
   const canvas = page.getByTestId('house3d-scene').locator('canvas');
   const canvasBox = await canvas.boundingBox();
   await canvas.click({ position: { x: canvasBox.width / 2, y: canvasBox.height / 2 } });
@@ -1900,10 +1963,10 @@ test('house 3d: setup, device controls and the view preference persist', async (
   await page.goto('/devices');
   await page.goto('/zones');
   await expect(page.getByTestId('house3d-view')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('house3d-scene')).toBeVisible();
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
 });
 
-test('house 3d: downloads matching models only when needed', async ({ page }) => {
+test('house 3d: renders simple primitives without online assets', async ({ page }) => {
   const state = await mockKernel(page);
   await page.addInitScript(() => {
     window.__houseFetchOptions = [];
@@ -1923,17 +1986,19 @@ test('house 3d: downloads matching models only when needed', async ({ page }) =>
   await page.goto('/zones');
   expect(state.assetMetadata).toHaveLength(0);
   await page.getByTestId('house3d-view').click();
-  await expect.poll(() => state.assetDownloads.length).toBe(4);
-  await expect(page.getByTestId('house3d-scene')).toHaveAttribute('data-assets-loaded', '2');
-  expect(state.assetMetadata).toEqual(['catalog', 'test_chair', 'test_kettle']);
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
+  expect(state.assetMetadata).toHaveLength(0);
+  await page.getByTestId('house3d-open-scene').click();
+  await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
+  expect(state.assetDownloads).toHaveLength(0);
+  expect(state.assetMetadata).toHaveLength(0);
   const options = await page.evaluate(() => window.__houseFetchOptions);
-  expect(options).toHaveLength(4);
-  expect(options.every((item) => item.cache === 'no-store' && item.credentials === 'omit' && item.referrerPolicy === 'no-referrer')).toBe(true);
+  expect(options).toHaveLength(0);
   await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toHaveCount(0);
-  await expect(page.getByText('3D assets from Poly Haven, loaded online as needed.')).toBeVisible();
+  await expect(page.getByText('3D assets from Poly Haven, loaded online as needed.')).toHaveCount(0);
 });
 
-test('house 3d: keeps a usable scene if an online model fails', async ({ page }) => {
+test('house 3d: works offline with legacy asset queries', async ({ page }) => {
   const state = await mockKernel(page);
   state.assetFailure = true;
   state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [
@@ -1942,20 +2007,10 @@ test('house 3d: keeps a usable scene if an online model fails', async ({ page })
   await seedSession(page);
   await page.goto('/zones');
   await page.getByTestId('house3d-view').click();
-  await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toBeVisible();
+  await page.getByTestId('house3d-open-scene').click();
+  await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toHaveCount(0);
+  expect(state.assetMetadata).toHaveLength(0);
   await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
-});
-
-test('house 3d: loads a real Poly Haven model', async ({ page }) => {
-  test.skip(process.env.IAUT_LIVE_ASSET_TEST !== '1', 'optional live provider check');
-  const state = await mockKernel(page, { liveAssets: true });
-  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [
-    { id: 'chair1', kind: 'chair', x: 0, z: 0, rotation: 0 },
-  ] }] };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await expect(page.getByTestId('house3d-scene')).toHaveAttribute('data-assets-loaded', '1', { timeout: 25000 });
 });
 
 test('house 3d: external image proposals require consent and are reviewed before saving', async ({ page }) => {
@@ -1977,12 +2032,500 @@ test('house 3d: external image proposals require consent and are reviewed before
   expect(state.houseProposals).toHaveLength(0);
   await page.getByTestId('house3d-consent').getByRole('checkbox').check();
   await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(1);
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  expect(state.houseProposals.map((request) => request.stage)).toEqual(['geometry', 'objects']);
   expect(state.houseProposals[0].externalConsent).toBe(true);
   expect(state.houseProposals[0].images).toHaveLength(1);
   expect(state.houseRevision).toBe(0);
   await page.getByTestId('house3d-save').click();
   await expect.poll(() => state.houseRevision).toBe(1);
+});
+
+test('house 3d: canvas edits move, recolor, delete and undo before saving', async ({ page }, testInfo) => {
+  const state = await mockKernel(page);
+  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [
+    { id: 'cube1', kind: 'other', color: '#b7c4b8', width: 1, height: 1, depth: 1, x: 0, z: 0, rotation: 0 },
+  ] }] };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await expect(page.locator('.room-editor')).toHaveCount(0);
+  await page.getByTestId('house3d-edit-mode').click();
+  const canvas = page.getByTestId('house3d-scene').locator('canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  await expect.poll(() => canvas.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return target?.tagName;
+  })).toBe('CANVAS');
+  const box = await canvas.boundingBox();
+  // Drag the central primitive on its ground plane, not the camera.
+  if (testInfo.project.name === 'phone') {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width / 2 + 25, y: box.y + box.height / 2 + 15 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+  } else {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 25, box.y + box.height / 2 + 15, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect(page.getByTestId('house3d-selected-object')).toBeVisible();
+  await expect(page.getByTestId('house3d-undo')).toBeEnabled();
+  await page.getByTestId('house3d-undo').click();
+  await expect(page.getByTestId('house3d-undo')).toBeDisabled();
+  await page.getByTestId('house3d-select-next').click();
+  await page.getByTestId('house3d-move-right').click();
+  await page.getByTestId('house3d-color').evaluate((input) => {
+    input.value = '#ff6600';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByTestId('house3d-delete-object').click();
+  await expect(page.getByTestId('house3d-selected-object')).toHaveCount(0);
+  await page.getByTestId('house3d-undo').click();
+  expect(state.houseLayout.rooms[0].objects[0].color).toBe('#b7c4b8');
+  expect(state.houseRevision).toBe(0);
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(1);
+  expect(state.houseLayout.rooms[0].objects[0]).toMatchObject({ color: '#ff6600', x: 0.1, z: 0 });
+  expect(state.commands).toHaveLength(0);
+});
+
+test('house 3d: narration precedes both passes and only nearby timestamps are included', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.houseNarration = [
+    { start: 0, end: 0.8, text: 'This switch controls the lamp' },
+    { start: 100, end: 101, text: 'Unrelated room far later' },
+  ];
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const video = await sampleHouseVideo(page);
+  await page.locator('input[type=file]').setInputFiles({ name: 'narrated.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
+  await expect(page.getByTestId('house3d-media-ready')).toBeVisible();
+  state.houseNarrationError = 'Whisper is unreachable';
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-error')).toHaveText('Narration pass failed: Whisper is unreachable');
+  expect(state.houseProposals).toHaveLength(0);
+  state.houseNarrationError = '';
+  state.houseNarrationProxyError = true;
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-error')).toHaveText('Narration pass failed: The upstream service or connection proxy returned HTTP 502.');
+  expect(state.houseProposals).toHaveLength(0);
+  state.houseNarrationProxyError = false;
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  expect(state.houseProposals.map((body) => body.stage)).toEqual(['geometry', 'objects']);
+  for (const body of state.houseProposals) {
+    expect(body.frameTimes).toHaveLength(body.images.length);
+    expect(body.narration).toEqual([state.houseNarration[0]]);
+  }
+  expect(state.houseNarrationRequests).toEqual([{ start: 0 }, { start: 0 }, { start: 0 }]);
+  expect(state.commands).toHaveLength(0);
+});
+
+test('house 3d: stored media can be selected, reused after reload, and deleted', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles([
+    { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    { name: 'two.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+  ]);
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
+  await expect(page.getByRole('checkbox', { name: 'two.png' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'two.png' }).uncheck();
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
+  expect(state.houseProposals[0].images).toHaveLength(1);
+  await page.reload();
+  await page.getByTestId('house3d-setup').click();
+  await expect(page.getByRole('checkbox', { name: 'one.png' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'two.png' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'one.png' }).uncheck();
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(4);
+  expect(state.houseProposals[2].images).toHaveLength(1);
+  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
+  await page.getByRole('button', { name: 'Delete two.png' }).click();
+  await expect(page.getByRole('checkbox', { name: 'two.png' })).toHaveCount(0);
+  expect(state.houseMedia.map((item) => item.name)).toEqual(['one.png']);
+});
+
+test('house 3d: PDF pages are retained and analyzed in order after reload', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'floor-plan.pdf', mimeType: 'application/pdf', buffer: samplePDF(7) });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('7 image(s) ready');
+  expect(state.houseMedia[0].kind).toBe('pdf');
+  await page.reload();
+  await page.getByTestId('house3d-setup').click();
+  await expect(page.getByRole('checkbox', { name: 'floor-plan.pdf' })).toBeChecked();
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(4);
+  expect(state.houseProposals.map((request) => request.stage)).toEqual(['geometry', 'objects', 'geometry', 'objects']);
+  expect(state.houseProposals.map((request) => request.images.length)).toEqual([6, 6, 2, 2]);
+  expect(state.houseProposals[0].walkthrough).toContain('pages 1 through 6');
+  expect(state.houseProposals[2].walkthrough).toContain('pages 6 through 7');
+  expect(state.houseProposals[0].images[0]).not.toEqual(state.houseProposals[0].images[1]);
+});
+
+test('house 3d: malformed and oversized PDFs report errors without analysis', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles({ name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') });
+  await expect(page.getByTestId('house3d-media-error')).toContainText('Could not read this PDF');
+  await page.getByRole('button', { name: 'Delete bad.pdf' }).click();
+  await input.setInputFiles({ name: 'too-many.pdf', mimeType: 'application/pdf', buffer: samplePDF(41) });
+  await expect(page.getByTestId('house3d-media-error')).toContainText('at most 40 pages');
+  expect(state.houseProposals).toHaveLength(0);
+});
+
+test('house 3d: upload progress tracks bytes across files and waits for server confirmation', async ({ page }) => {
+  const state = await mockKernel(page);
+  let releaseFirst, releaseSecond;
+  const first = new Promise((resolve) => { releaseFirst = resolve; });
+  const second = new Promise((resolve) => { releaseSecond = resolve; });
+  state.houseUploadGate = (number) => number === 1 ? first : second;
+  await seedSession(page);
+  await page.addInitScript(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      const result = send.call(this, body);
+      if (body instanceof Blob && body.type === 'image/png') {
+        const upload = this.upload;
+        const emit = (loaded) => upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded, total: body.size }));
+        setTimeout(() => emit(Math.ceil(body.size / 2)), 100);
+        setTimeout(() => emit(body.size), 500);
+      }
+      return result;
+    };
+  });
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  try {
+    await page.locator('input[type=file]').setInputFiles([
+      { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+      { name: 'two.png', mimeType: 'image/png', buffer: Buffer.concat(Array(3).fill(Buffer.from(png, 'base64'))) },
+    ]);
+    await expect.poll(() => state.houseUploadsStarted).toBe(1);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 12);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 25);
+    expect(state.houseMedia).toHaveLength(0);
+    releaseFirst();
+    await expect.poll(() => state.houseUploadsStarted).toBe(2);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 62);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 100);
+    await expect(page.getByTestId('house3d-media-status')).toContainText('100% sent');
+    expect(state.houseMedia).toHaveLength(1);
+  } finally {
+    releaseFirst();
+    releaseSecond();
+  }
+  await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
+  expect(state.houseMedia).toHaveLength(2);
+});
+
+test('house 3d: upload failures clear progress and report the error', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.houseUploadStatus = 500;
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: Buffer.from('image') });
+  await expect(page.getByTestId('house3d-media-error')).toBeVisible();
+  await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
+  expect(state.houseMedia).toHaveLength(0);
+});
+
+test('house 3d: real upload reports bytes before the server responds', async ({ page }) => {
+  const http = require('node:http');
+  await mockKernel(page);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let received = 0;
+  const server = http.createServer((req, res) => {
+    req.on('data', (chunk) => { received += chunk.length; });
+    req.on('end', async () => {
+      await gate;
+      res.writeHead(201, { ...cors, 'content-type': 'application/json' });
+      res.end(JSON.stringify({ id: 'real-upload', name: 'large.png', kind: 'image', contentType: 'image/png', size: received, createdAt: new Date().toISOString() }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await page.route(/\/api\/v1\/house3d\/media\?/, (route) => {
+    const url = new URL(route.request().url());
+    url.port = String(server.address().port);
+    return route.continue({ url: url.toString() });
+  });
+  try {
+    await seedSession(page);
+    await page.goto('/zones');
+    await page.getByTestId('house3d-view').click();
+    await page.getByTestId('house3d-setup').click();
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 8;
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    const content = Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(2 * 1024 * 1024)]);
+    await page.locator('input[type=file]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: content });
+    await expect.poll(() => received).toBe(content.length);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 100);
+    await expect(page.getByTestId('house3d-media-status')).toContainText('100% sent');
+    release();
+    await expect(page.getByTestId('house3d-media-ready')).toContainText('large.png');
+  } finally {
+    release();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('house 3d: a remote 112 MB video uploads in proxy-safe chunks', async ({ page }) => {
+  test.setTimeout(120000);
+  const http = require('node:http');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const state = await mockKernel(page);
+  state.publicUrl = APP_ORIGIN;
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'iaut-chunk-test-'));
+  const videoPath = path.join(folder, 'walk.mp4');
+  fs.writeFileSync(videoPath, '');
+  fs.truncateSync(videoPath, 112000000);
+  const sizes = [];
+  let received = 0;
+  let metadata;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    Object.entries(cors).forEach(([key, value]) => res.setHeader(key, value));
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    let size = 0;
+    const parts = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (req.method === 'POST') parts.push(chunk);
+    });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'POST') {
+        metadata = { ...JSON.parse(Buffer.concat(parts)), id: '1234567890abcdef1234567890abcdef', createdAt: new Date().toISOString() };
+        res.writeHead(201);
+        res.end(JSON.stringify({ id: metadata.id }));
+      } else if (req.method === 'PUT') {
+        sizes.push(size);
+        if (size > 8 * 1024 * 1024 || Number(url.searchParams.get('offset')) !== received) {
+          res.writeHead(413);
+          res.end(JSON.stringify({ error: 'invalid chunk' }));
+          return;
+        }
+        received += size;
+        const complete = received === metadata.size;
+        if (complete) state.houseMedia.push(metadata);
+        res.writeHead(complete ? 201 : 200);
+        res.end(JSON.stringify({ received, ...(complete ? { media: metadata } : {}) }));
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await page.route(/\/api\/v1\/house3d\/media\/uploads/, (route) => {
+    const url = new URL(route.request().url());
+    url.hostname = '127.0.0.1';
+    url.port = String(server.address().port);
+    return route.continue({ url: url.toString() });
+  });
+  try {
+    await seedSession(page);
+    await page.goto('/zones');
+    await page.getByTestId('house3d-view').click();
+    await page.getByTestId('house3d-setup').click();
+    await page.locator('input[type=file]').setInputFiles(videoPath);
+    await expect.poll(() => received, { timeout: 90000 }).toBe(112000000);
+    await expect(page.getByRole('checkbox', { name: 'walk.mp4' })).toBeChecked();
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
+    expect(sizes).toHaveLength(14);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(8 * 1024 * 1024);
+    expect(state.houseMedia[0].size).toBe(112000000);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.unlinkSync(videoPath);
+    fs.rmdirSync(folder);
+  }
+});
+
+for (const failSecondChunk of [false, true]) {
+  test(`house 3d: public-domain chunk upload ${failSecondChunk ? 'discards failed transfers' : 'completes'}`, async ({ page }) => {
+    const origin = 'http://upload.remote.test';
+    await hostApp(page, origin);
+    const state = await mockKernel(page);
+    state.publicUrl = origin;
+    const chunks = [];
+    let metadata, discarded = false;
+    await page.route(/\/api\/v1\/house3d\/media\/uploads/, async (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (req.method() === 'POST') {
+        metadata = { ...req.postDataJSON(), id: '1234567890abcdef1234567890abcdef', createdAt: new Date().toISOString() };
+        return route.fulfill({ status: 201, headers: cors, json: { id: metadata.id } });
+      }
+      if (req.method() === 'DELETE') {
+        discarded = true;
+        return route.fulfill({ status: 204, headers: cors });
+      }
+      const offset = Number(new URL(req.url()).searchParams.get('offset'));
+      const bytes = req.postDataBuffer();
+      chunks.push({ offset, size: bytes.length });
+      if (failSecondChunk && chunks.length === 2) return route.fulfill({ status: 500, headers: cors, json: { error: 'chunk failed' } });
+      const received = offset + bytes.length;
+      const complete = received === metadata.size;
+      if (complete) {
+        state.houseMedia.push(metadata);
+        state.houseMediaBytes.set(metadata.id, Buffer.alloc(0));
+      }
+      return route.fulfill({ status: complete ? 201 : 200, headers: cors, json: { received, ...(complete ? { media: metadata } : {}) } });
+    });
+    await seedSession(page);
+    await page.goto(`${origin}/zones`);
+    await page.getByTestId('house3d-view').click();
+    await page.getByTestId('house3d-setup').click();
+    await page.locator('input[type=file]').setInputFiles({ name: 'large.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(9 * 1024 * 1024) });
+    if (failSecondChunk) {
+      await expect(page.getByTestId('house3d-media-error')).toHaveText('chunk failed');
+      expect(discarded).toBe(true);
+      expect(state.houseMedia).toHaveLength(0);
+    } else {
+      await expect(page.getByRole('checkbox', { name: 'large.mp4' })).toBeChecked();
+      await expect(page.getByTestId('house3d-media-error')).toBeVisible();
+      expect(state.houseMedia).toHaveLength(1);
+    }
+    expect(chunks).toEqual([{ offset: 0, size: 8 * 1024 * 1024 }, { offset: 8 * 1024 * 1024, size: 1024 * 1024 }]);
+    await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
+  });
+}
+
+for (const origin of [APP_ORIGIN, 'http://192.168.1.10:8080']) {
+  test(`house 3d: large local uploads stay in one request (${origin})`, async ({ page }) => {
+    if (origin !== APP_ORIGIN) await hostApp(page, origin);
+    const state = await mockKernel(page);
+    await seedSession(page);
+    await page.goto(`${origin}/zones`);
+    await page.getByTestId('house3d-view').click();
+    await page.getByTestId('house3d-setup').click();
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 8;
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    const content = Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(9 * 1024 * 1024)]);
+    await page.locator('input[type=file]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: content });
+    await expect(page.getByTestId('house3d-media-ready')).toContainText('large.png');
+    expect(state.houseUploadsStarted).toBe(1);
+    expect(state.houseMedia[0].size).toBe(content.length);
+  });
+}
+
+test('house 3d: shortcut opens the saved scene from another page', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [] }] };
+  state.houseRevision = 1;
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('house3d-shortcut').click();
+  await expect(page).toHaveURL(/\/zones$/);
+  await expect(page.getByTestId('house3d-scene')).toBeVisible();
+  await expect(page.getByTestId('house3d-snapshot')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close 3D house' }).click();
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
+  await page.getByTestId('house3d-open-scene').click();
+  await expect(page.getByTestId('house3d-snapshot')).toHaveCount(0);
+});
+
+test('house 3d: analyzes all selected media and resumes after a later file fails', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.houseProposalGate = async (_, count) => { if (count === 3) state.houseProposalError = 'Second image failed'; };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    { name: 'two.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+  ]);
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: Second image failed');
+  expect(state.houseProposals).toHaveLength(3);
+  state.houseProposalError = '';
+  state.houseProposalGate = null;
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(5);
+  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
+  expect(state.houseMedia).toHaveLength(2);
+});
+
+test('house 3d: processes a selected photo and video in one proposal', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const video = await sampleHouseVideo(page);
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    { name: 'walk.webm', mimeType: 'video/webm', buffer: Buffer.from(video) },
+  ]);
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('photo.png');
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length, { timeout: 20000 }).toBe(4);
+  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
+  expect(state.houseProposals[0].images).toHaveLength(1);
+  expect(state.houseProposals[0].reviewFrames).toBe(false);
+  expect(state.houseProposals[2].reviewFrames).toBe(true);
 });
 
 test('house 3d: cancelling setup stops a camera granted afterward', async ({ page }) => {
@@ -2004,8 +2547,8 @@ test('house 3d: cancelling setup stops a camera granted afterward', async ({ pag
   await expect.poll(() => page.evaluate(() => window.__stoppedHouseTracks)).toBe(1);
 });
 
-async function sampleHouseVideo(page) {
-  return page.evaluate(async () => {
+async function sampleHouseVideo(page, withEdges = false) {
+  return page.evaluate(async (withEdges) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
     const stream = canvas.captureStream(10);
@@ -2018,6 +2561,12 @@ async function sampleHouseVideo(page) {
     for (let i = 0; i < 10; i++) {
       context.fillStyle = i % 2 ? 'white' : 'black';
       context.fillRect(0, 0, 64, 64);
+      if (withEdges && i >= 4) {
+        for (let y = 0; y < 64; y += 8) for (let x = 0; x < 64; x += 8) {
+          context.fillStyle = (x + y) % 16 ? 'white' : 'black';
+          context.fillRect(x, y, 8, 8);
+        }
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     recorder.stop();
@@ -2025,7 +2574,7 @@ async function sampleHouseVideo(page) {
     stream.getTracks().forEach((track) => track.stop());
     const bytes = new Uint8Array(await new Blob(chunks, { type: recorder.mimeType }).arrayBuffer());
     return Array.from(bytes);
-  });
+  }, withEdges);
 }
 
 test('house 3d: AI proposes zones from a video with no existing zones', async ({ page }) => {
@@ -2042,18 +2591,124 @@ test('house 3d: AI proposes zones from a video with no existing zones', async ({
   await page.getByTestId('house3d-setup').click();
   const video = await sampleHouseVideo(page);
   await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'application/octet-stream', buffer: Buffer.from(video) });
-  await expect(page.getByText('6 image(s) ready')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
   await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(1);
-  expect(state.houseProposals[0].images).toHaveLength(6);
-  await expect(page.getByText('Kitchen', { exact: true })).toBeVisible();
-  await expect(page.getByText('Bedroom', { exact: true })).toBeVisible();
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  expect(state.houseProposals[0].images.length).toBeGreaterThan(0);
+  await expect(page.getByTestId('house3d-scene')).toBeVisible();
   expect(state.zones).toHaveLength(0);
   await page.getByTestId('house3d-save').click();
   await expect.poll(() => state.zones.length).toBe(2);
   await page.getByTestId('house3d-simple').click();
   await expect(page.getByTestId('zones-list')).toBeVisible();
   expect(state.houseLayout.rooms.every((room) => !!room.zoneId)).toBe(true);
+});
+
+test('house 3d: longer videos update the draft in overlapping batches and resume after failure', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.houseProposal = { rooms: [
+    { id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4,
+      objects: [{ id: 'fan1', kind: 'fan', x: 0, z: 0, rotation: 0 }] },
+  ] };
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  state.houseProposalGate = (_, count) => count === 3 ? gate : Promise.resolve();
+  await seedSession(page);
+  await page.addInitScript(() => {
+    window.__houseSampleSeeks = 0;
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+    const duration = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration');
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+      configurable: true, get() { return Number.isFinite(duration.get.call(this)) ? 8 : duration.get.call(this); },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      configurable: true,
+      get() { return time.get.call(this) * 8 / duration.get.call(this); },
+      set(value) { window.__houseSampleSeeks++; time.set.call(this, value * duration.get.call(this) / 8); },
+    });
+  });
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const video = await sampleHouseVideo(page);
+  await page.locator('input[type=file]').setInputFiles({ name: 'walkthrough.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
+  await expect(page.getByText('8 candidate frame(s) ready')).toBeVisible({ timeout: 30000 });
+  expect(await page.evaluate(() => window.__houseSampleSeeks)).toBe(48);
+  await page.getByTestId('house3d-generate').click();
+  try {
+    await expect.poll(() => state.houseProposals.length).toBe(3);
+    await expect(page.getByTestId('house3d-analysis-status')).toContainText('6 of 8');
+    await expect(page.getByTestId('house3d-scene')).toBeVisible();
+    expect(state.houseProposals[0].images).toHaveLength(6);
+    expect(state.houseProposals[2].images).toHaveLength(3);
+    expect(state.houseProposals[2].images[0]).toBe(state.houseProposals[0].images[5]);
+    expect(state.houseProposals[2].layout.rooms[0].objects[0].kind).toBe('fan');
+    expect(state.houseRevision).toBe(0);
+    state.houseProposalError = 'Second batch failed';
+  } finally { release(); }
+  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: Second batch failed');
+  await expect(page.getByTestId('house3d-analysis-status')).toContainText('6 of 8');
+  state.houseProposalError = '';
+  state.houseProposalGate = null;
+  state.houseRevisit = [{ frame: 2, reason: 'Need an earlier view', lookbackSeconds: 3 }];
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(7);
+  expect(state.houseProposals[3].images).toEqual(state.houseProposals[2].images);
+  expect(state.houseProposals[5].images[0]).toBe(state.houseProposals[0].images[3]);
+  expect(state.houseProposals[5].walkthrough).toContain('Need an earlier view');
+  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(1);
+});
+
+test('house 3d: selects a sharper frame from sampled video', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const video = await sampleHouseVideo(page, true);
+  await page.locator('input[type=file]').setInputFiles({ name: 'sharp.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  const contrast = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, 64, 64).data;
+    let min = 255, max = 0;
+    for (let i = 0; i < pixels.length; i += 4) { min = Math.min(min, pixels[i]); max = Math.max(max, pixels[i]); }
+    return max - min;
+  }, state.houseProposals[0].images[0]);
+  expect(contrast).toBeGreaterThan(100);
+});
+
+test('house 3d: model can request an alternate frame with its reason', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.houseRevisit = [{ frame: 1, reason: 'The switch is blurred' }];
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const video = await sampleHouseVideo(page);
+  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseProposals.length).toBe(4);
+  expect(state.houseProposals[0].reviewFrames).toBe(true);
+  expect(state.houseProposals[2].reviewFrames).toBe(false);
+  expect(state.houseProposals[2].images).toHaveLength(1);
+  expect(state.houseProposals[2].walkthrough).toContain('The switch is blurred');
+  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
+  expect(state.houseRevision).toBe(0);
 });
 
 test('house 3d: insecure LAN hides camera but shows video progress and accepts upload', async ({ page }) => {
@@ -2083,11 +2738,11 @@ test('house 3d: insecure LAN hides camera but shows video progress and accepts u
   await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm', { timeout: 20000 });
   await expect(page.getByTestId('house3d-media-ready')).toContainText('Select Propose changes');
   await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(1);
-  expect(state.houseProposals[0].images).toHaveLength(6);
+  await expect.poll(() => state.houseProposals.length).toBe(2);
+  expect(state.houseProposals[0].images.length).toBeGreaterThan(0);
 });
 
-test('house 3d: video decoding errors clear the previous selection', async ({ page }) => {
+test('house 3d: video decoding errors preserve stored media for exclusion', async ({ page }) => {
   const state = await mockKernel(page);
   state.ai = { ...state.ai, mode: 'local', connected: true };
   await seedSession(page);
@@ -2101,7 +2756,9 @@ test('house 3d: video decoding errors clear the previous selection', async ({ pa
   await input.setInputFiles({ name: 'broken.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a video') });
   await expect(page.getByTestId('house3d-media-error')).toContainText('Could not process this video');
   await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
-  await expect(page.getByTestId('house3d-generate')).toBeDisabled();
+  await expect(page.getByTestId('house3d-media-list')).toContainText('good.webm');
+  await page.getByRole('checkbox', { name: 'broken.mp4' }).uncheck();
+  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
   expect(state.houseProposals).toHaveLength(0);
 });
 
@@ -2117,7 +2774,7 @@ test('house 3d: displays AI errors beside the video controls', async ({ page }) 
   await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
   await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm');
   await page.getByTestId('house3d-generate').click();
-  await expect(page.getByTestId('house3d-error')).toHaveText('The selected model cannot process images');
+  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: The selected model cannot process images');
   await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm');
 });
 

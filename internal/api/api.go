@@ -42,6 +42,8 @@ type Server struct {
 	workflow          aiWorkflow
 	aiSequences       sequenceJobs
 	aiPolicyMu        sync.Mutex
+	houseMediaMu      sync.Mutex
+	houseMediaDir     string
 	botLinks          map[string]botLink
 	aiSlots           chan struct{}
 	bootstrapSetupMu  sync.Mutex
@@ -143,6 +145,12 @@ func (s *Server) systemInfo() Info {
 // so opening the kernel's address in a browser gives the UI of that system directly.
 func (s *Server) SetWebDir(dir string) *Server {
 	s.webDir = dir
+	return s
+}
+
+// SetHouseMediaDir configures persistent storage for administrator-uploaded house media.
+func (s *Server) SetHouseMediaDir(dir string) *Server {
+	s.houseMediaDir = dir
 	return s
 }
 

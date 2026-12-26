@@ -119,32 +119,64 @@ database, but drivers are not sandboxed and their data is not encrypted.
 
 The **Zones** page can switch between the simple view and a shared 3D house. The view choice
 is remembered by each browser. An administrator can open **Set up or edit**, start from existing
-zones, adjust room dimensions and item positions, link items to devices, and save the house.
+zones, and use the scene's **Edit mode** to select/drag objects, change their color or device
+link, rotate/delete them, and **Undo** up to 30 changes before saving. Arrow controls allow
+small adjustments without dragging. The old room/item coordinate forms are not shown.
 Select a linked item or use the device list below the scene for the same controls and permissions
 as the Devices page. Non-administrators see rooms permitted by a zone grant or containing a device
 they may read; other linked devices are hidden. Administrators can disable the feature for the installation in **App settings**;
 disabling it preserves the saved house.
+When a saved house exists, its compact preview opens the interactive scene; the house icon in
+the top bar opens it directly from other pages. No scene is shown for an empty house.
 
 Administrators can ask the configured AI to propose an approximate, editable layout and new zones
-from a description, up to six images, or a video, even when no zones exist yet. Review the proposed
-rooms and choose existing zones or create new ones when saving. Linked devices are not automatically
+from a description, selected images, PDFs, and videos, even when no zones exist yet. Up to six files can be
+added at a time. Originals are stored on the IAut server in its data directory until an administrator
+deletes them; administrators can select or exclude each file for a proposal. These files are not included
+in the database backup and must be backed up separately. Upload progress covers the combined bytes of
+the selected files; 100% sent may still be awaiting server confirmation.
+Large remote uploads use requests of at most 8 MiB to stay below reverse-proxy request limits,
+including Cloudflare's 100 MB limit. Local connections upload each file in a single request.
+Transfers with no events or response for one minute report an error.
+Incomplete chunk uploads are discarded on failure when possible; abandoned uploads expire after
+24 hours without activity and are removed when a new chunk upload starts.
+AI matches existing zones or proposes new ones, created when saving. Linked devices are not automatically
 reassigned to zones; use the simple Zones view to assign them. A vision-capable model is required for
-images. Video is sampled in the browser into six JPEG frames; recordings and uploaded originals
-are not saved by IAut. Camera recording requires browser support and a secure context (HTTPS or
-localhost); when unavailable, upload a video instead. Uploads show frame-extraction progress and
-must finish before selecting **Propose changes**. If the browser cannot decode a video, try MP4
+images. PDFs up to 60 MiB and 40 pages are rendered into images in the browser, then analyzed
+in page order by the same geometry and object passes. Password-protected PDFs are not supported.
+Video is sampled in the browser at 6 points per second. A sharpness heuristic selects
+representative frames, and the AI can request an alternate frame or a view up to 30 seconds earlier. If the
+video has a lower frame rate, sampled images may repeat. After sampling, overlapping batches
+update the draft scene with analysis progress; selected frames do not guarantee complete coverage.
+Each batch uses two separate heavy-model requests: geometry first, then objects against fixed
+room geometry. Both use the configured heavy Qwen4 model, without switching models.
+The object pass prioritizes controllable devices and a few representative furniture primitives,
+including source colors and approximate dimensions. The scene uses only simple local meshes,
+including recognizable lamps, bulbs, switches, fans, garage doors and AC units; no online
+furniture assets are downloaded.
+Before vision analysis, videos undergo a timestamped narration pass in 30-second audio chunks.
+The server needs FFmpeg (included in the Docker image) and the configured local OpenAI-compatible
+Whisper endpoint with `verbose_json` segment timestamps. Videos with no audio track need no transcript;
+an unavailable transcription service or missing timestamps is reported, never silently ignored.
+Internal narration metadata is retained beside the original video, reused on retries, and
+associated with nearby frame timestamps in both reasoning passes. Narration is observation
+data, not authorization to operate devices. Videos for narration are limited to four hours;
+only video containers are accepted, not playlists or network media references.
+Processing failures identify the narration, geometry or object pass. When a proxy replaces
+the server's error with HTML, the UI reports its HTTP status rather than only a generic
+3D-service connection error.
+Videos can be up to 512 MiB; camera recordings stop after five minutes. If a batch fails, its
+completed draft remains available and another attempt resumes with the remaining frames.
+Camera recording requires browser support
+and a secure context (HTTPS or localhost); when unavailable, upload a video instead. Extraction
+of each selected video happens before its analysis. If the browser cannot decode a video, try MP4
 with H.264 video or WebM. Local AI is used when configured; if the selected mode is external, explicit consent
 is required before the description, existing layout and frames are sent to that provider. A
 proposal does not change the shared house until an administrator reviews and saves it.
 Measurements and inferred devices may be inaccurate and must be checked.
 
-3D models are selected from [Poly Haven](https://polyhaven.com/models) (CC0) and downloaded
-on demand, without storing model files on the IAut server. Searches use the catalog locally; the
-provider receives requests for selected asset IDs and the viewer's IP address. Downloads use
-no-store browser requests and remain in memory while needed. An internet connection is required;
-simple shapes remain available if a model cannot be found or loaded. Browser extensions or
-system-level caches are outside IAut's control. [Kenney's Furniture Kit](https://kenney.nl/assets/furniture-kit)
-is another CC0 source.
+Existing saved houses remain compatible; legacy asset-search fields are retained but are
+not used by the simplified scene.
 
 ### Automations
 

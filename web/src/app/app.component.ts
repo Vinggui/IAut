@@ -9,6 +9,8 @@ import { NetworkStateService } from './core/network-state.service';
 import { AppUpdateService } from './core/app-update.service';
 import { AiChatService } from './core/ai-chat.service';
 import { ThemeService } from './service/theme.service';
+import { Router } from '@angular/router';
+import { House3dService } from './features/zones/house3d.service';
 
 @Component({
     selector: 'app-root',
@@ -28,7 +30,9 @@ export class AppComponent {
     public chat: AiChatService,
     public net: NetworkStateService,
     private mainSidenav: MainSidenavService,
-    public updates: AppUpdateService
+    public updates: AppUpdateService,
+    public house: House3dService,
+    private router: Router
   ) {
     lang.init();
     updates.init();
@@ -36,6 +40,12 @@ export class AppComponent {
 
   public toggleSideNav() {
     this.mainSidenav.toggle();
+  }
+
+  public openHouse(): void {
+    this.house.setMode('3d');
+    this.house.sceneOpen.set(true);
+    void this.router.navigate(['/zones']);
   }
 
   OnInit(): void { }

@@ -12,7 +12,69 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Vinggui/iaut/internal/ai"
 )
+
+func TestHouse3DStageBoundariesAndObjectAppearance(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	current := houseLayout{Rooms: []houseRoom{{ID: "room1", Name: "Kitchen", Width: 4, Depth: 4,
+		Objects: []houseObject{{ID: "lamp1", Kind: "lamp", X: 1, Color: "#abcdef"}}}}}
+	proposed := houseLayout{Rooms: []houseRoom{{ID: "room1", Name: "Kitchen", Width: 6, Depth: 4, Objects: []houseObject{}}}}
+	stage := "geometry"
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || len(request.Messages) != 1 {
+			t.Error("invalid inference request")
+		} else {
+			prompt := request.Messages[0].Content
+			if !strings.Contains(prompt, strings.ToUpper(strings.TrimSuffix(stage, "s"))+" PASS") || !strings.Contains(prompt, `"text":"The lamp is beside the door"`) {
+				t.Error("missing specialized role or narration")
+			}
+		}
+		reply, _ := json.Marshal(proposed)
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": string(reply)}})
+	}))
+	defer local.Close()
+	e.expect(200, "PUT", "/api/v1/ai/config", admin, map[string]any{
+		"mode": "local", "autonomy": "query", "local": map[string]string{"endpoint": local.URL, "model": "vision"},
+	})
+	input := map[string]any{"message": "a kitchen", "stage": stage, "layout": current,
+		"narration": []ai.TranscriptSegment{{Start: 1, End: 2, Text: "The lamp is beside the door"}}}
+	result := e.expect(200, "POST", "/api/v1/house3d/proposal", admin, input)
+	data, _ := json.Marshal(result)
+	var geometry houseLayout
+	if json.Unmarshal(data, &geometry) != nil || geometry.Rooms[0].Objects[0].ID != "lamp1" || geometry.Rooms[0].Objects[0].X != 1.5 {
+		t.Fatalf("geometry lost or misplaced existing objects: %s", data)
+	}
+	stage = "objects"
+	input["stage"], input["layout"] = stage, geometry
+	proposed = houseLayout{Rooms: []houseRoom{geometry.Rooms[0]}}
+	proposed.Rooms[0].Objects = []houseObject{{ID: "bulb1", Kind: "bulb", Color: "#ABC123", Width: 0.15, Height: 0.2, Depth: 0.15}}
+	e.expect(200, "POST", "/api/v1/house3d/proposal", admin, input)
+	proposed.Rooms[0].Width = 7
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	proposed.Rooms[0].Width = 6
+	proposed.Rooms[0].Objects[0].Color = "red"
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	proposed.Rooms[0].Objects[0].Color = "#ABC123"
+	proposed.Rooms[0].Objects[0].Height = -1
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	stage = "geometry"
+	input["stage"] = stage
+	proposed.Rooms[0].Objects[0].Height = 0.2
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	input["frameTimes"] = []float64{1}
+	e.expect(400, "POST", "/api/v1/house3d/proposal", admin, input)
+	delete(input, "frameTimes")
+	input["narration"] = []ai.TranscriptSegment{{Start: 2, End: 1, Text: "bad timestamp"}}
+	e.expect(400, "POST", "/api/v1/house3d/proposal", admin, input)
+}
 
 func TestHouseAssetProvider(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +154,65 @@ func TestHouse3DPermissionsValidationAndConflicts(t *testing.T) {
 	if out := e.expect(200, "GET", "/api/v1/house3d", admin, nil); out["revision"] != float64(1) {
 		t.Fatalf("disable must preserve house: %v", out)
 	}
+}
+
+func TestHouse3DSavesSwitchesAndFans(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	layout := houseLayout{Rooms: []houseRoom{{
+		ID: "room1", Name: "Kitchen", Width: 4, Depth: 4,
+		Objects: []houseObject{{ID: "switch1", Kind: "switch"}, {ID: "fan1", Kind: "fan"},
+			{ID: "garage1", Kind: "garage-door", Color: "#909090", Width: 2.5, Height: 2.2, Depth: 0.15},
+			{ID: "ac1", Kind: "ac"}, {ID: "bulb1", Kind: "bulb"}},
+	}}}
+	saved := e.expect(200, "PUT", "/api/v1/house3d", admin, houseRecord{Layout: layout})
+	rooms := saved["layout"].(map[string]any)["rooms"].([]any)
+	objects := rooms[0].(map[string]any)["objects"].([]any)
+	if objects[0].(map[string]any)["kind"] != "switch" || objects[1].(map[string]any)["kind"] != "fan" {
+		t.Fatalf("device kinds not preserved: %v", objects)
+	}
+}
+
+func TestHouse3DReviewsWalkthroughFrames(t *testing.T) {
+	e := newRulesEnv(t)
+	admin := e.adminToken()
+	reply := `{"rooms":[],"revisit":[{"frame":1,"reason":"blurred"}]}`
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		message := request["messages"].([]any)[0].(map[string]any)
+		if !strings.Contains(message["content"].(string), "1-based image positions") {
+			t.Error("model was not asked to review frames")
+		}
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": reply}})
+	}))
+	defer local.Close()
+	e.expect(200, "PUT", "/api/v1/ai/config", admin, map[string]any{
+		"mode": "local", "autonomy": "query", "local": map[string]string{"endpoint": local.URL, "model": "vision"},
+	})
+	var frame bytes.Buffer
+	if err := jpeg.Encode(&frame, image.NewRGBA(image.Rect(0, 0, 1, 1)), nil); err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{
+		"layout":       houseLayout{Rooms: []houseRoom{}},
+		"images":       []string{base64.StdEncoding.EncodeToString(frame.Bytes())},
+		"reviewFrames": true,
+	}
+	result := e.expect(200, "POST", "/api/v1/house3d/proposal", admin, input)
+	if len(result["revisit"].([]any)) != 1 || result["revisit"].([]any)[0].(map[string]any)["frame"] != float64(1) {
+		t.Fatalf("frame review was not returned: %v", result)
+	}
+	reply = `{"rooms":[],"revisit":[{"frame":2,"reason":"blurred"}]}`
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	reply = `{"rooms":[],"revisit":[{"frame":1,"reason":"blurred"},{"frame":1,"reason":"another view"}]}`
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	reply = `{"rooms":[],"revisit":[{"frame":1,"reason":"earlier view","lookbackSeconds":31}]}`
+	e.expect(502, "POST", "/api/v1/house3d/proposal", admin, input)
+	input["images"] = []string{}
+	e.expect(400, "POST", "/api/v1/house3d/proposal", admin, input)
 }
 
 func TestHouse3DExternalConsentAndTransientImages(t *testing.T) {

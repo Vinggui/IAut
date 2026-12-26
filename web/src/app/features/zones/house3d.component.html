@@ -2,7 +2,6 @@
   <div>
     <h2>{{ 'house3d.title' | translate }}</h2>
     <p>{{ 'house3d.navigationHint' | translate }}</p>
-    <p><a href="https://polyhaven.com/models" target="_blank" rel="noopener noreferrer">{{ 'house3d.assetCredit' | translate }}</a></p>
   </div>
   @if (auth.isAdmin() && !editing()) {
     <button mat-stroked-button type="button" (click)="begin()" data-testid="house3d-setup">
@@ -13,19 +12,78 @@
 
 @if (error() && !editing()) { <p class="error" role="alert" data-testid="house3d-error">{{ error() }}</p> }
 
-<div class="viewer">
-  <app-house-scene #scene [layout]="draft()" (selected)="selectedKey.set($event)" />
-  <button mat-stroked-button type="button" class="fit-view" (click)="scene.fit()">{{ 'house3d.fit' | translate }}</button>
-  @if (selectedDevice(); as device) {
-    <aside class="device-panel" aria-live="polite">
-      <button mat-icon-button type="button" (click)="selectedKey.set('')" [attr.aria-label]="'common.close' | translate">
-        <mat-icon>close</mat-icon>
+@if (draft().rooms.length) {
+  @if (!editing() && !house.sceneOpen()) {
+    <div class="snapshot" data-testid="house3d-snapshot">
+      <svg class="snapshot-image" [attr.viewBox]="snapshot().viewBox" role="img" [attr.aria-label]="'house3d.sceneLabel' | translate">
+        @for (room of snapshot().rooms; track room.id) {
+          <polygon class="snapshot-wall-side" [attr.points]="room.wall1" />
+          <polygon class="snapshot-wall-front" [attr.points]="room.wall2" />
+          <polygon class="snapshot-floor" [attr.points]="room.floor" />
+          @for (item of room.objects; track item.id) {
+            <circle [class.snapshot-device]="item.device" [attr.cx]="item.x" [attr.cy]="item.y" r="0.22" />
+          }
+        }
+      </svg>
+      <button type="button" class="snapshot-open" (click)="house.sceneOpen.set(true)" data-testid="house3d-open-scene">
+        <span>{{ 'house3d.openScene' | translate }}</span>
       </button>
-      <app-device-card [device]="device" [pending]="devices.pending()" (send)="send(device, $event)" />
-    </aside>
+    </div>
+  } @else {
+    <div class="viewer">
+      <app-house-scene #scene [layout]="draft()" [editMode]="editing() && canvasEditing() && !generating()"
+        [activeObject]="selection()?.id || ''" (objectSelected)="selection.set($event)" (moved)="moveObject($event)" (selected)="selectedKey.set($event)" />
+      <button mat-stroked-button type="button" class="fit-view" (click)="scene.fit()">{{ 'house3d.fit' | translate }}</button>
+      @if (!editing()) {
+        <button mat-stroked-button type="button" class="close-view" (click)="house.sceneOpen.set(false); selectedKey.set('')">{{ 'house3d.closeScene' | translate }}</button>
+      }
+      @if (editing()) {
+        <div class="scene-editor" data-testid="house3d-scene-editor">
+          <button mat-stroked-button type="button" (click)="canvasEditing.set(!canvasEditing()); selection.set(null); selectedKey.set('')" [disabled]="generating()" data-testid="house3d-edit-mode">
+            {{ (canvasEditing() ? 'house3d.exitEditMode' : 'house3d.editMode') | translate }}
+          </button>
+          <button mat-stroked-button type="button" (click)="undo()" [disabled]="!history().length || generating()" data-testid="house3d-undo">{{ 'house3d.undo' | translate }}</button>
+          @if (canvasEditing()) {
+            <p>{{ 'house3d.dragHint' | translate }}</p>
+            <button mat-button type="button" (click)="selectNextObject()" data-testid="house3d-select-next">{{ 'house3d.selectNext' | translate }}</button>
+            <button mat-button type="button" (click)="addSceneObject()">{{ 'house3d.addObject' | translate }}</button>
+            @if (selectedObject(); as item) {
+              <div class="selected-tools" data-testid="house3d-selected-object">
+                <strong>{{ 'house3d.kind_' + item.kind | translate }}</strong>
+                <label>{{ 'house3d.color' | translate }}<input type="color" [value]="item.color || '#b7c4b8'" (change)="editObject('color', $any($event.target).value)" data-testid="house3d-color" /></label>
+                <label>{{ 'house3d.kind' | translate }}<select [value]="item.kind" (change)="editObject('kind', $any($event.target).value)">
+                  @for (kind of kinds; track kind) { <option [value]="kind">{{ 'house3d.kind_' + kind | translate }}</option> }
+                </select></label>
+                <label>{{ 'house3d.device' | translate }}<select [value]="item.deviceKey || ''" (change)="editObject('deviceKey', $any($event.target).value)">
+                  <option value="">{{ 'house3d.noDevice' | translate }}</option>
+                  @for (device of devices.devices(); track device.key) { <option [value]="device.key">{{ device.name }}</option> }
+                </select></label>
+                <div class="move-tools" role="group" [attr.aria-label]="'house3d.moveObject' | translate">
+                  <button mat-icon-button type="button" (click)="nudge(-0.1, 0)" [attr.aria-label]="'house3d.moveLeft' | translate"><mat-icon>arrow_back</mat-icon></button>
+                  <button mat-icon-button type="button" (click)="nudge(0.1, 0)" [attr.aria-label]="'house3d.moveRight' | translate" data-testid="house3d-move-right"><mat-icon>arrow_forward</mat-icon></button>
+                  <button mat-icon-button type="button" (click)="nudge(0, -0.1)" [attr.aria-label]="'house3d.moveBack' | translate"><mat-icon>arrow_upward</mat-icon></button>
+                  <button mat-icon-button type="button" (click)="nudge(0, 0.1)" [attr.aria-label]="'house3d.moveForward' | translate"><mat-icon>arrow_downward</mat-icon></button>
+                  <button mat-icon-button type="button" (click)="editObject('rotation', ((item.rotation + 90) % 360).toString())" [attr.aria-label]="'house3d.rotation' | translate"><mat-icon>rotate_right</mat-icon></button>
+                </div>
+                <button mat-button type="button" (click)="removeObject(selection()!.roomId, item.id)" data-testid="house3d-delete-object">{{ 'common.delete' | translate }}</button>
+              </div>
+            }
+          }
+        </div>
+      }
+      @if (!canvasEditing() && !generating() && selectedDevice(); as device) {
+        <aside class="device-panel" aria-live="polite">
+          <button mat-icon-button type="button" (click)="selectedKey.set('')" [attr.aria-label]="'common.close' | translate">
+            <mat-icon>close</mat-icon>
+          </button>
+          <app-device-card [device]="device" [pending]="devices.pending()" (send)="send(device, $event)" />
+        </aside>
+      }
+    </div>
   }
-</div>
+}
 
+@if (draft().rooms.length && (editing() || house.sceneOpen())) {
 <details class="device-list">
   <summary>{{ 'house3d.accessibleDevices' | translate }}</summary>
   @for (room of draft().rooms; track room.id) {
@@ -40,6 +98,7 @@
     }
   }
 </details>
+}
 
 @if (auth.isAdmin() && editing()) {
   <mat-card appearance="outlined" class="setup-card">
@@ -66,13 +125,13 @@
           <textarea matInput rows="3" maxlength="4000" [ngModel]="message()" (ngModelChange)="message.set($event)" data-testid="house3d-prompt"></textarea>
         </mat-form-field>
         <div class="media-actions">
-          <label class="upload" [class.upload-disabled]="processing() || generating() || recording()">
+          <label class="upload" [class.upload-disabled]="processing() || generating() || recording() || mediaLoading() || mediaLoadFailed()">
             <mat-icon>upload_file</mat-icon>{{ 'house3d.upload' | translate }}
-            <input type="file" accept="image/*,video/*,.heic,.heif,.mov,.m4v,.mkv" multiple (change)="chooseMedia($event)" [disabled]="processing() || generating() || recording()" />
+            <input type="file" accept="image/*,video/*,application/pdf,.pdf,.heic,.heif,.mov,.m4v,.mkv" multiple (change)="chooseMedia($event)" [disabled]="processing() || generating() || recording() || mediaLoading() || mediaLoadFailed()" />
           </label>
           @if (cameraAvailable) {
             @if (!recording()) {
-              <button mat-stroked-button type="button" (click)="startRecording()" [disabled]="processing() || generating()">
+              <button mat-stroked-button type="button" (click)="startRecording()" [disabled]="processing() || generating() || mediaLoading() || mediaLoadFailed()">
                 <mat-icon>videocam</mat-icon>{{ 'house3d.record' | translate }}
               </button>
             } @else {
@@ -85,24 +144,46 @@
           <div class="media-status" role="status" aria-live="polite" data-testid="house3d-media-status">
             <span class="media-spinner" aria-hidden="true"></span>
             @if (processingStage() === 'video') {
-              <span>{{ 'house3d.videoProcessing' | translate: { count: videoProgress(), total: 6 } }}</span>
-              <progress max="6" [value]="videoProgress()" [attr.aria-label]="'house3d.videoProgress' | translate"></progress>
+              <span>{{ 'house3d.videoProcessing' | translate: { count: videoProgress(), total: videoTotal() } }}</span>
+              <progress [max]="videoTotal() || 1" [value]="videoProgress()" [attr.aria-label]="'house3d.videoProgress' | translate"></progress>
             } @else if (processingStage() === 'camera') {
               <span>{{ 'house3d.cameraRequest' | translate }}</span>
+            } @else if (processingStage() === 'upload') {
+              <span>{{ 'house3d.uploadSending' | translate: { percent: uploadPercent() } }}</span>
+              <progress max="100" [value]="uploadPercent()" [attr.aria-label]="'house3d.uploadProgress' | translate" data-testid="house3d-upload-progress"></progress>
+            } @else if (processingStage() === 'download') {
+              <span>{{ 'house3d.mediaRetrieving' | translate }}</span>
+            } @else if (processingStage() === 'delete') {
+              <span>{{ 'house3d.mediaDeleting' | translate }}</span>
             } @else {
               <span>{{ 'house3d.processing' | translate }}</span>
             }
-            @if (processingStage() !== 'camera') {
+            @if (processingStage() === 'video' || processingStage() === 'images' || processingStage() === 'pdf') {
               <button mat-button type="button" (click)="cancelMediaProcessing()">{{ 'house3d.cancelProcessing' | translate }}</button>
             }
           </div>
         }
         @if (mediaError()) { <p class="error" role="alert" data-testid="house3d-media-error">{{ mediaError() }}</p> }
-        @if (frames().length && !processing()) {
+        @if (mediaLoading()) { <p role="status">{{ 'common.loading' | translate }}</p> }
+        @if (mediaLoadFailed()) { <button mat-button type="button" (click)="loadMedia()">{{ 'common.retry' | translate }}</button> }
+        @if (mediaItems().length) {
+          <div class="media-list" data-testid="house3d-media-list">
+            @for (item of mediaItems(); track item.id) {
+              <div class="media-item">
+                <mat-checkbox [checked]="selectedMedia().includes(item.id)" (change)="selectMedia(item.id, $event.checked)" [disabled]="generating() || processing() || recording()">
+                  {{ item.name }}
+                </mat-checkbox>
+                <button mat-icon-button type="button" (click)="removeMedia(item)" [disabled]="generating() || processing() || recording()" [attr.aria-label]="'house3d.deleteMediaNamed' | translate: { name: item.name }">
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </div>
+            }
+          </div>
+        }
+        @if ((frames().length || videoFrameCount()) && !processing()) {
           <div class="media-ready" role="status" data-testid="house3d-media-ready">
             <mat-icon aria-hidden="true">check_circle</mat-icon>
-            <span><strong>{{ mediaName() }}</strong> · {{ 'house3d.framesReady' | translate: { count: frames().length } }} {{ 'house3d.mediaReadyHint' | translate }}</span>
-            <button mat-button type="button" (click)="clearSelectedMedia()">{{ 'house3d.removeMedia' | translate }}</button>
+            <span><strong>{{ mediaName() }}</strong> · {{ (videoFrameCount() ? 'house3d.videoCandidatesReady' : 'house3d.framesReady') | translate: { count: videoFrameCount() || frames().length } }} {{ 'house3d.mediaReadyHint' | translate }}</span>
           </div>
         }
         @if (recording()) { <video #preview class="preview" muted playsinline></video> }
@@ -112,58 +193,22 @@
           </mat-checkbox>
         }
         @if (error()) { <p class="error" role="alert" data-testid="house3d-error">{{ error() }}</p> }
+        @if (generating()) {
+          <p role="status" data-testid="house3d-pipeline-status">{{ 'house3d.stage_' + (analysisStage() || 'geometry') | translate: { seconds: narrationSeconds() } }}</p>
+        }
+        @if (videoFrameCount() && (generating() || analyzedFrames() > 0)) {
+          <div class="media-status" role="status" aria-live="polite" data-testid="house3d-analysis-status">
+            <span>{{ (reviewingAlternates() ? 'house3d.reviewingAlternates' : 'house3d.analysisProgress') | translate: { count: analyzedFrames(), total: videoFrameCount() } }}</span>
+            <progress [max]="videoFrameCount()" [value]="analyzedFrames()" [attr.aria-label]="'house3d.analysisProgressLabel' | translate"></progress>
+          </div>
+        }
         <button mat-flat-button type="button" (click)="propose()"
-          [disabled]="(!message().trim() && !frames().length) || !aiConfig() || aiConfig()?.mode === 'disabled' || (aiConfig()?.mode === 'external' && !consent()) || generating() || processing() || recording()"
+          [disabled]="(!message().trim() && !selectedMedia().length) || !aiConfig() || aiConfig()?.mode === 'disabled' || (aiConfig()?.mode === 'external' && !consent()) || generating() || processing() || recording() || mediaLoading() || mediaLoadFailed()"
           data-testid="house3d-generate">
           <mat-icon>auto_awesome</mat-icon>{{ (generating() ? 'house3d.generating' : 'house3d.generate') | translate }}
         </button>
       </section>
 
-      <section class="room-editor">
-        <h3>{{ 'house3d.rooms' | translate }}</h3>
-        @for (room of draft().rooms; track room.id) {
-          <details class="room" open>
-            <summary>{{ room.name }}</summary>
-            <div class="fields">
-              <label>{{ 'house3d.roomName' | translate }}<input [value]="room.name" maxlength="60" (change)="updateRoom(room.id, 'name', $any($event.target).value)" /></label>
-              <label>{{ 'house3d.zone' | translate }}
-                <select [value]="room.zoneId" (change)="updateRoom(room.id, 'zoneId', $any($event.target).value)">
-                  <option value="">{{ 'house3d.createZone' | translate }}</option>
-                  @for (zone of zones(); track zone.id) { <option [value]="zone.id">{{ zone.name }}</option> }
-                </select>
-              </label>
-              <label>X (m)<input type="number" step="0.1" min="-100" max="100" [value]="room.x" (change)="updateRoom(room.id, 'x', $any($event.target).value)" /></label>
-              <label>Z (m)<input type="number" step="0.1" min="-100" max="100" [value]="room.z" (change)="updateRoom(room.id, 'z', $any($event.target).value)" /></label>
-              <label>{{ 'house3d.width' | translate }}<input type="number" min="1" max="30" step="0.1" [value]="room.width" (change)="updateRoom(room.id, 'width', $any($event.target).value)" /></label>
-              <label>{{ 'house3d.depth' | translate }}<input type="number" min="1" max="30" step="0.1" [value]="room.depth" (change)="updateRoom(room.id, 'depth', $any($event.target).value)" /></label>
-            </div>
-            <button mat-button type="button" (click)="removeRoom(room.id)">{{ 'house3d.removeRoom' | translate }}</button>
-            @for (item of room.objects; track item.id) {
-              <div class="item fields">
-                <label>{{ 'house3d.kind' | translate }}
-                  <select [value]="item.kind" (change)="updateObject(room.id, item.id, 'kind', $any($event.target).value)">
-                    @for (kind of kinds; track kind) { <option [value]="kind">{{ 'house3d.kind_' + kind | translate }}</option> }
-                  </select>
-                </label>
-                <label>{{ 'house3d.assetQuery' | translate }}
-                  <input maxlength="60" [value]="item.assetQuery || ''" (change)="updateObject(room.id, item.id, 'assetQuery', $any($event.target).value)" />
-                </label>
-                <label>{{ 'house3d.device' | translate }}
-                  <select [value]="item.deviceKey || ''" (change)="updateObject(room.id, item.id, 'deviceKey', $any($event.target).value)">
-                    <option value="">{{ 'house3d.noDevice' | translate }}</option>
-                    @for (device of devices.devices(); track device.key) { <option [value]="device.key">{{ device.name }}</option> }
-                  </select>
-                </label>
-                <label>X (m)<input type="number" step="0.1" [value]="item.x" (change)="updateObject(room.id, item.id, 'x', $any($event.target).value)" /></label>
-                <label>Z (m)<input type="number" step="0.1" [value]="item.z" (change)="updateObject(room.id, item.id, 'z', $any($event.target).value)" /></label>
-                <label>{{ 'house3d.rotation' | translate }}<input type="number" min="-360" max="360" [value]="item.rotation" (change)="updateObject(room.id, item.id, 'rotation', $any($event.target).value)" /></label>
-                <button mat-button type="button" (click)="removeObject(room.id, item.id)">{{ 'common.delete' | translate }}</button>
-              </div>
-            }
-            <button mat-button type="button" (click)="addObject(room.id)"><mat-icon>add</mat-icon>{{ 'house3d.addObject' | translate }}</button>
-          </details>
-        }
-      </section>
     </mat-card-content>
     <mat-card-actions align="end">
       <button mat-button type="button" (click)="cancel()" [disabled]="saving()">{{ 'common.cancel' | translate }}</button>

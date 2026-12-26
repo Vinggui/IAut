@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/iaut ./cmd/iaut \
     && CGO_ENABLED=0 go build -trimpath -o /out/systeminfo ./drivers/systeminfo
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS iaut
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tini \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /var/lib/iaut && chown 10001:10001 /var/lib/iaut
 WORKDIR /opt/iaut
