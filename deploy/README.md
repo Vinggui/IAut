@@ -26,6 +26,13 @@ bot tokens or API keys to this JSON; configure credentials through IAUT instead.
 
 ## LiteLLM reasoning tiers
 
+Chat and Telegram receive the server's current date and time with each request.
+They use the IAut process timezone by default (often UTC in containers). Set
+`IAUT_CHAT_TIMEZONE` on IAut to an IANA timezone such as `Europe/Lisbon`
+to show another timezone; this does not change automation scheduling. An invalid
+timezone prevents chat requests rather than silently reporting the wrong time.
+The timestamp is also sent to the configured AI provider for external models.
+
 LiteLLM starts with the normal Compose deployment (no profile), with no host port.
 The setup wizard generates a private `IAUT_LITELLM_KEY` in
 `deploy/generated/.env`, shared only by IAUT and LiteLLM. For an existing/manual

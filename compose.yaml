@@ -10,6 +10,7 @@ services:
     environment:
       IAUT_LITELLM_URL: http://litellm:4000/v1
       IAUT_LITELLM_KEY: "${IAUT_LITELLM_KEY:-}"
+      IAUT_CHAT_TIMEZONE: "${IAUT_CHAT_TIMEZONE:-}"
       IAUT_HEAVY_EXTERNAL: "${IAUT_HEAVY_EXTERNAL:-false}"
     ports:
       - "${IAUT_BIND:-127.0.0.1}:${IAUT_PORT:-8080}:8080"

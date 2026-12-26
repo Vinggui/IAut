@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,77 @@ import (
 	"github.com/Vinggui/iaut/internal/devices"
 	"github.com/Vinggui/iaut/internal/store"
 )
+
+func TestAIChatIncludesCurrentServerTime(t *testing.T) {
+	t.Setenv("IAUT_CHAT_TIMEZONE", "Europe/Lisbon")
+	ctx := context.Background()
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	user, err := st.CreateUser(ctx, "clock", "Clock", "unused", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompt string
+	calls := 0
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 {
+			t.Error("missing model prompt", err)
+			return
+		}
+		calls++
+		prompt = req.Messages[0].Content
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"reply":"Time received.","actions":[]}`}})
+	}))
+	defer model.Close()
+	cfg := ai.Config{Mode: ai.ModeLocal, Autonomy: ai.AutonomyQuery, Local: ai.Endpoint{Endpoint: model.URL, Model: "test"}}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, aiSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, auth.New(st, auth.Config{}), fakeDrivers{})
+	pattern := regexp.MustCompile(`Server date and time at the start of this request: (\S+) \((\S+)\)`)
+	location, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"web", "telegram"} {
+		before := time.Now().Add(-time.Second)
+		if _, err := s.runAI(ctx, user.ID, scope, "what time is it?", ""); err != nil {
+			t.Fatal(scope, err)
+		}
+		matches := pattern.FindStringSubmatch(prompt)
+		if len(matches) != 3 {
+			t.Fatalf("%s prompt missing date, time or zone: %s", scope, prompt)
+		}
+		got, err := time.Parse(time.RFC3339, matches[1])
+		if err != nil || got.Before(before) || got.After(time.Now()) {
+			t.Fatalf("%s incorrect request time %q: %v", scope, matches[1], err)
+		}
+		zone, offset := got.In(location).Zone()
+		_, gotOffset := got.Zone()
+		if matches[2] != zone || gotOffset != offset {
+			t.Fatalf("%s incorrect timezone: %s (%s)", scope, matches[1], matches[2])
+		}
+	}
+	t.Setenv("IAUT_CHAT_TIMEZONE", "Not/A_Real_Zone")
+	if _, err := s.runAI(ctx, user.ID, "web", "what time is it?", ""); err == nil || !strings.Contains(err.Error(), "IAUT_CHAT_TIMEZONE") {
+		t.Fatalf("invalid timezone was not rejected: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("invalid timezone reached model; calls: %d", calls)
+	}
+}
 
 func TestAIWorkflowPermissionsConfirmationAndRevocation(t *testing.T) {
 	ctx := context.Background()
