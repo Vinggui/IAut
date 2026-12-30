@@ -147,12 +147,12 @@ export class House3dComponent implements OnDestroy {
   protected readonly photoRoom = signal('');
   protected readonly photoNote = signal('');
   protected readonly photoError = signal('');
-  protected readonly external = computed(() => this.aiConfig()?.mode === 'external' || !!this.models.house()?.external);
+  protected readonly external = computed(() => this.aiConfig()?.mode === 'external' || !!this.models.houseStep()?.external || this.relaying());
   /** Passthrough: an external agent works on the scan file itself. Never remembered, because it uploads the file. */
   protected readonly relayChosen = signal(false);
   protected readonly relayConsent = signal(false);
   protected readonly relayProgress = signal<HouseRelayStatus | null>(null);
-  protected readonly relaying = computed(() => this.relayChosen() && !!this.models.house()?.agent && !!this.scans().length);
+  protected readonly relaying = computed(() => (!!this.models.house()?.externalAgent || this.relayChosen() && !!this.models.house()?.agent) && !!this.scans().length);
   /** Agreeing to upload the scan includes everything the regular analysis sends. */
   private readonly approved = computed(() => this.relaying() ? this.relayConsent() : this.consent());
   protected readonly aiReady = computed(() => !!this.aiConfig() && this.aiConfig()?.mode !== 'disabled' && (!this.external() || this.approved()));
@@ -611,7 +611,9 @@ export class House3dComponent implements OnDestroy {
   protected minutes(seconds: number): number { return Math.floor(seconds / 60); }
 
   protected agentName(): string {
-    return this.models.house()?.agent === 'anthropic' ? 'Anthropic (Claude)' : 'OpenAI';
+    const model = this.models.house();
+    if (model?.externalAgent) return this.t.instant(`agent.${model.externalAgent}.name`);
+    return model?.agent === 'anthropic' ? 'Anthropic (Claude)' : 'OpenAI';
   }
 
   protected selectMedia(id: string, selected: boolean): void {

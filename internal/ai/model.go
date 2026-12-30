@@ -47,6 +47,9 @@ func (m Model) Check(ctx context.Context, c Config) error {
 	}
 	if !c.UsesLocal() {
 		// Also used for speech models, so this must not apply the chat catalogue's filter.
+		if err := c.checkProviderKey(); err != nil {
+			return err
+		}
 		ids, err := m.modelIDs(ctx, c.Provider.Endpoint, c.Provider.APIKey)
 		if err != nil {
 			return err
@@ -165,6 +168,9 @@ func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, imag
 	if c.Mode == ModeDisabled {
 		return "", ErrDisabled
 	}
+	if ReasoningFor(ctx).Model == ExternalAgentModel {
+		return "", ErrModelUnavailable
+	}
 	if c.Routing != nil && c.UsesLocal() {
 		return m.generateRouted(ctx, c, prompt, images)
 	}
@@ -176,6 +182,9 @@ func (m Model) GenerateVision(ctx context.Context, c Config, prompt string, imag
 		}
 		if model == "" {
 			return "", errors.New("select a provider model first")
+		}
+		if err := c.checkProviderKey(); err != nil {
+			return "", err
 		}
 		return m.complete(ctx, c.Provider.Endpoint, c.Provider.APIKey, model, prompt, images)
 	}

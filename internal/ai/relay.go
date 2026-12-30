@@ -111,6 +111,9 @@ func (m Model) RelayTarget(ctx context.Context, c Config, id string) (RelayTarge
 		if model.Agent == "" {
 			return RelayTarget{}, ErrNoHostedAgent
 		}
+		if err := c.checkProviderKey(); err != nil {
+			return RelayTarget{}, err
+		}
 		return RelayTarget{Agent: model.Agent, base: strings.TrimRight(c.Provider.Endpoint, "/"), key: c.Provider.APIKey, model: id, client: m.client()}, nil
 	}
 	if c.Routing == nil {

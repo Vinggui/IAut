@@ -371,6 +371,11 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.aiStatusRequests++;
       return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
     }
+    if (path === '/ai/agent') {
+      if (!state.aiAgent) return send(route, 403, { error: 'only the main account can use the External Agent' });
+      if (m === 'PUT') { (state.aiAgentSaved ??= []).push(body); state.aiAgent = { ...state.aiAgent, ...body }; }
+      return send(route, 200, state.aiAgent);
+    }
     if (path === '/ai/models') return send(route, 200, state.aiModels ?? { models: [], default: '', houseDefault: '', automatic: false });
     if (path === '/ai/config' && m === 'PUT') {
       state.aiSaved.push(body);
@@ -3485,7 +3490,7 @@ test('AI model: chat names the model, sends the choice and remembers it', async 
   const message = await page.getByTestId('ai-message').boundingBox();
   expect(control.y + control.height).toBeLessThanOrEqual(message.y);
   await select.click();
-  await expect(page.locator('mat-option')).toHaveText(['qwen3.5:9b · Local', 'qwen4-35b · Local', 'openai/gpt · External']);
+  await expect(page.locator('mat-option')).toHaveText(['qwen3.5:9b · Local', 'qwen4-35b · Local', 'openai/gpt · External API']);
   await page.getByRole('option', { name: 'qwen4-35b' }).click();
   await page.getByTestId('ai-message').fill('lamp status?');
   await page.getByTestId('ai-send').click();
@@ -3495,6 +3500,98 @@ test('AI model: chat names the model, sends the choice and remembers it', async 
   await page.reload();
   await page.getByTestId('ai-chat-toggle').click();
   await expect(select).toHaveText('qwen4-35b');
+});
+
+const claudeAgent = { id: 'claude-code', name: 'Claude Code', provider: 'Anthropic', models: [{ id: 'claude-opus-5-6', label: 'Opus 5.6' }, { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' }],
+  signIn: 'deploy/generated/compose.sh exec claude-agent claude auth login', termsUrl: 'https://code.claude.com/docs/en/legal-and-compliance' };
+const agentConfig = { enabled: false, agent: 'claude-code', model: 'claude-opus-5-6', minutes: 60, installed: true, agents: [claudeAgent], status: { agent: 'claude-code', version: '2.1.358', signedIn: false } };
+const agentModel = { id: 'external-agent', label: 'Claude Code (Opus 5.6)', external: true, externalAgent: 'claude-code' };
+
+test('External Agent: the main account sets it up, sees its responsibility and signs in outside IAUT', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = liteModels;
+  state.aiAgent = structuredClone(agentConfig);
+  await seedSession(page);
+  await page.goto('/ai');
+  const section = page.getByTestId('external-agent');
+  await expect(section).toContainText('External Agent');
+  await expect(page.getByTestId('external-agent-status')).toContainText('Not signed in');
+  await expect(page.getByTestId('external-agent-sign-in')).toContainText('claude auth login');
+  await expect(section.locator('input[type=password]')).toHaveCount(0);
+  const notice = page.getByTestId('external-agent-notice');
+  await expect(notice).toContainText('for your own use only');
+  await expect(notice).toContainText('not letting anyone else use your IAUT account');
+  await expect(notice.getByRole('link')).toHaveAttribute('href', claudeAgent.termsUrl);
+  await page.getByTestId('external-agent-enabled').getByRole('switch').click();
+  await page.getByTestId('external-agent-model').click();
+  await page.getByRole('option', { name: 'Sonnet 5.6' }).click();
+  await page.getByTestId('external-agent-minutes').fill('30');
+  state.aiAgent.status.signedIn = true;
+  await page.getByTestId('external-agent-refresh').click();
+  await expect(page.getByTestId('external-agent-status')).toContainText('Signed in');
+  await expect(page.getByTestId('external-agent-sign-in')).toHaveCount(0);
+  await page.getByTestId('external-agent-save').click();
+  await expect.poll(() => state.aiAgentSaved).toEqual([{ enabled: true, agent: 'claude-code', model: 'claude-sonnet-5-6', minutes: 30 }]);
+});
+
+test('External Agent: other administrators do not see the settings', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  const answer = page.waitForResponse((response) => response.url().endsWith('/ai/agent'));
+  await page.goto('/ai');
+  expect((await answer).status()).toBe(403);
+  await expect(page.getByTestId('ai-save')).toBeVisible();
+  await expect(page.getByTestId('external-agent')).toHaveCount(0);
+  await expect(page.getByText('Could not load the External Agent settings.')).toHaveCount(0);
+});
+
+test('External Agent: chat tells it apart, says what is sent and is never a shared default', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false, managed: true } };
+  state.aiModels = { ...liteModels, models: [...liteModels.models, agentModel] };
+  state.heavyExternal = true;
+  await seedSession(page);
+  await page.goto('/ai');
+  await page.getByTestId('ai-default-model').click();
+  await expect(page.getByRole('option', { name: /openai/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /Claude Code/ })).toHaveCount(0);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await page.getByTestId('ai-model').click();
+  await expect(page.locator('mat-option')).toHaveText(['qwen3.5:9b · Local', 'qwen4-35b · Local', 'openai/gpt · External API', 'Claude Code (Opus 5.6) · External Agent']);
+  await page.getByRole('option', { name: /Claude Code/ }).click();
+  await page.getByTestId('ai-message').fill('lamp status?');
+  await page.getByTestId('ai-send').click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm AI model' });
+  await expect(dialog).toContainText('names, zones and states of the devices you can access');
+  await expect(dialog).toContainText('your own Claude plan');
+  await page.getByTestId('reasoning-approve').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chatRequests.at(-1)).toMatchObject({ model: 'external-agent', externalConsent: true });
+});
+
+test('External Agent: a scan goes to it only after the owner confirms the notice', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = { ...liteModels, models: [...liteModels.models, agentModel] };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'room.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB() });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('scan ready');
+  await page.getByTestId('house3d-model').click();
+  await page.getByRole('option', { name: /Claude Code/ }).click();
+  await expect(page.getByTestId('house3d-method')).toHaveCount(0);
+  await expect(page.getByTestId('house3d-agent-notice')).toContainText('for your own use only');
+  await expect(page.getByTestId('house3d-generate')).toBeDisabled();
+  await page.getByTestId('house3d-relay-consent').getByRole('checkbox').check();
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseRelayRequests.length).toBe(1);
+  expect(state.houseRelayRequests[0]).toMatchObject({ model: 'external-agent', uploadConsent: true });
+  expect(state.houseAgentRequests).toHaveLength(0);
 });
 
 test('AI model: chat works when the endpoint does not list models', async ({ page }) => {
@@ -3524,7 +3621,7 @@ test('reasoning: settings show only the actual proxy endpoint and preserve legac
   await expect(page.getByTestId('ai-local-model')).toHaveCount(0);
   await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
   await page.getByTestId('ai-default-model').click();
-  await page.getByRole('option', { name: 'openai/gpt · External' }).click();
+  await page.getByRole('option', { name: 'openai/gpt · External API' }).click();
   await page.getByTestId('ai-save').click();
   await expect.poll(() => state.aiSaved.length).toBe(1);
   expect(state.aiSaved[0].local).toMatchObject({ endpoint: 'http://old-ollama:11434', model: 'old-model', kind: 'ollama' });

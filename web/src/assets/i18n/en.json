@@ -171,7 +171,36 @@
 		"modelAutomatic": "Automatic: light for quick tasks, heavy for complex ones",
 		"modelFirst": "First local model",
 		"modelLocal": "Local",
-		"modelExternal": "External"
+		"modelExternal": "External API"
+	},
+	"agent": {
+		"title": "External Agent",
+		"subtitle": "An agent program that you sign in to with your own plan. Only your account can see and use it, in chat and for 3D house scans.",
+		"loadFailed": "Could not load the External Agent settings.",
+		"saved": "External Agent settings saved",
+		"enable": "Use the External Agent",
+		"program": "Agent",
+		"minutes": "Time limit for one scan (minutes)",
+		"minutesError": "Enter a whole number from 5 to 60.",
+		"notInstalled": "No agent container is set up on this server. See “External Agent” in the deployment guide.",
+		"notRunning": "Not connected:",
+		"connected": "Connected, version {{version}}",
+		"signedIn": "Signed in",
+		"signedOut": "Not signed in",
+		"refresh": "Check again",
+		"signInTitle": "How to sign in",
+		"signIn": "IAUT never sees your login. On the server, open a terminal in the IAUT folder, run this command and follow the link it shows. Then check again here.",
+		"terms": "Read {{provider}}'s terms",
+		"devices": "The agent cannot reach your devices or home network. In chat it can only propose device actions, which follow each input's AI security and your approval.",
+		"houseHint": "Works on a whole scan by itself. Without a scan, and for photos and connecting rooms, the server's default house model is used.",
+		"claude-code": {
+			"name": "Claude Code",
+			"responsibility": "Claude Code uses your own Claude plan, for your own use only. You sign in to it yourself, outside IAUT, and you are responsible for how it is used, including not letting anyone else use your IAUT account.",
+			"privacy": "What you ask it is sent to Anthropic under your plan's privacy settings. In chat, that includes recent messages, your saved AI preferences, the server's date, time and time zone, and the names, zones and states of the devices you can access.",
+			"scanPrivacy": "The scan is opened in a closed workspace on your server and deleted when the task ends. Whatever the agent reads from it is sent to Anthropic, including photos of your home on its surfaces, your description and the layout.",
+			"usage": "It counts toward your Claude plan's limits. A scan can take from several minutes to an hour, and stopping does not give back what was already used.",
+			"chatWarning": "Claude Code sends this chat to Anthropic, using your own Claude plan: your message, recent messages, your saved AI preferences, the server's date, time and time zone, and the names, zones and states of the devices you can access. Continue? This approval does not approve device commands."
+		}
 	},
 	"appSettings": {
 		"title": "App settings",

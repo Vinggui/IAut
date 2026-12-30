@@ -102,6 +102,9 @@ func (s *Server) generateAI(ctx context.Context, cfg ai.Config, prompt string) (
 	default:
 		return "", errors.New("AI is busy; try again after the current requests finish")
 	}
+	if external, ok := ctx.Value(externalAgentKey{}).(*externalAgent); ok && !ai.ReasoningFor(ctx).LocalOnly {
+		return external.chat(ctx, prompt)
+	}
 	return s.aiModel().Generate(ctx, cfg, prompt)
 }
 

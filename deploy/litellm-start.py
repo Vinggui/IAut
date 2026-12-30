@@ -43,6 +43,8 @@ def configuration(env):
         models.append({"model_name": name, "litellm_params": {
             "model": "ollama_chat/" + name, "api_base": base, "num_ctx": 32768, "keep_alive": "10m"}})
     for name in names(env.get("IAUT_EXTERNAL_MODELS", "")):
+        if not env.get("IAUT_EXTERNAL_API_KEY", "") and not env.get("IAUT_EXTERNAL_API_BASE", ""):
+            continue  # external AI needs a key
         params = {"model": name, "api_key": "os.environ/IAUT_EXTERNAL_API_KEY"}
         if env.get("IAUT_EXTERNAL_API_BASE", ""):
             params["api_base"] = env["IAUT_EXTERNAL_API_BASE"]

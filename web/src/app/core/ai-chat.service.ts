@@ -294,7 +294,8 @@ export class AiChatService {
     try {
       const reply = await this.reasoningRequests.post<AiReply>('/api/v1/ai/chat', {
         ...body, language: this.language, ...(model ? { model: model.id } : {}), ...(this.models.hasConsent(model) ? { externalConsent: true } : {}),
-      }, () => generation === this.generation, { externalApproved: () => this.models.setConsent(model, true) });
+      }, () => generation === this.generation, { externalApproved: () => this.models.setConsent(model, true),
+        ...(model?.externalAgent ? { externalWarning: { key: `agent.${model.externalAgent}.chatWarning` } } : {}) });
       if (generation !== this.generation) return;
       if (reply.language) this.language = reply.language;
       if ('message' in body) this.remember('user', body.message);

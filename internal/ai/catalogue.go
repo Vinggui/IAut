@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// ExternalAgentModel is the reserved model ID of the main account's own agent. Only requests that check
+// the account may use it; everything here treats it as unavailable.
+const ExternalAgentModel = "external-agent"
+
 // ErrModelUnavailable reports an explicitly selected model the endpoint does not offer.
 var ErrModelUnavailable = errors.New("The selected model is not available from the configured AI endpoint")
 
@@ -23,8 +27,10 @@ type ModelInfo struct {
 	Label    string `json:"label"`
 	External bool   `json:"external"`
 	// Agent names the provider when the model can also work on uploaded files in its sandbox.
-	Agent    string `json:"agent,omitempty"`
-	upstream string // the name used by that provider
+	Agent string `json:"agent,omitempty"`
+	// ExternalAgent names the main account's own agent, which this package never calls.
+	ExternalAgent string `json:"externalAgent,omitempty"`
+	upstream      string // the name used by that provider
 }
 
 // notChatModel hides provider models that cannot answer a chat request.
@@ -60,6 +66,9 @@ func (m Model) Models(ctx context.Context, c Config) ([]ModelInfo, error) {
 			}
 		}
 		return models, nil
+	}
+	if err := c.checkProviderKey(); err != nil {
+		return nil, err
 	}
 	ids, err := m.modelIDs(ctx, c.Provider.Endpoint, c.Provider.APIKey)
 	if err != nil {

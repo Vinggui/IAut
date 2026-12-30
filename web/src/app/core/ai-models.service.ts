@@ -6,6 +6,8 @@ import { AuthService } from '../service/auth.service';
 export interface AiModel { id: string; label: string; external: boolean;
   /** Set when the provider can also run code on uploaded files. */
   agent?: 'openai' | 'anthropic';
+  /** Set for the main account's External Agent, which chats and takes whole scans, but no single house steps. */
+  externalAgent?: string;
 }
 interface AiCatalogue { models: AiModel[]; default: string; houseDefault: string; automatic: boolean; }
 
@@ -22,9 +24,14 @@ export class AiModelsService {
   private readonly approved = signal<string[]>([]);
   private generation = 0;
   readonly models = computed(() => this.catalogue().models);
+  /** Models that can be a default for every account. */
+  readonly shared = computed(() => this.models().filter((model) => !model.externalAgent));
   readonly automatic = computed(() => this.catalogue().automatic);
   readonly chat = computed(() => this.resolve(this.picked().chat, this.catalogue().default));
   readonly house = computed(() => this.resolve(this.picked().house, this.catalogue().houseDefault));
+
+  /** What answers single house steps: the External Agent leaves those to the server's default. */
+  readonly houseStep = computed(() => this.house()?.externalAgent ? this.shared().find((model) => model.id === this.catalogue().houseDefault) : this.house());
 
   async load(): Promise<void> {
     const generation = ++this.generation;
@@ -48,6 +55,11 @@ export class AiModelsService {
   pick(use: 'chat' | 'house', id: string): void {
     this.picked.update((picked) => ({ ...picked, [use]: id }));
     try { localStorage.setItem(this.key(use), id); } catch { /* preference is optional */ }
+  }
+
+  /** Tells apart local models, external models with an API key, and the External Agent. */
+  placeKey(model: AiModel): string {
+    return model.externalAgent ? 'agent.title' : model.external ? 'ai.modelExternal' : 'ai.modelLocal';
   }
 
   hasConsent(model: AiModel | undefined): boolean {

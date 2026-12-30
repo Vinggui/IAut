@@ -67,6 +67,17 @@ type Routing struct {
 	Managed       bool   `json:"managed"` // set by the deployment, not by saved settings
 }
 
+// ErrProviderKey keeps external AI unavailable until an administrator has entered an API key.
+var ErrProviderKey = errors.New("External AI needs an API key")
+
+func (c Config) checkProviderKey() error {
+	u, err := url.Parse(c.Provider.Endpoint)
+	if c.Provider.APIKey == "" && (err != nil || !localHost(u.Hostname())) {
+		return ErrProviderKey
+	}
+	return nil
+}
+
 type Messaging struct {
 	TelegramEnabled          bool   `json:"telegramEnabled"`
 	TelegramToken            string `json:"telegramToken,omitempty"`

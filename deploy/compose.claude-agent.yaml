@@ -1,0 +1,63 @@
+# Claude Code as IAUT's External Agent, for the main account and its owner's own Claude plan. See deploy/README.md.
+# Its owner signs in once: deploy/generated/compose.sh exec claude-agent claude auth login
+services:
+  claude-agent:
+    image: iaut/claude-agent:local
+    build:
+      context: ./claude-agent
+    restart: unless-stopped
+    init: false
+    environment:
+      AGENT_KEY: "${IAUT_AGENT_KEY:-}"
+      HTTPS_PROXY: http://claude-gate:3128
+      HTTP_PROXY: http://claude-gate:3128
+      NO_PROXY: localhost,127.0.0.1
+    networks: [claude-inner]
+    volumes:
+      - claude-login:/claude
+      - claude-work:/work
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+      - /home/agent/.cache:uid=10001,gid=10001
+    cap_drop: [ALL]
+    # Claude Code's own command sandbox needs user namespaces, which Docker's default profile blocks.
+    # Compose resolves this path from the main folder, where it is run.
+    security_opt: ["no-new-privileges:true", "seccomp=./deploy/claude-agent/seccomp.json"]
+    pids_limit: 512
+    mem_limit: 8g
+    cpus: 8
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    stop_grace_period: 10s
+
+  claude-gate:
+    image: iaut/claude-agent:local
+    restart: unless-stopped
+    command: ["/opt/claude-agent/gate.py"]
+    depends_on: [claude-agent]
+    networks: [claude-inner, claude-outer, agent-link]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+
+networks:
+  # No route to the host, the home network or the internet; only claude-gate joins both.
+  claude-inner:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  claude-outer:
+  # IAUT joins this one, to reach the gate.
+  agent-link:
+    internal: true
+
+volumes:
+  claude-login:
+  claude-work:

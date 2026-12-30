@@ -32,6 +32,8 @@ func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
 	s.mux.HandleFunc("GET /api/v1/ai/models", s.aiMember(s.aiModels))
+	s.mux.HandleFunc("GET /api/v1/ai/agent", s.mainAccount(s.getAgent))
+	s.mux.HandleFunc("PUT /api/v1/ai/agent", s.mainAccount(s.putAgent))
 	s.mux.HandleFunc("POST /api/v1/ai/chat", s.aiMember(s.aiChat))
 	s.mux.HandleFunc("GET /api/v1/me/ai-memory", s.aiMember(s.getAIMemory))
 	s.mux.HandleFunc("PUT /api/v1/me/ai-memory", s.aiMember(s.putAIMemory))
@@ -74,7 +76,7 @@ func (s *Server) aiStatus(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 }
 
 // aiModels lists selectable models by name and location, never endpoints or keys.
-func (s *Server) aiModels(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+func (s *Server) aiModels(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	cfg, err := s.loadAI(r.Context())
 	if err != nil {
 		fail(w, 500, "could not load AI settings")
@@ -129,6 +131,10 @@ func (s *Server) aiModels(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 	}
 	if house == "" {
 		house = chosen
+	}
+	// Listed after choosing the defaults, which every account and Telegram share.
+	if external, _, err := s.externalAgent(r.Context(), p); err == nil {
+		models = append(models, external.model())
 	}
 	write(w, 200, map[string]any{"models": models, "default": chosen, "houseDefault": house, "automatic": automatic})
 }
@@ -325,6 +331,19 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 	if len(in.Model) > 400 || in.Model != "" && in.Reasoning != "" {
 		fail(w, 400, "choose a valid model or a reasoning tier, not both")
 		return
+	}
+	if in.Model == ai.ExternalAgentModel {
+		external, status, err := s.externalAgent(r.Context(), p)
+		if err == nil && !in.ExternalConsent {
+			status, err = 422, ai.ErrReasoningConsent
+		}
+		if err != nil {
+			fail(w, status, err.Error())
+			return
+		}
+		// Anything that must stay on a local model, such as rule drafts, falls back to the usual ones.
+		in.Model = ""
+		r = r.WithContext(context.WithValue(r.Context(), externalAgentKey{}, external))
 	}
 	r = r.WithContext(ai.WithReasoning(r.Context(), ai.Reasoning{Model: in.Model, Tier: in.Reasoning, TierRequested: in.Reasoning != "", AllowLightFallback: in.AllowLightFallback, ExternalConsent: in.ExternalConsent}))
 	if in.Language != nil {

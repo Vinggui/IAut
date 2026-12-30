@@ -62,6 +62,7 @@ The last four add choices to IAUT's model selectors. `IAUT_LOCAL_MODELS` is a co
 of installed Ollama tags. `IAUT_EXTERNAL_MODELS` lists provider-prefixed LiteLLM names, such as
 `openai/<model>,openai/<other-model>`, that share one API key; the address is only needed for a
 custom provider. The key reaches only the proxy.
+Without a key (or a custom address) these models are not offered. The key serves every administrator and regular user.
 
 `IAUT_OLLAMA_API_BASE` must be reachable from the proxy; a host Ollama relay may
 instead require `http://host.docker.internal:11435`. For local heavy, set
@@ -125,6 +126,44 @@ The 3D house's **Passthrough** method uploads a scan to OpenAI or Claude through
 proxy configuration allows this for their keys. In your own LiteLLM, set `use_in_pass_through: true` in the
 model's `litellm_params`, or define `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. With several keys for one
 provider, LiteLLM uses the first one marked this way for every passthrough request.
+
+### External Agent
+
+The External Agent is an agent program that IAUT calls directly, without LiteLLM, for the **main account only**. Claude
+Code is the one available now. It uses that person's own Claude plan, for their own use. They sign in to Claude Code
+themselves, outside IAUT, and are responsible for how it is used, including not letting anyone else use their IAUT
+account. Read [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) first.
+
+Include the container from `compose.override.yaml`:
+
+```yaml
+include:
+  - deploy/compose.claude-agent.yaml
+services:
+  iaut:
+    environment:
+      IAUT_AGENT_URL: http://claude-gate:8090
+      IAUT_AGENT_KEY: "${IAUT_AGENT_KEY:-}"
+    networks: [default, agent-link]
+```
+
+Put a random `IAUT_AGENT_KEY` of at least 24 characters in the private environment file; the container accepts only
+requests with it. After starting the containers, sign in with Claude Code's own login, which only its container stores:
+
+```bash
+deploy/generated/compose.sh exec claude-agent claude auth login
+```
+
+Then turn it on under **AI assistant > External Agent**, which also shows the connection and sign-in state. It appears
+as a model in the main account's web chat and 3D house. IAUT refuses every other account, including other
+administrators. Telegram, rules and step-by-step house analysis do not use it. Other accounts use external AI through
+models with an API key.
+
+In chat it receives what any external model does, after the same confirmation, and can only propose device actions,
+which follow IAUT's security levels and approvals. A scan gets its own folder, deleted afterwards. The agent can run
+commands and read files there, but its commands have no network and cannot read the login. The container reaches only
+Anthropic, through `claude-gate`: not the internet, the host, the home network or devices. To sign out, run
+`claude auth logout` in the container.
 
 IAUT shows the underlying model name of the `light` and `heavy` aliases, and every other chat model
 by its LiteLLM name. Speech, embedding and image models are not offered. Availability checks do not

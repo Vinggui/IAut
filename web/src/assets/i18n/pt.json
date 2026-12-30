@@ -171,7 +171,36 @@
 		"modelAutomatic": "Automático: leve para tarefas rápidas, intenso para as complexas",
 		"modelFirst": "Primeiro modelo local",
 		"modelLocal": "Local",
-		"modelExternal": "Externo"
+		"modelExternal": "API externa"
+	},
+	"agent": {
+		"title": "Agente externo",
+		"subtitle": "Um programa agente em que você entra com seu próprio plano. Somente a sua conta pode vê-lo e usá-lo, no chat e nos escaneamentos da casa 3D.",
+		"loadFailed": "Não foi possível carregar as configurações do agente externo.",
+		"saved": "Configurações do agente externo salvas",
+		"enable": "Usar o agente externo",
+		"program": "Agente",
+		"minutes": "Tempo limite de um escaneamento (minutos)",
+		"minutesError": "Digite um número inteiro de 5 a 60.",
+		"notInstalled": "Nenhum contêiner de agente está configurado neste servidor. Consulte “External Agent” no guia de instalação.",
+		"notRunning": "Não conectado:",
+		"connected": "Conectado, versão {{version}}",
+		"signedIn": "Sessão iniciada",
+		"signedOut": "Sessão não iniciada",
+		"refresh": "Verificar novamente",
+		"signInTitle": "Como entrar",
+		"signIn": "O IAUT nunca vê seu login. No servidor, abra um terminal na pasta do IAUT, execute este comando e siga o link exibido. Depois, verifique novamente aqui.",
+		"terms": "Leia os termos da {{provider}}",
+		"devices": "O agente não tem acesso aos seus dispositivos nem à rede da casa. No chat, ele só pode propor ações, que seguem a segurança de IA de cada entrada e a sua aprovação.",
+		"houseHint": "Trabalha sozinho em um escaneamento completo. Sem escaneamento, e para fotos e conexão de cômodos, é usado o modelo padrão da casa no servidor.",
+		"claude-code": {
+			"name": "Claude Code",
+			"responsibility": "O Claude Code usa o seu próprio plano Claude, somente para uso próprio. Você entra nele por conta própria, fora do IAUT, e é responsável pelo uso, inclusive por não deixar outra pessoa usar sua conta do IAUT.",
+			"privacy": "O que você pede é enviado à Anthropic conforme as configurações de privacidade do seu plano. No chat, isso inclui mensagens recentes, suas preferências de IA salvas, a data, a hora e o fuso horário do servidor e os nomes, zonas e estados dos dispositivos que você pode acessar.",
+			"scanPrivacy": "O escaneamento é aberto em um espaço de trabalho fechado no seu servidor e apagado ao fim da tarefa. O que o agente lê dele é enviado à Anthropic, incluindo fotos da sua casa nas superfícies, sua descrição e o layout.",
+			"usage": "Conta para os limites do seu plano Claude. Um escaneamento pode levar de alguns minutos a uma hora, e parar não devolve o que já foi usado.",
+			"chatWarning": "O Claude Code envia este chat à Anthropic, usando o seu próprio plano Claude: sua mensagem, mensagens recentes, suas preferências de IA salvas, a data, a hora e o fuso horário do servidor e os nomes, zonas e estados dos dispositivos que você pode acessar. Continuar? Esta aprovação não autoriza comandos de dispositivos."
+		}
 	},
 	"appSettings": {
 		"title": "Configurações do aplicativo",

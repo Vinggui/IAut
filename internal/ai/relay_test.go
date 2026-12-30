@@ -172,7 +172,7 @@ func TestRelayOnlyReachesHostedAgents(t *testing.T) {
 	}
 	for endpoint, agent := range map[string]string{"https://api.openai.com/v1": AgentOpenAI, "https://api.anthropic.com/v1/": AgentAnthropic,
 		"http://api.openai.com/v1": "", "https://api.openai.com.example/v1": "", "https://llm.example/v1": ""} {
-		target, err := (Model{}).RelayTarget(context.Background(), Config{Mode: ModeExternal, Provider: Provider{Endpoint: endpoint}}, "m")
+		target, err := (Model{}).RelayTarget(context.Background(), Config{Mode: ModeExternal, Provider: Provider{Endpoint: endpoint, APIKey: "k"}}, "m")
 		if target.Agent != agent || (agent == "") != errors.Is(err, ErrNoHostedAgent) {
 			t.Errorf("%s: %q %v", endpoint, target.Agent, err)
 		}

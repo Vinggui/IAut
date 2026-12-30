@@ -241,16 +241,22 @@ export class House3dService {
 
   async pass(stage: 'geometry' | 'objects', message: string, layout: HouseLayout, images: string[], externalConsent: boolean,
     isCurrent: () => boolean, walkthrough: string, frameTimes: number[], narration: HouseNarration[], reviewFrames: boolean): Promise<HouseFrameReview> {
-    const body = { stage, message, layout, images, externalConsent, walkthrough, frameTimes, narration, reviewFrames, model: this.models.house()?.id ?? '' };
+    const body = { stage, message, layout, images, externalConsent, walkthrough, frameTimes, narration, reviewFrames, model: this.stepModel() };
     if (reviewFrames) return this.reasoningRequests.post<HouseFrameReview>('/api/v1/house3d/proposal', body, isCurrent);
     const proposed = await this.reasoningRequests.post<HouseLayout>('/api/v1/house3d/proposal', body, isCurrent);
     return { layout: proposed, revisit: [] };
   }
 
+  /** The External Agent takes whole scans; single steps then use the server's default house model. */
+  private stepModel(): string {
+    const model = this.models.house();
+    return model?.externalAgent ? '' : model?.id ?? '';
+  }
+
   /** One reasoning step: the model studies the evidence and answers with inspections or a layout. */
   agentStep(request: HouseAgentRequest, isCurrent: () => boolean, signal: AbortSignal): Promise<HouseAgentReply> {
     return this.reasoningRequests.post<HouseAgentReply>('/api/v1/house3d/agent',
-      { ...request, model: this.models.house()?.id ?? '' }, isCurrent, { signal });
+      { ...request, model: this.stepModel() }, isCurrent, { signal });
   }
 
   /** Lets an external agent work on the scan file itself. Stopping also ends the paid job. */
@@ -285,7 +291,7 @@ export class House3dService {
   connect(message: string, house: HouseLayout, added: HouseLayout, images: HouseAgentImage[], externalConsent: boolean,
     isCurrent: () => boolean, signal: AbortSignal): Promise<{ options: HouseConnection[]; question: string }> {
     return this.reasoningRequests.post('/api/v1/house3d/connect',
-      { message, house, added, images, externalConsent, model: this.models.house()?.id ?? '' }, isCurrent, { signal });
+      { message, house, added, images, externalConsent, model: this.stepModel() }, isCurrent, { signal });
   }
 
   failure(error: unknown): string {

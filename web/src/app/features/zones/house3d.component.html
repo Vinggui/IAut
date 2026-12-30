@@ -218,7 +218,7 @@
               <mat-label>{{ 'ai.model' | translate }}</mat-label>
               <mat-select [value]="models.house()?.id" (selectionChange)="pickModel($event.value)" [disabled]="generating()" data-testid="house3d-model">
                 @for (model of models.models(); track model.id) {
-                  <mat-option [value]="model.id">{{ model.label }} · {{ (model.external ? 'ai.modelExternal' : 'ai.modelLocal') | translate }}</mat-option>
+                  <mat-option [value]="model.id">{{ model.label }} · {{ models.placeKey(model) | translate }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
@@ -243,8 +243,8 @@
           </mat-form-field>
           }
         </div>
-        <p>{{ (relaying() ? 'house3d.relayHint' : 'house3d.modelHint') | translate: { provider: agentName() } }}</p>
-        @if (external() && !models.house()?.agent && scans().length) { <p data-testid="house3d-relay-unavailable">{{ 'house3d.relayUnavailable' | translate }}</p> }
+        <p>{{ (models.house()?.externalAgent ? 'agent.houseHint' : relaying() ? 'house3d.relayHint' : 'house3d.modelHint') | translate: { provider: agentName() } }}</p>
+        @if (external() && !models.house()?.agent && !models.house()?.externalAgent && scans().length) { <p data-testid="house3d-relay-unavailable">{{ 'house3d.relayUnavailable' | translate }}</p> }
         @if (scans().length > 1) {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ 'house3d.analysisTarget' | translate }}</mat-label>
@@ -261,9 +261,15 @@
           <div class="relay-notice" role="note" data-testid="house3d-relay-notice">
             <p><mat-icon aria-hidden="true">warning</mat-icon><strong>{{ 'house3d.relayTitle' | translate: { provider: agentName() } }}</strong></p>
             <ul>
-              <li>{{ 'house3d.relayPrivacy' | translate: { provider: agentName() } }}</li>
-              <li>{{ 'house3d.relayRetention' | translate: { provider: agentName() } }}</li>
-              <li>{{ 'house3d.relayCost' | translate }}</li>
+              @if (models.house()?.externalAgent; as agent) {
+                <li data-testid="house3d-agent-notice">{{ 'agent.' + agent + '.responsibility' | translate }}</li>
+                <li>{{ 'agent.' + agent + '.scanPrivacy' | translate }}</li>
+                <li>{{ 'agent.' + agent + '.usage' | translate }}</li>
+              } @else {
+                <li>{{ 'house3d.relayPrivacy' | translate: { provider: agentName() } }}</li>
+                <li>{{ 'house3d.relayRetention' | translate: { provider: agentName() } }}</li>
+                <li>{{ 'house3d.relayCost' | translate }}</li>
+              }
               <li>{{ 'house3d.relayQuality' | translate }}</li>
             </ul>
             <mat-checkbox [checked]="relayConsent()" (change)="relayConsent.set($event.checked)" [disabled]="generating()" data-testid="house3d-relay-consent">

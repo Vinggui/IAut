@@ -79,8 +79,8 @@
                 <mat-label>{{ 'ai.defaultModel' | translate }}</mat-label>
                 <mat-select formControlName="routeModel" data-testid="ai-default-model">
                   <mat-option value="">{{ (models.automatic() ? 'ai.modelAutomatic' : 'ai.modelFirst') | translate }}</mat-option>
-                  @for (model of savedConnection() ? models.models() : []; track model.id) {
-                    <mat-option [value]="model.id">{{ model.label }} · {{ (model.external ? 'ai.modelExternal' : 'ai.modelLocal') | translate }}</mat-option>
+                  @for (model of savedConnection() ? models.shared() : []; track model.id) {
+                    <mat-option [value]="model.id">{{ model.label }} · {{ models.placeKey(model) | translate }}</mat-option>
                   }
                 </mat-select>
               </mat-form-field>
@@ -93,7 +93,7 @@
             <p class="hint wide">{{ 'ai.defaultModelHint' | translate }}</p>
           }
           <mat-autocomplete #available>
-            @for (model of savedConnection() ? models.models() : []; track model.id) {
+            @for (model of savedConnection() ? models.shared() : []; track model.id) {
               <mat-option [value]="model.id">{{ model.label }}</mat-option>
             }
           </mat-autocomplete>
@@ -166,6 +166,8 @@
         </button>
       </mat-card-actions>
     </mat-card>
+
+    <app-external-agent />
 
     @if (mode() !== 'disabled' && form.controls.telegramEnabled.value) {
       <mat-card appearance="outlined" data-testid="ai-voice-setup">

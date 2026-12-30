@@ -193,7 +193,9 @@ out the illustration on its own. It needs a separate confirmation each time it i
 
 One job runs at a time, for scans up to 400 MiB. It stops if the page has been closed for five minutes.
 Other providers and OpenAI-compatible servers do not offer the required file sandbox. See
-[deploy/README.md](deploy/README.md#litellm-models) for LiteLLM.
+[deploy/README.md](deploy/README.md#litellm-models) for LiteLLM. The main account can instead use an
+[External Agent](deploy/README.md#external-agent), such as Claude Code, which works on the scan in a closed container
+on the IAUT server and sends its provider what it reads.
 
 **Something new in a room?** adds items from up to three photos of a selected room. The model matches
 the photos to the illustration and adds what is missing. The server only accepts new objects in that

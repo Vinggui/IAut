@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,9 @@ type houseRelay struct {
 	err      string
 	leftover bool
 }
+
+// relayRunner is a provider's hosted agent or the main account's external agent.
+type relayRunner func(ctx context.Context, task ai.RelayTask, progress func(stage string, runs int)) (ai.RelayResult, error)
 
 type houseRelays struct {
 	mu      sync.Mutex
@@ -118,17 +122,32 @@ func (s *Server) startHouseRelay(w http.ResponseWriter, r *http.Request, p *auth
 		fail(w, 500, "could not load AI settings")
 		return
 	}
-	model := s.aiModel()
-	// Turns are long and streamed; the job has its own deadline.
-	model.Client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	target, err := model.RelayTarget(r.Context(), cfg, in.Model)
-	if err != nil {
-		status := 502
-		if errors.Is(err, ai.ErrNoHostedAgent) || errors.Is(err, ai.ErrModelUnavailable) || errors.Is(err, ai.ErrDisabled) {
-			status = 409
+	var run relayRunner
+	limit, agentName := houseRelayTime, ""
+	if in.Model == ai.ExternalAgentModel {
+		external, status, err := s.externalAgent(r.Context(), p)
+		if err == nil && cfg.Mode == ai.ModeDisabled {
+			status, err = 409, ai.ErrDisabled
 		}
-		fail(w, status, err.Error())
-		return
+		if err != nil {
+			fail(w, status, err.Error())
+			return
+		}
+		run, limit, agentName = external.Run, external.limit(), external.kind.ID
+	} else {
+		model := s.aiModel()
+		// Turns are long and streamed; the job has its own deadline.
+		model.Client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		target, err := model.RelayTarget(r.Context(), cfg, in.Model)
+		if err != nil {
+			status := 502
+			if errors.Is(err, ai.ErrNoHostedAgent) || errors.Is(err, ai.ErrModelUnavailable) || errors.Is(err, ai.ErrDisabled) || errors.Is(err, ai.ErrProviderKey) {
+				status = 409
+			}
+			fail(w, status, err.Error())
+			return
+		}
+		run, agentName = target.Run, target.Agent
 	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -142,7 +161,7 @@ func (s *Server) startHouseRelay(w http.ResponseWriter, r *http.Request, p *auth
 	}
 	in.Images = nil
 	now := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), houseRelayTime)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	job := &houseRelay{id: hex.EncodeToString(random[:]), owner: p.User.ID, cancel: cancel, finished: make(chan struct{}),
 		started: now, seen: now, stage: "preparing", in: in.houseAgentIn}
 
@@ -156,12 +175,12 @@ func (s *Server) startHouseRelay(w http.ResponseWriter, r *http.Request, p *auth
 	s.houseRelays.current = job
 	s.houseRelays.mu.Unlock()
 
-	s.st.Audit(r.Context(), p.User.ID, "house3d.passthrough", in.ScanID, target.Agent+"/"+trimText(in.Model, 100))
+	s.st.Audit(r.Context(), p.User.ID, "house3d.passthrough", in.ScanID, agentName+"/"+trimText(in.Model, 100))
 	go s.watchHouseRelay(ctx, job)
 	go func() {
 		defer close(job.finished)
 		defer cancel()
-		result, err := s.runHouseRelay(ctx, target, in.ScanID, in.Transform, ai.RelayTask{Prompt: prompt, Images: images, Name: "scan.zip"}, job.progress)
+		result, err := s.runHouseRelay(ctx, run, in.ScanID, in.Transform, ai.RelayTask{Prompt: prompt, Images: images, Name: "scan.zip"}, job.progress)
 		job.mu.Lock()
 		defer job.mu.Unlock()
 		job.done, job.reply, job.leftover = true, result.Text, result.Leftover
@@ -311,8 +330,10 @@ func validScanTransform(m []float64) bool {
 		near(m[15], 1) && near(m[0], m[10]) && near(m[2], -m[8]) && near(math.Hypot(m[0], m[2]), 1) && near(m[5], 1)
 }
 
-// relayAnswer finds the answer object, because agents may add words or other JSON around it.
-func relayAnswer(text string) string {
+func relayAnswer(text string) string { return findAnswer(text, "layout", "rooms") }
+
+// findAnswer finds the JSON object with one of the keys, because agents may add words or other JSON around it.
+func findAnswer(text string, keys ...string) string {
 	for at := 0; at < len(text); {
 		next := strings.IndexByte(text[at:], '{')
 		if next < 0 {
@@ -325,11 +346,8 @@ func relayAnswer(text string) string {
 			at++
 			continue
 		}
-		var answer struct {
-			Layout json.RawMessage `json:"layout"`
-			Rooms  json.RawMessage `json:"rooms"`
-		}
-		if json.Unmarshal(raw, &answer) == nil && (answer.Layout != nil || answer.Rooms != nil) {
+		var answer map[string]json.RawMessage
+		if json.Unmarshal(raw, &answer) == nil && slices.ContainsFunc(keys, func(key string) bool { return answer[key] != nil }) {
 			return string(raw)
 		}
 		at += len(raw)
@@ -337,7 +355,7 @@ func relayAnswer(text string) string {
 	return text
 }
 
-func (s *Server) runHouseRelay(ctx context.Context, target ai.RelayTarget, scanID string, transform []float64, task ai.RelayTask, progress func(string, int)) (ai.RelayResult, error) {
+func (s *Server) runHouseRelay(ctx context.Context, run relayRunner, scanID string, transform []float64, task ai.RelayTask, progress func(string, int)) (ai.RelayResult, error) {
 	source, err := os.Open(filepath.Join(s.houseMediaDir, scanID, "content"))
 	if err != nil {
 		return ai.RelayResult{}, errors.New("could not read the scan")
@@ -361,7 +379,7 @@ func (s *Server) runHouseRelay(ctx context.Context, target ai.RelayTarget, scanI
 		return ai.RelayResult{}, errors.New("could not prepare the scan")
 	}
 	task.File = archive
-	return target.Run(ctx, task, progress)
+	return run(ctx, task, progress)
 }
 
 func packHouseScan(out io.Writer, source io.ReadSeeker, transform []float64) error {

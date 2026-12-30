@@ -19,6 +19,7 @@ import { AiAutonomy, AiConfig, AiLocalKind, AiMode } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 import { AiChatService } from '../../core/ai-chat.service';
+import { ExternalAgentComponent } from './external-agent.component';
 import { GpuHistoryComponent } from './gpu-history.component';
 
 @Component({
@@ -39,6 +40,7 @@ import { GpuHistoryComponent } from './gpu-history.component';
     SkeletonComponent,
     TelegramLinkComponent,
     GpuHistoryComponent,
+    ExternalAgentComponent,
   ],
   templateUrl: './ai.component.html',
   styleUrl: './ai.component.scss',

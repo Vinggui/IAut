@@ -98,13 +98,13 @@ import { AiChatService } from '../core/ai-chat.service';
         @if (!chat.ruleEditorActive()) {
           @if (chat.models.chat(); as model) {
             <div class="model-control" [class.external]="model.external">
-              <mat-icon aria-hidden="true">{{ model.external ? 'cloud' : 'home' }}</mat-icon>
+              <mat-icon aria-hidden="true">{{ model.externalAgent ? 'smart_toy' : model.external ? 'cloud' : 'home' }}</mat-icon>
               <mat-select [value]="model.id" (selectionChange)="chat.models.pick('chat', $event.value)" panelWidth=""
                 [disabled]="chat.sending() || !!chat.pending()" [aria-label]="('ai.model' | translate) + ': ' + model.label"
                 [title]="model.label" data-testid="ai-model">
                 <mat-select-trigger>{{ model.label }}</mat-select-trigger>
                 @for (option of chat.models.models(); track option.id) {
-                  <mat-option [value]="option.id">{{ option.label }} · {{ (option.external ? 'ai.modelExternal' : 'ai.modelLocal') | translate }}</mat-option>
+                  <mat-option [value]="option.id">{{ option.label }} · {{ chat.models.placeKey(option) | translate }}</mat-option>
                 }
               </mat-select>
             </div>

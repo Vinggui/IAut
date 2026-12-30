@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "allow": ["Bash", "Read(//work/**)", "Glob", "Grep", "Agent"],
+    "deny": ["Read(//claude/**)", "Edit(//claude/**)", "Read(//proc/**)", "WebFetch", "WebSearch", "mcp__*"]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "enableWeakerNestedSandbox": false,
+    "filesystem": { "denyRead": ["/claude"] },
+    "network": { "allowedDomains": [], "strictAllowlist": true }
+  }
+}

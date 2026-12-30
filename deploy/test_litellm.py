@@ -35,6 +35,10 @@ class LiteLLMTests(unittest.TestCase):
         self.assertEqual(config["model_list"][2]["litellm_params"], {"model": "openai/gpt", "api_key": "os.environ/IAUT_EXTERNAL_API_KEY", "use_in_pass_through": True})
         self.assertNotIn("secret", str(config))
 
+    def test_external_models_need_a_key(self):
+        config = module.configuration({"IAUT_EXTERNAL_MODELS": "openai/gpt"})
+        self.assertEqual([m["model_name"] for m in config["model_list"]], ["light"])
+
     def test_passthrough_never_sends_a_key_to_another_provider(self):
         def heavy(model, base=""):
             return module.configuration({"IAUT_HEAVY_MODEL": model, "IAUT_HEAVY_EXTERNAL": "true", "IAUT_HEAVY_API_BASE": base})["model_list"][1]["litellm_params"]
