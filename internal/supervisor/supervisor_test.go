@@ -705,6 +705,64 @@ func TestBackupAll(t *testing.T) {
 	}
 }
 
+type backupExternalDriver struct {
+	driverv1.DriverServer
+	link bool
+	dir  atomic.Value
+}
+
+func (d *backupExternalDriver) PrepareBackup(_ context.Context, r *driverv1.PrepareBackupRequest) (*driverv1.PrepareBackupResponse, error) {
+	d.dir.Store(r.GetTargetDir())
+	err := os.WriteFile(filepath.Join(r.GetTargetDir(), "state"), []byte("saved"), 0o600)
+	if d.link {
+		err = os.Symlink("/etc/hostname", filepath.Join(r.GetTargetDir(), "link"))
+	}
+	return &driverv1.PrepareBackupResponse{Ok: err == nil}, nil
+}
+
+func TestExternalBackupIsCollectedFromDriverDataDir(t *testing.T) {
+	for _, link := range []bool{false, true} {
+		s := newSup(t, nil)
+		socket := filepath.Join(s.opts.RuntimeDir, "backup.sock")
+		listener, err := net.Listen("unix", socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := grpc.NewServer()
+		driver := &backupExternalDriver{DriverServer: dummydriver.New(), link: link}
+		driverv1.RegisterDriverServer(server, driver)
+		go server.Serve(listener)
+		defer server.Stop()
+		if err := s.Add(Spec{ID: "external", Runtime: "external", Socket: socket}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		defer s.Stop(context.Background(), "test")
+		waitState(t, s, "external", StateReady, 5*time.Second)
+		dir := t.TempDir()
+		err = s.BackupAll(context.Background(), dir)["external"]
+		if staging := driver.dir.Load().(string); filepath.Dir(staging) != filepath.Join(s.opts.DataDir, "external") {
+			t.Fatalf("staging outside the driver's data directory: %s", staging)
+		} else if _, statErr := os.Stat(staging); !os.IsNotExist(statErr) {
+			t.Fatalf("staging directory was not removed: %v", statErr)
+		}
+		if link {
+			if err == nil {
+				t.Fatal("a link in a driver backup must be refused")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "external", "state")); err != nil || string(data) != "saved" {
+			t.Fatalf("%q %v", data, err)
+		}
+	}
+}
+
 func TestAddValidation(t *testing.T) {
 	s := newSup(t, nil)
 	if err := s.Add(Spec{}); err == nil {

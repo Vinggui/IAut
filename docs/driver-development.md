@@ -271,7 +271,9 @@ reinitializing it. Report `STATUS_STARTING` from `Health` until `Init` succeeds:
 IAUT uses it to detect a sidecar that restarted and initialize it again. Mount a private socket directory and the driver's data directory
 at the same absolute paths in both containers, with matching numeric UID/GID.
 Restrict access to these mounts: the driver protocol is not authenticated.
-Mount the backup root at the same path too if the driver advertises backup.
+For a sidecar that advertises backup, IAUT passes a temporary directory inside
+that data directory to `PrepareBackup` and collects the files from it, so the
+sidecar needs no access to the backup root.
 
 The reference dummy can also run in-process:
 

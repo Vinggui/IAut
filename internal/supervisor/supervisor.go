@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/url"
@@ -266,7 +268,11 @@ func (s *Supervisor) BackupAll(ctx context.Context, dir string) map[string]error
 		s.mu.Lock()
 		m := s.drivers[st.ID]
 		s.mu.Unlock()
-		if m.spec.Runtime == "container" || m.spec.Runtime == "external" {
+		if m.spec.Runtime == "external" {
+			res[st.ID] = m.backupExternal(ctx, c, target)
+			continue
+		}
+		if m.spec.Runtime == "container" {
 			root, rootErr := filepath.Abs(s.opts.BackupRoot)
 			dest, destErr := filepath.Abs(target)
 			rel, relErr := filepath.Rel(root, dest)
@@ -291,6 +297,58 @@ func (s *Supervisor) BackupAll(ctx context.Context, dir string) map[string]error
 		}
 	}
 	return res
+}
+
+// backupExternal collects a sidecar's backup through its own data directory, the only
+// directory both sides share, so the sidecar never needs access to other backups.
+func (m *managed) backupExternal(ctx context.Context, c driverv1.DriverClient, target string) error {
+	dataDir, err := filepath.Abs(filepath.Join(m.sup.opts.DataDir, m.spec.ID))
+	if err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(dataDir, ".backup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	r, err := c.PrepareBackup(ctx, &driverv1.PrepareBackupRequest{TargetDir: staging})
+	if err != nil {
+		return err
+	}
+	if !r.GetOk() {
+		return errors.New(r.GetError())
+	}
+	root, err := os.OpenRoot(staging) // refuses links that lead outside the staging directory
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(target, name)
+		if d.IsDir() {
+			return os.MkdirAll(dest, 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("driver backup contains an unsupported file %q", name)
+		}
+		in, err := root.Open(name)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
 
 func hasCap(m *driverv1.Manifest, c driverv1.Capability) bool {
