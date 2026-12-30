@@ -132,8 +132,30 @@ username or password. IAUT opens it in a separate browser window without an
 opener or IAUT credentials. The driver is responsible for hosting, authenticating,
 securing, and applying changes from that page. It must be reachable by the
 user's browser; a loopback or LAN URL will generally not work remotely, and
-plain HTTP does not protect credentials. IAUT does not proxy or expose a
-driver's page through its remote tunnel.
+plain HTTP does not protect credentials. IAUT does not proxy this kind of page
+or expose it through its remote tunnel; use a relayed page for that.
+
+### Relayed page
+
+A driver can let administrators open its own web page through IAUT, at home and
+through the remote tunnel. Serve plain HTTP (WebSockets work too) on a Unix
+socket named `page.sock` directly in `Init.data_dir`, readable and writable by the
+IAUT kernel, and set `relayed_page` in `GetConfiguration`. **Configure** then
+shows a button that opens the page in its own window.
+
+- IAUT checks the administrator's sign-in on every request and ends open
+  WebSockets within 15 seconds of a sign-out. The page must not ask for a
+  sign-in, and nothing else should be able to reach the socket.
+- The page is served below a private, temporary path, passed as
+  `X-Forwarded-Prefix`. Use relative URLs, or build them from that header or
+  `location.pathname`; `/assets/app.js` would not reach the driver.
+- The page runs in a sandbox with an opaque origin, so it can not reach IAUT's
+  sign-in. `localStorage`, `sessionStorage` and `document.cookie` work but are
+  empty at each load; service workers, IndexedDB and HTTP cookies are not
+  available. Forms, scripts, dialogs, downloads and pop-ups are.
+- IAUT removes its credentials, cookies, `Origin`, `Referer` and client address
+  from requests, and the driver's cookies, CORS and security-policy headers from
+  responses.
 
 An optional `local_portal_port` on a configuration response adds a direct
 HTTP portal link alongside the configuration form. IAUT uses the host of the

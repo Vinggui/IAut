@@ -632,6 +632,47 @@ test('drivers: configure a driver form and open an independent driver page', asy
   await popup.close();
 });
 
+test('drivers: the relayed driver page opens in its own sandboxed window', async ({ page }, info) => {
+  const state = await mockKernel(page.context()); // the new window needs the kernel too
+  state.drivers.push({ id: 'zwave', name: 'Z-Wave', state: 'ready', restarts: 0, configurationMode: 'form' });
+  state.driverConfigs.zwave = { mode: 'form', localPortalPort: 8091, relayedPage: true, fields: [] };
+  const path = '/api/driver-page/' + 'a'.repeat(64) + '/';
+  let opened = 0;
+  await page.context().route('**/api/v1/drivers/zwave/page', (route) => {
+    opened++;
+    return route.fulfill({ status: 201, json: { path } });
+  });
+  await page.context().route('**' + path, (route) => route.fulfill({ status: 200, contentType: 'text/html',
+    body: `<p id="p"></p><script>let t; try { t = localStorage.length } catch (e) { t = e.name }
+      document.getElementById('p').textContent = origin + ' ' + t</script>` }));
+  await login(page);
+  await page.goto('/drivers');
+  await page.getByTestId('configure-zwave').click();
+  await expect(page.getByTestId('driver-portal')).toHaveCount(0);
+  const phone = info.project.name === 'phone';
+  const popupPromise = phone ? null : page.waitForEvent('popup');
+  await page.getByTestId('driver-page-open').click();
+  const view = phone ? page : await popupPromise;
+  await expect(view.frameLocator('iframe').locator('#p')).toHaveText('null SecurityError');
+  expect(new URL(view.url()).pathname).toBe('/drivers/zwave/page');
+  expect(view.url()).not.toContain('aaaa');
+  const box = await view.getByTestId('driver-page-frame').boundingBox();
+  const size = view.viewportSize() ?? await view.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(box.width).toBe(size.width);
+  expect(box.height).toBeGreaterThan(size.height - 80);
+  await view.getByTestId('driver-page-reload').click();
+  await expect.poll(() => opened).toBe(2);
+  await expect(view.frameLocator('iframe').locator('#p')).toHaveText('null SecurityError');
+  if (phone) {
+    await view.getByTestId('driver-page-close').click();
+    await expect(page.getByTestId('drivers-list')).toBeVisible();
+  } else {
+    const closed = view.waitForEvent('close');
+    await view.getByTestId('driver-page-close').click();
+    await closed;
+  }
+});
+
 test('drivers: configuration is hidden from non-admins', async ({ page }) => {
   const state = await mockKernel(page, { user: kid });
   state.drivers.push({ id: 'form', state: 'ready', restarts: 0, configurationMode: 'form' });

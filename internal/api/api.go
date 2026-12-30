@@ -45,6 +45,7 @@ type Server struct {
 	houseMediaMu      sync.Mutex
 	houseMediaDir     string
 	houseRelays       houseRelays
+	driverPages       driverPages
 	botLinks          map[string]botLink
 	aiSlots           chan struct{}
 	bootstrapSetupMu  sync.Mutex
@@ -102,6 +103,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	m.HandleFunc("GET /api/v1/drivers", s.authed(s.listDrivers))
 	m.HandleFunc("GET /api/v1/drivers/{id}/configuration", s.admin(s.getDriverConfiguration))
 	m.HandleFunc("PUT /api/v1/drivers/{id}/configuration", s.admin(s.putDriverConfiguration))
+	m.HandleFunc("POST /api/v1/drivers/{id}/page", s.admin(s.openDriverPage))
 	m.HandleFunc("GET /api/v1/audit", s.admin(s.listAudit))
 	s.registerAI()
 	s.registerGPUHistory()
@@ -182,6 +184,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 // not cookies, so allowing any origin does not expose ambient credentials.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, driverPagePrefix) {
+			s.serveDriverPage(w, r) // authorized by its private address, not by headers
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Origin") != "" {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", "*")

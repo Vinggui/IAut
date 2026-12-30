@@ -4,6 +4,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -29,6 +30,7 @@ interface Configuration {
   fields?: Field[];
   webpageUrl?: string;
   localPortalPort?: number;
+  relayedPage?: boolean;
 }
 interface FormField extends Field {
   control: FormControl<Value>;
@@ -48,7 +50,12 @@ interface FormField extends Field {
       }
       @if (config(); as c) {
         @if (c.description) { <p>{{ c.description }}</p> }
-        @if (portalUrl(); as url) {
+        @if (c.relayedPage) {
+          <p>{{ 'drivers.relayedHint' | translate }}</p>
+          <button mat-stroked-button type="button" (click)="openRelayedPage()" data-testid="driver-page-open">
+            {{ 'drivers.openPage' | translate }}
+          </button>
+        } @else if (portalUrl(); as url) {
           <p>{{ 'drivers.portalWarning' | translate }}</p>
           <a mat-stroked-button [href]="url" target="_blank" rel="noopener noreferrer" data-testid="driver-portal">
             {{ 'drivers.openPortal' | translate }}
@@ -111,6 +118,7 @@ export class DriverConfigurationDialogComponent {
   private readonly ref = inject(MatDialogRef<DriverConfigurationDialogComponent>);
   private readonly translate = inject(TranslateService);
   private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   protected readonly config = signal<Configuration | null>(null);
   protected readonly fields = signal<FormField[]>([]);
   protected readonly loading = signal(true);
@@ -156,6 +164,17 @@ export class DriverConfigurationDialogComponent {
   protected openPage(): void {
     const url = this.config()?.webpageUrl;
     if (url) window.open(url, '_blank', 'noopener,noreferrer,popup,width=1000,height=800');
+  }
+
+  /** Opens the page IAUT relays: in its own window, or in place in an installed app or on a phone. */
+  protected openRelayedPage(): void {
+    const target = this.router.createUrlTree(['/drivers', this.driver.id, 'page'], { queryParams: { name: this.driver.name || null } });
+    const url = new URL('.' + this.router.serializeUrl(target), document.baseURI).href;
+    const inPlace = matchMedia('(display-mode: standalone), (max-width: 599px)').matches;
+    if (inPlace || !window.open(url, '_blank', 'popup,width=1200,height=850')) {
+      this.ref.close();
+      void this.router.navigateByUrl(target);
+    }
   }
 
   protected async save(event: Event): Promise<void> {

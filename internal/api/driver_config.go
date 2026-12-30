@@ -40,6 +40,7 @@ type driverConfiguration struct {
 	Fields          []configurationField `json:"fields,omitempty"`
 	WebpageURL      string               `json:"webpageUrl,omitempty"`
 	LocalPortalPort uint32               `json:"localPortalPort,omitempty"`
+	RelayedPage     bool                 `json:"relayedPage,omitempty"`
 }
 
 func configurationMode(mode driverv1.Configuration_Mode) string {
@@ -106,6 +107,7 @@ func parseDriverConfiguration(in *driverv1.Configuration) (driverConfiguration, 
 		return out, errors.New("invalid local portal port")
 	}
 	out.LocalPortalPort = in.GetLocalPortalPort()
+	out.RelayedPage = in.GetRelayedPage()
 	switch in.GetMode() {
 	case driverv1.Configuration_MODE_UNSPECIFIED, driverv1.Configuration_MODE_NONE:
 		out.Mode = "none"

@@ -245,6 +245,15 @@ func (s *Supervisor) Client(id string) (driverv1.DriverClient, bool) {
 	return m.client()
 }
 
+// PageSocket is where a ready driver may serve its own page: "page.sock" in its data directory.
+func (s *Supervisor) PageSocket(id string) (string, bool) {
+	if _, ready := s.Client(id); !ready {
+		return "", false
+	}
+	path, err := filepath.Abs(filepath.Join(s.opts.DataDir, id, "page.sock"))
+	return path, err == nil
+}
+
 // Statuses lists all drivers in registration order.
 func (s *Supervisor) Statuses() []Status {
 	s.mu.Lock()

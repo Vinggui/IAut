@@ -158,6 +158,10 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     get: { summary: "Admin-only driver configuration form, independent webpage URL, or none; password values are never returned", responses: { "200": { description: configuration }, "403": { description: admin only }, "502": { description: unavailable driver or invalid configuration } } }
     put: { summary: "Admin-only form submission {values} with JSON scalar values. Blank passwords are omitted and the driver applies and persists the changes", responses: { "200": { description: applied }, "400": { description: invalid form values }, "403": { description: admin only }, "422": { description: driver rejected configuration }, "502": { description: driver unavailable } } }
+  /drivers/{id}/page:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post: { summary: "Admin-only. Opens the driver's own page when its configuration has relayedPage. Returns {path}: a private, temporary address on this host, relayed (with WebSockets) to the driver and served in a sandbox. It ends with the caller's sign-in, after 30 idle minutes or 12 hours; do not share it", responses: { "201": { description: "{path}" }, "403": { description: admin only }, "404": { description: driver has no page }, "502": { description: driver unavailable } } }
   /devices:
     get: { summary: "Devices the caller may read, with zoneId, canControl and aiEnabled. Each IO includes aiSecurityLevel (effective 1-3), aiSuggestedLevel (normalized driver suggestion), optional aiOverrideLevel", responses: { "200": { description: ok } } }
   /discoveries:

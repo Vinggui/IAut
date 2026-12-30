@@ -40,6 +40,8 @@
 		"noConfiguration": "Este driver não possui interface de configuração.",
 		"externalWarning": "Esta página é hospedada pelo driver, não pelo IAUT. Ela pode exigir seu próprio login e pode não estar acessível fora de casa. O IAUT não compartilhará suas credenciais com ela. Abra apenas páginas de drivers em que você confia.",
 		"openPage": "Abrir página do driver",
+		"relayedHint": "Abre a página do próprio driver pelo IAUT, em casa ou fora. Somente administradores podem abri-la.",
+		"reloadPage": "Recarregar a página do driver",
 		"openPortal": "Abrir portal do driver",
 		"portalWarning": "Abre diretamente o portal HTTP do driver. Ele precisa de proteção própria e pode não estar acessível neste navegador. O IAUT não envia suas credenciais.",
 		"passwordHint": "Deixe em branco para manter o valor atual.",

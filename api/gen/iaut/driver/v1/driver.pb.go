@@ -1661,8 +1661,12 @@ type Configuration struct {
 	// Optional HTTP portal on the same host as IAUT, for direct local access.
 	// Zero means no portal; valid ports are 1..65535. Not a proxy.
 	LocalPortalPort uint32 `protobuf:"varint,6,opt,name=local_portal_port,json=localPortalPort,proto3" json:"local_portal_port,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Optional. The driver serves its own page as plain HTTP (and WebSocket) on the
+	// Unix socket "page.sock" in Init.data_dir. IAUT relays it to administrators,
+	// also remotely, so the page must not require its own sign-in.
+	RelayedPage   bool `protobuf:"varint,7,opt,name=relayed_page,json=relayedPage,proto3" json:"relayed_page,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Configuration) Reset() {
@@ -1735,6 +1739,13 @@ func (x *Configuration) GetLocalPortalPort() uint32 {
 		return x.LocalPortalPort
 	}
 	return 0
+}
+
+func (x *Configuration) GetRelayedPage() bool {
+	if x != nil {
+		return x.RelayedPage
+	}
+	return false
 }
 
 type ConfigurationField struct {
@@ -2321,7 +2332,7 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\vSTATUS_DONE\x10\x02\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x03\"\x12\n" +
 	"\x10SubscribeRequest\"\x19\n" +
-	"\x17GetConfigurationRequest\"\xd6\x02\n" +
+	"\x17GetConfigurationRequest\"\xf9\x02\n" +
 	"\rConfiguration\x126\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\".iaut.driver.v1.Configuration.ModeR\x04mode\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -2329,7 +2340,8 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\x06fields\x18\x04 \x03(\v2\".iaut.driver.v1.ConfigurationFieldR\x06fields\x12\x1f\n" +
 	"\vwebpage_url\x18\x05 \x01(\tR\n" +
 	"webpageUrl\x12*\n" +
-	"\x11local_portal_port\x18\x06 \x01(\rR\x0flocalPortalPort\"L\n" +
+	"\x11local_portal_port\x18\x06 \x01(\rR\x0flocalPortalPort\x12!\n" +
+	"\frelayed_page\x18\a \x01(\bR\vrelayedPage\"L\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tMODE_NONE\x10\x01\x12\r\n" +
