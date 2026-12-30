@@ -15,6 +15,8 @@ import (
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
 	"github.com/Vinggui/iaut/internal/store"
 	"github.com/Vinggui/iaut/internal/supervisor"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var (
@@ -100,9 +102,17 @@ func NewManaged(src Source, log *slog.Logger, st *store.Store, driverIDs []strin
 }
 
 type conn struct {
-	client driverv1.DriverClient
-	cancel context.CancelFunc
+	client   driverv1.DriverClient
+	cancel   context.CancelFunc
+	attached time.Time
+	drops    int       // consecutive short-lived event streams
+	retryAt  time.Time // set when the event stream ended and must be re-established
 }
+
+const (
+	maxStreamRetry   = time.Minute
+	stableStreamTime = time.Minute
+)
 
 func New(src Source, log *slog.Logger) *Hub {
 	if log == nil {
@@ -156,8 +166,9 @@ func (h *Hub) sync(ctx context.Context) {
 			h.setOnlineLocked(id, false)
 		}
 	}
+	now := time.Now()
 	for id := range ready {
-		if _, ok := h.conns[id]; !ok {
+		if c, ok := h.conns[id]; !ok || (!c.retryAt.IsZero() && !now.Before(c.retryAt)) {
 			add = append(add, id)
 		}
 	}
@@ -210,7 +221,12 @@ func (h *Hub) attach(ctx context.Context, id string, c driverv1.DriverClient) {
 	}
 	sctx, scancel := context.WithCancel(ctx)
 	h.mu.Lock()
-	h.conns[id] = &conn{client: c, cancel: scancel}
+	cn := &conn{client: c, cancel: scancel, attached: time.Now()}
+	if old := h.conns[id]; old != nil { // same driver, its event stream ended
+		cn.drops = old.drops
+		old.cancel()
+	}
+	h.conns[id] = cn
 	seen := map[string]bool{}
 	for _, d := range resp.GetDevices() {
 		if d.GetId() == "" {
@@ -228,19 +244,45 @@ func (h *Hub) attach(ctx context.Context, id string, c driverv1.DriverClient) {
 	}
 	h.mu.Unlock()
 	h.publish(Event{Kind: "catalog"})
-	go h.listen(sctx, id, c)
+	go func() {
+		err := h.listen(sctx, id, c)
+		if sctx.Err() == nil {
+			h.streamEnded(id, cn, err)
+		}
+	}()
 }
 
-func (h *Hub) listen(ctx context.Context, driverID string, c driverv1.DriverClient) {
+// streamEnded schedules a fresh discovery and subscription for a driver that is still
+// ready but stopped sending events. Commands keep working on the existing connection.
+func (h *Hub) streamEnded(id string, c *conn, err error) {
+	if status.Code(err) == codes.Unimplemented {
+		h.log.Warn("driver does not support events", "driver", id)
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conns[id] != c {
+		return
+	}
+	if time.Since(c.attached) >= stableStreamTime {
+		c.drops = 0
+	}
+	delay := min(h.interval<<min(c.drops, 10), maxStreamRetry)
+	c.drops++
+	c.retryAt = time.Now().Add(delay)
+	h.log.Warn("driver event stream ended; reconnecting", "driver", id, "err", err, "retry_in", delay)
+}
+
+// listen applies driver events until the stream ends and returns the reason.
+func (h *Hub) listen(ctx context.Context, driverID string, c driverv1.DriverClient) error {
 	stream, err := c.Subscribe(ctx, &driverv1.SubscribeRequest{})
 	if err != nil {
-		h.log.Warn("subscribe failed", "driver", driverID, "err", err)
-		return
+		return err
 	}
 	for {
 		ev, err := stream.Recv()
 		if err != nil {
-			return // sync() notices a dead driver and re-attaches
+			return err
 		}
 		switch ev.GetKind() {
 		case driverv1.Event_KIND_STATE, driverv1.Event_KIND_MOTION:

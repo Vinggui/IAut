@@ -3,6 +3,7 @@ package devices
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
 	"github.com/Vinggui/iaut/internal/supervisor"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type fakeStream struct {
@@ -20,7 +23,10 @@ type fakeStream struct {
 
 func (s *fakeStream) Recv() (*driverv1.Event, error) {
 	select {
-	case e := <-s.ch:
+	case e, ok := <-s.ch:
+		if !ok {
+			return nil, io.EOF
+		}
 		return e, nil
 	case <-s.ctx.Done():
 		return nil, s.ctx.Err()
@@ -33,6 +39,8 @@ type fakeDriver struct {
 	mu     sync.Mutex
 	cmds   []*driverv1.CommandRequest
 	fail   string
+	subs   int
+	subErr error
 }
 
 func (f *fakeDriver) Discover(context.Context, *driverv1.DiscoverRequest, ...grpc.CallOption) (*driverv1.DiscoverResponse, error) {
@@ -44,6 +52,12 @@ func (f *fakeDriver) Discover(context.Context, *driverv1.DiscoverRequest, ...grp
 }
 
 func (f *fakeDriver) Subscribe(ctx context.Context, _ *driverv1.SubscribeRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[driverv1.Event], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.subs++
+	if f.subErr != nil {
+		return nil, f.subErr
+	}
 	return &fakeStream{ctx: ctx, ch: f.events}, nil
 }
 
@@ -208,4 +222,64 @@ func TestSlowSubscriberDoesNotBlockHub(t *testing.T) {
 		drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "lamp", IoId: "power", Value: "on"}
 	}
 	eventually(t, "drain", func() bool { return len(drv.events) == 0 })
+}
+
+func (f *fakeDriver) subscriptions() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.subs
+}
+
+func TestEndedEventStreamIsReestablishedWhileDriverStaysReady(t *testing.T) {
+	h, drv, _ := start(t)
+	eventually(t, "first subscription", func() bool { return drv.subscriptions() == 1 })
+	drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "lamp", IoId: "power", Value: "on"}
+	eventually(t, "first event", func() bool { d, _ := h.Get("d/lamp"); return d.IOs[0].Value == "on" })
+
+	drv.mu.Lock()
+	ended := drv.events
+	drv.events = make(chan *driverv1.Event, 8)
+	drv.mu.Unlock()
+	close(ended)
+	eventually(t, "new subscription", func() bool { return drv.subscriptions() == 2 })
+	if d, ok := h.Get("d/lamp"); !ok || !d.Online {
+		t.Fatalf("device should stay available: %+v", d)
+	}
+	drv.events <- &driverv1.Event{Kind: driverv1.Event_KIND_STATE, DeviceId: "lamp", IoId: "lux", Value: "42"}
+	eventually(t, "event on new stream", func() bool { d, _ := h.Get("d/lamp"); return d.IOs[1].Value == "42" })
+	time.Sleep(5 * h.interval)
+	if n := drv.subscriptions(); n != 2 {
+		t.Fatalf("a healthy stream must not be replaced: %d subscriptions", n)
+	}
+}
+
+func TestFailingEventStreamBacksOffAndKeepsCommandsWorking(t *testing.T) {
+	drv := &fakeDriver{subErr: errors.New("no stream")}
+	h := New(&fakeSource{state: supervisor.StateReady, client: drv}, nil)
+	h.interval = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go h.Run(ctx)
+	eventually(t, "retries", func() bool { return drv.subscriptions() >= 3 })
+	time.Sleep(400 * time.Millisecond) // 20 intervals; doubling delays allow only a few more tries
+	if n := drv.subscriptions(); n > 7 {
+		t.Fatalf("retries must back off: %d", n)
+	}
+	if _, err := h.Command(ctx, "d/lamp", "power", "on", "u"); err != nil {
+		t.Fatalf("commands must keep working: %v", err)
+	}
+}
+
+func TestDriverWithoutEventsIsNotRetried(t *testing.T) {
+	drv := &fakeDriver{subErr: status.Error(codes.Unimplemented, "no events")}
+	h := New(&fakeSource{state: supervisor.StateReady, client: drv}, nil)
+	h.interval = 10 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go h.Run(ctx)
+	eventually(t, "subscription", func() bool { return drv.subscriptions() == 1 })
+	time.Sleep(10 * h.interval)
+	if n := drv.subscriptions(); n != 1 {
+		t.Fatalf("unsupported events must not be retried: %d", n)
+	}
 }

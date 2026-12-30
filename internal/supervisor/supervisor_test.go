@@ -156,6 +156,55 @@ func (d *failingExternalDriver) Health(ctx context.Context, req *driverv1.Health
 	return d.DriverServer.Health(ctx, req)
 }
 
+// restartableDriver loses its initialization, like a sidecar that restarted unnoticed.
+type restartableDriver struct {
+	driverv1.DriverServer
+	initialized atomic.Bool
+	inits       atomic.Int32
+}
+
+func (d *restartableDriver) Init(ctx context.Context, req *driverv1.InitRequest) (*driverv1.InitResponse, error) {
+	d.inits.Add(1)
+	d.initialized.Store(true)
+	return d.DriverServer.Init(ctx, req)
+}
+
+func (d *restartableDriver) Health(ctx context.Context, req *driverv1.HealthRequest) (*driverv1.HealthResponse, error) {
+	if !d.initialized.Load() {
+		return &driverv1.HealthResponse{Status: driverv1.HealthResponse_STATUS_STARTING}, nil
+	}
+	return d.DriverServer.Health(ctx, req)
+}
+
+func TestExternalDriverIsReinitializedAfterFastRestart(t *testing.T) {
+	s := newSup(t, func(o *Options) { o.HealthInterval = 50 * time.Millisecond })
+	socket := filepath.Join(s.opts.RuntimeDir, "fast.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	driver := &restartableDriver{DriverServer: dummydriver.New()}
+	driverv1.RegisterDriverServer(server, driver)
+	go server.Serve(listener)
+	defer server.Stop()
+	if err := s.Add(Spec{ID: "external", Runtime: "external", Socket: socket}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background(), "test")
+	waitState(t, s, "external", StateReady, 5*time.Second)
+	driver.initialized.Store(false)
+	for end := time.Now().Add(5 * time.Second); driver.inits.Load() < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("restarted external driver was not initialized again")
+		}
+	}
+	waitState(t, s, "external", StateReady, 5*time.Second)
+}
+
 func TestExternalUnhealthyDriverReceivesRestartRequest(t *testing.T) {
 	s := newSup(t, func(o *Options) {
 		o.HealthInterval = 50 * time.Millisecond

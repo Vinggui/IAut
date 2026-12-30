@@ -697,6 +697,10 @@ func (m *managed) watch(ctx context.Context) error {
 			hctx, cancel := context.WithTimeout(ctx, o.HealthInterval)
 			h, err := cli.Health(hctx, &driverv1.HealthRequest{})
 			cancel()
+			if err == nil && m.spec.Runtime == "external" && h.GetStatus() == driverv1.HealthResponse_STATUS_STARTING {
+				// The sidecar restarted between health checks and lost its Init.
+				return errors.New("external driver restarted and needs initialization")
+			}
 			if err != nil || h.GetStatus() == driverv1.HealthResponse_STATUS_FAILING {
 				if fails++; fails >= o.HealthFailures {
 					return fmt.Errorf("health check failing: %v", err)

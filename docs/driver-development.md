@@ -70,7 +70,8 @@ not require giving IAUT access to the Docker socket.
   choice of drivers.
 - `Command` returns its command ID and an accepted, done, or failed status.
   Unknown devices or IOs should return a failed status with an error. Publish
-  state changes through `Subscribe` with the device ID, IO ID and value. If
+  state changes through `Subscribe` with the device ID, IO ID and value. If the
+  stream ends while the driver is healthy, IAUT discovers and subscribes again. If
   commands are asynchronous, accepted does not mean the device has completed.
 - Motion events may use `KIND_MOTION` with a declared input IO ID and a string
   value. IAUT updates that input and delivers each event to state triggers, so
@@ -266,7 +267,8 @@ or deleting it, retries unavailable sidecars, and still sends `Init`, `Health`,
 and `Shutdown`. The sidecar's manager must restart the driver after it exits,
 including after `Shutdown`; Compose owns the sidecar container lifecycle.
 If IAUT reconnects to an already-ready driver, it requests a shutdown before
-reinitializing it. Mount a private socket directory and the driver's data directory
+reinitializing it. Report `STATUS_STARTING` from `Health` until `Init` succeeds:
+IAUT uses it to detect a sidecar that restarted and initialize it again. Mount a private socket directory and the driver's data directory
 at the same absolute paths in both containers, with matching numeric UID/GID.
 Restrict access to these mounts: the driver protocol is not authenticated.
 Mount the backup root at the same path too if the driver advertises backup.
