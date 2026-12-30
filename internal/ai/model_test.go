@@ -58,7 +58,7 @@ func TestModelErrorsAndNoCloudFallback(t *testing.T) {
 	defer local.Close()
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { cloudCalls++ }))
 	defer cloud.Close()
-	c := Config{Mode: ModeLocalProxy, Local: Endpoint{local.URL, "test"}, Provider: Provider{Endpoint: cloud.URL, Model: "test"}}
+	c := Config{Mode: ModeLocalProxy, Local: Endpoint{Endpoint: local.URL, Model: "test"}, Provider: Provider{Endpoint: cloud.URL, Model: "test"}}
 	_, err := (Model{}).Generate(context.Background(), c, "private conversation")
 	if err == nil || strings.Contains(err.Error(), "private") || cloudCalls != 0 {
 		t.Fatalf("unsafe fallback or error: %v %d", err, cloudCalls)

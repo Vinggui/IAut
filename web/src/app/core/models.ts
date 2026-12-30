@@ -136,14 +136,17 @@ export interface RuleRun {
   steps: RuleStep[];
 }
 
-export type AiMode = 'disabled' | 'local' | 'local_proxy' | 'external';
+export type AiMode = 'disabled' | 'local' | 'external';
+export type AiLocalKind = 'litellm' | 'ollama';
 export type AiAutonomy = 'query' | 'actuate' | 'full';
 
 export interface AiConfig {
-  reasoning?: { endpoint: string; heavyExternal: boolean };
+  /** Present when requests go through LiteLLM; managed means the deployment set the address. */
+  reasoning?: { endpoint: string; heavyExternal: boolean; managed?: boolean };
+  routeModel?: string;
   mode: AiMode;
   autonomy: AiAutonomy;
-  local: { endpoint: string; model: string };
+  local: { endpoint: string; model: string; kind?: AiLocalKind; hasKey?: boolean };
   provider: { name: string; endpoint: string; model: string; hasKey: boolean };
   /** A local model is selected and has an address: enables the "AI prompt" rule block. */
   localConfigured: boolean;

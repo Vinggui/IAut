@@ -24,7 +24,7 @@ The generated JSON is secrets-free and readable by the container's non-root UID.
 Its containing directory, environment file, and helper remain private. Do not add
 bot tokens or API keys to this JSON; configure credentials through IAUT instead.
 
-## LiteLLM reasoning tiers
+## LiteLLM models
 
 Chat and Telegram receive the server's current date and time with each request.
 They use the IAut process timezone by default (often UTC in containers). Set
@@ -50,7 +50,18 @@ IAUT_HEAVY_MODEL=
 IAUT_HEAVY_EXTERNAL=false
 IAUT_HEAVY_API_BASE=
 IAUT_HEAVY_API_KEY=
+IAUT_HEAVY_CONTEXT=32768
+IAUT_HEAVY_THINK=
+IAUT_LOCAL_MODELS=
+IAUT_EXTERNAL_MODELS=
+IAUT_EXTERNAL_API_BASE=
+IAUT_EXTERNAL_API_KEY=
 ```
+
+The last four add choices to IAUT's model selectors. `IAUT_LOCAL_MODELS` is a comma-separated list
+of installed Ollama tags. `IAUT_EXTERNAL_MODELS` lists provider-prefixed LiteLLM names, such as
+`openai/<model>,openai/<other-model>`, that share one API key; the address is only needed for a
+custom provider. The key reaches only the proxy.
 
 `IAUT_OLLAMA_API_BASE` must be reachable from the proxy; a host Ollama relay may
 instead require `http://host.docker.internal:11435`. For local heavy, set
@@ -73,8 +84,11 @@ and **10 minutes for heavy**, measured from the end of the last request.
 These are idle unload timers, not delays before responding. A new request resets
 the timer; switching models under the one-loaded-model limit can unload the
 previous model sooner. External providers do not receive Ollama's `keep_alive`.
-Local aliases request context windows of 8,192 tokens for light and 16,384 for heavy,
-so multi-image house analysis does not inherit Ollama's smaller default context.
+Local aliases request context windows of 8,192 tokens for light and 32,768 for heavy and
+additional local models, which 3D house analysis needs for its images and notes. Set
+`IAUT_HEAVY_CONTEXT` lower if heavy does not fit in memory; Ollama silently drops the start of longer prompts.
+Reasoning models can think for minutes before each answer. `IAUT_HEAVY_THINK=false` turns that off, which
+makes multi-step house analysis practical on modest hardware; empty keeps the model's default.
 Larger contexts use more memory; external providers do not receive this Ollama setting.
 
 The bundled Ollama service sets `OLLAMA_MAX_LOADED_MODELS=1`, so light and heavy
@@ -105,17 +119,20 @@ both services. Only the proxy receives the external key. Browser task consent is
 required before sending prompt, authorized context or images; rule drafts never
 use external heavy. Existing explicitly selected external AI mode is unchanged.
 
-Light/heavy mappings are authoritative for routed local-mode inference. The AI
-chat's compact Reasoning selector appears only when the proxy advertises both
-`light` and `heavy` aliases. Availability checks do not run inference and do not
-prove that a heavy upstream model is currently loaded or reachable.
-The AI
-settings UI shows only the actual, read-only LiteLLM endpoint, managed through
-`IAUT_LITELLM_URL` in deployment configuration. No model selection is required in
-the form. Availability checks use the proxy's `light` alias, and the explicit
-connection test performs light inference. Legacy local endpoint/model values are
-preserved but unused while routing is configured. Native non-routed setups retain
-their Ollama endpoint/model fields and connection checks.
+The 3D house's **Passthrough** method uploads a scan to OpenAI or Claude through LiteLLM's
+`/openai_passthrough` and `/anthropic` routes. It is offered for models named `openai/...` or
+`anthropic/...` that use the provider's official address; leave the API base empty for these. The bundled
+proxy configuration allows this for their keys. In your own LiteLLM, set `use_in_pass_through: true` in the
+model's `litellm_params`, or define `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. With several keys for one
+provider, LiteLLM uses the first one marked this way for every passthrough request.
+
+IAUT shows the underlying model name of the `light` and `heavy` aliases, and every other chat model
+by its LiteLLM name. Speech, embedding and image models are not offered. Availability checks do not
+run inference and do not prove that an upstream model is loaded or reachable. The AI settings UI
+shows the read-only endpoint from `IAUT_LITELLM_URL` and a **Default model** selector; the explicit
+connection test runs a short inference with that model. Local endpoint values saved earlier are preserved
+but unused while the deployment sets the address. Installations without it can enter their own LiteLLM or
+Ollama address in the UI.
 Whisper remains a separate inference service. To route speech locally through LiteLLM,
 set `IAUT_WHISPER_MODEL` to its installed/downloaded faster-whisper model ID and
 `IAUT_WHISPER_API_BASE` to the Speaches `/v1` base reachable from LiteLLM. This adds

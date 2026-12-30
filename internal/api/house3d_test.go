@@ -76,6 +76,21 @@ func TestHouse3DStageBoundariesAndObjectAppearance(t *testing.T) {
 	e.expect(400, "POST", "/api/v1/house3d/proposal", admin, input)
 }
 
+func TestHouse3DProposalPreservesExistingDeviceLinks(t *testing.T) {
+	current := houseLayout{Rooms: []houseRoom{{Objects: []houseObject{
+		{ID: "lamp1", DeviceKey: "dummy/lamp"},
+	}}}}
+	proposed := houseLayout{Rooms: []houseRoom{{Objects: []houseObject{
+		{ID: "lamp1", DeviceKey: "dummy/other"},
+		{ID: "lamp2", DeviceKey: "dummy/new"},
+	}}}}
+	preserveHouseDeviceLinks(current, &proposed)
+	objects := proposed.Rooms[0].Objects
+	if objects[0].DeviceKey != "dummy/lamp" || objects[1].DeviceKey != "dummy/new" {
+		t.Fatalf("unexpected device links: %+v", objects)
+	}
+}
+
 func TestHouseAssetProvider(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.UserAgent(), "IAut/") {
@@ -343,7 +358,7 @@ func TestHouse3DProposesAndCreatesZones(t *testing.T) {
 	}
 }
 
-func TestHouse3DLocalProxyDoesNotSendImagesToProvider(t *testing.T) {
+func TestHouse3DLegacyLocalProxyDoesNotSendImagesToProvider(t *testing.T) {
 	e := newRulesEnv(t)
 	admin := e.adminToken()
 	zone := e.expect(201, "POST", "/api/v1/zones", admin, map[string]string{"name": "Kitchen"})["id"].(string)

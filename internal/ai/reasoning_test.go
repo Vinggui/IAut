@@ -59,7 +59,7 @@ func TestReasoningRoutingAndExplicitFallback(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": `{"reply":"test","actions":[]}`}}}})
 			}))
 			defer server.Close()
-			cfg := Config{Mode: ModeLocal, Routing: &Routing{Endpoint: server.URL, HeavyExternal: tc.external}}
+			cfg := Config{Mode: ModeLocal, Routing: &Routing{Endpoint: server.URL, HeavyExternal: tc.external, Managed: true}}
 			ctx := WithReasoning(context.Background(), Reasoning{Tier: tc.tier, AllowLightFallback: tc.fallback, ExternalConsent: tc.consent, LocalOnly: tc.localOnly})
 			observed := 0
 			model := Model{Observe: func(_ context.Context, source, tier string) func(error) {
@@ -110,7 +110,7 @@ func TestTaskReasoning(t *testing.T) {
 
 func TestRoutingNeedsOnlyProxyEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer test-key" {
+		if r.Method != "GET" || (r.URL.Path != "/models" && r.URL.Path != "/model/info") || r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Error("unexpected proxy availability request", r.Method, r.URL.Path)
 			w.WriteHeader(400)
 			return

@@ -95,17 +95,20 @@ import { AiChatService } from '../core/ai-chat.service';
           </div>
         }
         @if (chat.pending()) { <p class="decision-hint" role="status">{{ 'ai.decideFirst' | translate }}</p> }
-        @if (chat.reasoningEnabled() && !chat.ruleEditorActive()) {
-          <div class="reasoning-control" [attr.data-tier]="chat.reasoning()">
-            <mat-select [value]="chat.reasoning()" (selectionChange)="chat.reasoning.set($event.value)"
-              [disabled]="chat.sending() || !!chat.pending()" [aria-label]="('reasoning.tier' | translate) + ': ' + ('reasoning.' + chat.reasoning() | translate)"
-              [title]="'reasoning.' + chat.reasoning() | translate" data-testid="ai-reasoning">
-              <mat-select-trigger>{{ 'reasoning.tier' | translate }}: {{ reasoningLabels[chat.reasoning()] }}</mat-select-trigger>
-              @for (tier of ['auto', 'light', 'heavy']; track tier) {
-                <mat-option [value]="tier">{{ 'reasoning.' + tier | translate }}</mat-option>
-              }
-            </mat-select>
-          </div>
+        @if (!chat.ruleEditorActive()) {
+          @if (chat.models.chat(); as model) {
+            <div class="model-control" [class.external]="model.external">
+              <mat-icon aria-hidden="true">{{ model.external ? 'cloud' : 'home' }}</mat-icon>
+              <mat-select [value]="model.id" (selectionChange)="chat.models.pick('chat', $event.value)" panelWidth=""
+                [disabled]="chat.sending() || !!chat.pending()" [aria-label]="('ai.model' | translate) + ': ' + model.label"
+                [title]="model.label" data-testid="ai-model">
+                <mat-select-trigger>{{ model.label }}</mat-select-trigger>
+                @for (option of chat.models.models(); track option.id) {
+                  <mat-option [value]="option.id">{{ option.label }} · {{ (option.external ? 'ai.modelExternal' : 'ai.modelLocal') | translate }}</mat-option>
+                }
+              </mat-select>
+            </div>
+          }
         }
         <form class="compose" (submit)="$event.preventDefault(); chat.send()">
           <mat-form-field subscriptSizing="dynamic" class="message">
@@ -143,22 +146,21 @@ import { AiChatService } from '../core/ai-chat.service';
     .rule-node pre { white-space: pre-wrap; margin: 0.25rem 0 0; }
     .rule-context { display: flex; align-items: center; gap: 0.5rem; color: var(--mat-sys-on-surface-variant); }
     .compose { display: flex; gap: 0.5rem; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
-    .reasoning-control { display: flex; align-items: center; align-self: flex-end; flex-shrink: 0;
-      width: 7.5rem; height: 28px; box-sizing: border-box; padding: 0 0.4rem; font-size: 0.75rem;
-      border: 1px solid var(--reasoning-color); border-radius: 8px; color: var(--reasoning-color);
-      --mat-select-enabled-trigger-text-color: var(--reasoning-color);
-      --mat-select-enabled-arrow-color: var(--reasoning-color); }
-    .reasoning-control[data-tier='light'] { background: #dbeafe; --reasoning-color: #1e3a8a; }
-    .reasoning-control[data-tier='auto'] { background: #dcfce7; --reasoning-color: #14532d; }
-    .reasoning-control[data-tier='heavy'] { background: #f3e8ff; --reasoning-color: #581c87; }
-    .reasoning-control mat-select { font-size: inherit; }
+    .model-control { display: flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: 0.3rem;
+      width: 14rem; max-width: 100%; height: 28px; box-sizing: border-box; padding: 0 0.4rem; font-size: 0.75rem;
+      border: 1px solid var(--model-color); border-radius: 8px; background: #dcfce7; color: var(--model-color);
+      --model-color: #14532d;
+      --mat-select-enabled-trigger-text-color: var(--model-color);
+      --mat-select-enabled-arrow-color: var(--model-color); }
+    .model-control.external { background: #f3e8ff; --model-color: #581c87; }
+    .model-control mat-icon { width: 1rem; height: 1rem; font-size: 1rem; flex-shrink: 0; }
+    .model-control mat-select { font-size: inherit; min-width: 0; }
     .message { flex: 1; min-width: 0; }
     @media (max-width: 599px) { .panel { border-left: 0; } }
   `,
 })
 export class AiChatPanelComponent {
   protected readonly chat = inject(AiChatService);
-  protected readonly reasoningLabels = { auto: 'A', heavy: 'H', light: 'L' };
   private readonly log = viewChild<ElementRef<HTMLElement>>('log');
 
   constructor() {

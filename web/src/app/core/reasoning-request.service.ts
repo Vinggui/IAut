@@ -3,7 +3,7 @@ import { Component, Injectable, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { TranslateModule } from '@ngx-translate/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 import { apiBase } from './systems';
 import { session } from './session';
 
@@ -27,17 +27,20 @@ export class ReasoningRequestService {
   private readonly http = inject(HttpClient);
   private readonly dialogs = inject(MatDialog);
 
-  async post<T>(url: string, body: object, isCurrent: () => boolean = () => true): Promise<T> {
+  async post<T>(url: string, body: object, isCurrent: () => boolean = () => true,
+    options: { signal?: AbortSignal; externalApproved?: () => void } = {}): Promise<T> {
     const base = apiBase(), token = session.get();
     let request = structuredClone(body);
     const approved = new Set<string>();
     for (;;) {
       try {
-        return await firstValueFrom(this.http.post<T>(url, request));
+        const response = this.http.post<T>(url, request);
+        // Cancelling the request also stops inference on the server.
+        return await firstValueFrom(options.signal ? response.pipe(takeUntil(fromEvent(options.signal, 'abort'))) : response);
       } catch (error) {
         const message = error instanceof HttpErrorResponse && typeof error.error?.error === 'string' ? error.error.error : '';
         const field = message.startsWith('Heavy reasoning is unavailable.') ? 'allowLightFallback'
-          : message.startsWith('Heavy reasoning uses an external provider.') ? 'externalConsent' : '';
+          : message.startsWith('The selected model uses an external provider.') ? 'externalConsent' : '';
         if (!field || approved.has(field)) throw error;
         const confirmed = await firstValueFrom(this.dialogs.open(ReasoningConsentComponent, {
           data: { key: field === 'allowLightFallback' ? 'reasoning.fallbackWarning' : 'reasoning.externalWarning' },
@@ -45,6 +48,7 @@ export class ReasoningRequestService {
         }).afterClosed());
         if (!confirmed || !isCurrent() || base !== apiBase() || token !== session.get()) throw error;
         approved.add(field);
+        if (field === 'externalConsent') options.externalApproved?.();
         request = { ...request, [field]: true };
       }
     }

@@ -396,7 +396,7 @@ func (s *Server) telegramMessageWithPreview(ctx context.Context, bot string, cfg
 		ctx = ai.WithLightFallback(ctx)
 	} else if m.Voice == nil && strings.HasPrefix(text, "/heavy ") {
 		text = strings.TrimSpace(strings.TrimPrefix(text, "/heavy "))
-		ctx = ai.WithReasoning(ctx, ai.Reasoning{Tier: "heavy"})
+		ctx = ai.WithReasoning(ctx, ai.Reasoning{Tier: "heavy", TierRequested: true})
 	}
 	if strings.HasPrefix(text, "/link ") {
 		hash := auth.HashSecret(strings.TrimSpace(strings.TrimPrefix(text, "/link ")))

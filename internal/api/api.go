@@ -44,6 +44,7 @@ type Server struct {
 	aiPolicyMu        sync.Mutex
 	houseMediaMu      sync.Mutex
 	houseMediaDir     string
+	houseRelays       houseRelays
 	botLinks          map[string]botLink
 	aiSlots           chan struct{}
 	bootstrapSetupMu  sync.Mutex
@@ -114,6 +115,7 @@ func (s *Server) Stop() {
 	s.once.Do(func() {
 		close(s.done)
 		s.stopSequences()
+		s.stopHouseRelay()
 		if s.gpuHistory != nil {
 			s.gpuHistory.Close()
 		}

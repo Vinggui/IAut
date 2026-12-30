@@ -30,7 +30,7 @@
               }
             </mat-select>
           </mat-form-field>
-          <p class="hint wide" data-testid="ai-mode-hint">{{ (config()?.reasoning && usesLocal() ? 'reasoning.endpointHint' : 'ai.modeHint_' + mode()) | translate }}</p>
+          <p class="hint wide" data-testid="ai-mode-hint">{{ (managed() && usesLocal() ? 'reasoning.endpointHint' : 'ai.modeHint_' + mode()) | translate }}</p>
 
           @if (mode() !== 'disabled') {
             <mat-form-field subscriptSizing="dynamic">
@@ -46,22 +46,57 @@
 
           @if (usesLocal()) {
             <h3 class="wide">{{ 'ai.local' | translate }}</h3>
-            @if (config()?.reasoning) {
+            @if (managed()) {
               <mat-form-field subscriptSizing="dynamic" class="wide">
                 <mat-label>{{ 'reasoning.endpoint' | translate }}</mat-label>
                 <input matInput [value]="config()?.reasoning?.endpoint ?? ''" readonly data-testid="ai-litellm-endpoint" />
               </mat-form-field>
             } @else {
-            <mat-form-field subscriptSizing="dynamic">
-              <mat-label>{{ 'ai.endpoint' | translate }}</mat-label>
-              <input matInput formControlName="localEndpoint" placeholder="http://127.0.0.1:11434" data-testid="ai-local-endpoint" />
-            </mat-form-field>
-            <mat-form-field subscriptSizing="dynamic">
-              <mat-label>{{ 'ai.model' | translate }}</mat-label>
-              <input matInput formControlName="localModel" placeholder="qwen3.5:9b" data-testid="ai-local-model" />
-            </mat-form-field>
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.kind' | translate }}</mat-label>
+                <mat-select [value]="kind()" (selectionChange)="kind.set($event.value)" data-testid="ai-local-kind">
+                  <mat-option value="litellm">{{ 'ai.kind_litellm' | translate }}</mat-option>
+                  <mat-option value="ollama">{{ 'ai.kind_ollama' | translate }}</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.endpoint' | translate }}</mat-label>
+                <input matInput formControlName="localEndpoint" [placeholder]="kind() === 'litellm' ? 'http://127.0.0.1:4000/v1' : 'http://127.0.0.1:11434'" data-testid="ai-local-endpoint" />
+              </mat-form-field>
+              <p class="hint wide">{{ 'ai.kindHint_' + kind() | translate }}</p>
+              @if (kind() === 'litellm') {
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>{{ 'ai.localKey' | translate }}</mat-label>
+                  <input matInput type="password" autocomplete="off" formControlName="localKey" [placeholder]="config()?.local?.hasKey ? ('ai.keyStored' | translate) : ''" data-testid="ai-local-key" />
+                </mat-form-field>
+                @if (config()?.local?.hasKey) {
+                  <mat-checkbox formControlName="clearLocalKey">{{ 'ai.removeKey' | translate }}</mat-checkbox>
+                }
+              }
             }
+            @if (routed()) {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.defaultModel' | translate }}</mat-label>
+                <mat-select formControlName="routeModel" data-testid="ai-default-model">
+                  <mat-option value="">{{ (models.automatic() ? 'ai.modelAutomatic' : 'ai.modelFirst') | translate }}</mat-option>
+                  @for (model of savedConnection() ? models.models() : []; track model.id) {
+                    <mat-option [value]="model.id">{{ model.label }} · {{ (model.external ? 'ai.modelExternal' : 'ai.modelLocal') | translate }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ 'ai.defaultModel' | translate }}</mat-label>
+                <input matInput formControlName="localModel" placeholder="qwen3.5:9b" [matAutocomplete]="available" data-testid="ai-local-model" />
+              </mat-form-field>
+            }
+            <p class="hint wide">{{ 'ai.defaultModelHint' | translate }}</p>
           }
+          <mat-autocomplete #available>
+            @for (model of savedConnection() ? models.models() : []; track model.id) {
+              <mat-option [value]="model.id">{{ model.label }}</mat-option>
+            }
+          </mat-autocomplete>
           @if (mode() !== 'disabled') {
             <h3 class="wide">{{ 'ai.telegram' | translate }}</h3>
             <p class="hint wide">{{ 'ai.telegramHint' | translate }}</p>
@@ -87,8 +122,8 @@
             }
           }
 
-          @if (usesProvider()) {
-            <h3 class="wide">{{ mode() === 'external' ? ('ai.provider' | translate) : ('ai.proxyProvider' | translate) }}</h3>
+          @if (mode() === 'external') {
+            <h3 class="wide">{{ 'ai.provider' | translate }}</h3>
             <mat-form-field subscriptSizing="dynamic">
               <mat-label>{{ 'ai.providerName' | translate }}</mat-label>
               <input matInput formControlName="providerName" data-testid="ai-provider-name" />
@@ -98,8 +133,8 @@
               <input matInput formControlName="providerEndpoint" placeholder="https://api.example.com/v1" data-testid="ai-provider-endpoint" />
             </mat-form-field>
             <mat-form-field subscriptSizing="dynamic">
-              <mat-label>{{ 'ai.model' | translate }}</mat-label>
-              <input matInput formControlName="providerModel" data-testid="ai-provider-model" />
+              <mat-label>{{ 'ai.defaultModel' | translate }}</mat-label>
+              <input matInput formControlName="providerModel" [matAutocomplete]="available" data-testid="ai-provider-model" />
             </mat-form-field>
             <mat-form-field subscriptSizing="dynamic">
               <mat-label>{{ 'ai.apiKey' | translate }}</mat-label>

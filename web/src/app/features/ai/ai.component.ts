@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -14,7 +15,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
-import { AiAutonomy, AiConfig, AiMode } from '../../core/models';
+import { AiAutonomy, AiConfig, AiLocalKind, AiMode } from '../../core/models';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { TelegramLinkComponent } from '../../ui/telegram-link.component';
 import { AiChatService } from '../../core/ai-chat.service';
@@ -25,6 +26,7 @@ import { GpuHistoryComponent } from './gpu-history.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ReactiveFormsModule,
+    MatAutocompleteModule,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
@@ -47,8 +49,9 @@ export class AiComponent {
   private readonly t = inject(TranslateService);
   private readonly fb = inject(FormBuilder).nonNullable;
   protected readonly chatService = inject(AiChatService);
+  protected readonly models = this.chatService.models;
 
-  protected readonly modes: AiMode[] = ['disabled', 'local', 'local_proxy', 'external'];
+  protected readonly modes: AiMode[] = ['disabled', 'local', 'external'];
   protected readonly levels: AiAutonomy[] = ['query', 'actuate', 'full'];
 
   protected readonly loading = signal(true);
@@ -57,6 +60,7 @@ export class AiComponent {
   protected readonly config = signal<AiConfig | null>(null);
   protected readonly mode = signal<AiMode>('disabled');
   protected readonly autonomy = signal<AiAutonomy>('query');
+  protected readonly kind = signal<AiLocalKind>('litellm');
   protected readonly testing = signal(false);
   protected readonly testingVoice = signal(false);
   protected readonly voiceResult = signal<'ok' | 'error' | null>(null);
@@ -65,6 +69,9 @@ export class AiComponent {
   protected readonly form = this.fb.group({
     localEndpoint: '',
     localModel: '',
+    localKey: '',
+    clearLocalKey: false,
+    routeModel: '',
     providerName: '',
     providerEndpoint: '',
     providerModel: '',
@@ -84,11 +91,21 @@ export class AiComponent {
   }
 
   protected usesLocal(): boolean {
-    return this.mode() === 'local' || this.mode() === 'local_proxy';
+    return this.mode() === 'local';
   }
 
-  protected usesProvider(): boolean {
-    return this.mode() === 'local_proxy' || this.mode() === 'external';
+  protected managed(): boolean {
+    return !!this.config()?.reasoning?.managed;
+  }
+
+  protected routed(): boolean {
+    return this.managed() || this.kind() === 'litellm';
+  }
+
+  /** The catalogue describes saved settings, so suggest nothing while another connection is edited. */
+  protected savedConnection(): boolean {
+    const config = this.config();
+    return config?.mode === this.mode() && (this.mode() !== 'local' || this.managed() || config.local.kind === this.kind());
   }
 
   protected async load(): Promise<void> {
@@ -109,9 +126,13 @@ export class AiComponent {
     this.config.set(c);
     this.mode.set(c.mode);
     this.autonomy.set(c.autonomy);
+    this.kind.set(c.local.endpoint ? c.local.kind ?? 'ollama' : 'litellm');
     this.form.reset({
       localEndpoint: c.local.endpoint,
       localModel: c.local.model,
+      localKey: '',
+      clearLocalKey: false,
+      routeModel: c.routeModel ?? '',
       providerName: c.provider.name,
       providerEndpoint: c.provider.endpoint,
       providerModel: c.provider.model,
@@ -136,7 +157,9 @@ export class AiComponent {
     const body = {
       mode: this.mode(),
       autonomy: this.autonomy(),
-      local: { endpoint: f.localEndpoint, model: f.localModel },
+      routeModel: f.routeModel,
+      local: { endpoint: f.localEndpoint, model: f.localModel, kind: this.kind(), apiKey: f.localKey },
+      clearLocalKey: f.clearLocalKey,
       provider: { name: f.providerName, endpoint: f.providerEndpoint, model: f.providerModel, apiKey: f.apiKey },
       clearKey: f.clearKey,
       clearTelegramToken: f.clearTelegramToken,

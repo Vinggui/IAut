@@ -243,6 +243,9 @@ func (s *Server) runAI(ctx context.Context, userID, scope, message, confirmation
 			return aiReply{}, errors.New("rule prompts require a configured local AI")
 		}
 		cfg.Autonomy = ai.AutonomyQuery
+		reasoning := ai.ReasoningFor(ctx)
+		reasoning.LocalOnly = true
+		ctx = ai.WithReasoning(ctx, reasoning)
 	}
 	if err := s.checkAIChannel(ctx, userID, scope, cfg); err != nil {
 		return aiReply{}, err

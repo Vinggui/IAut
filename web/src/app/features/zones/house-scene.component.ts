@@ -2,7 +2,10 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnChange
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { HouseKind, HouseLayout, HouseMove, HouseObject, HouseSelection } from './house3d.service';
+import { HouseLayout, HouseMove, HouseSelection } from './house3d.service';
+import { HouseModel } from './house-model';
+import { disposeHouseScan, loadHouseScans } from './house-scan';
+import type { PlacedScan } from './house-scan';
 
 @Component({
   selector: 'app-house-scene',
@@ -25,6 +28,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly layout = input.required<HouseLayout>();
   readonly editMode = input(false);
   readonly activeObject = input('');
+  readonly scans = input<PlacedScan[]>([]);
+  readonly showScan = input(false);
+  readonly planView = input(false);
   readonly selected = output<string>();
   readonly objectSelected = output<HouseSelection>();
   readonly moved = output<HouseMove>();
@@ -32,10 +38,11 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly viewport = viewChild.required<ElementRef<HTMLDivElement>>('viewport');
   private readonly t = inject(TranslateService);
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
-  private readonly building = new THREE.Group();
-  private readonly geometries = new Set<THREE.BufferGeometry>();
-  private readonly materials = new Set<THREE.Material>();
+  private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
+  private readonly planCamera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 2000);
+  private readonly model = new HouseModel();
+  private readonly building = this.model.group;
+  private readonly scanGroup = new THREE.Group();
   private readonly raycaster = new THREE.Raycaster();
   private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private renderer?: THREE.WebGLRenderer;
@@ -44,6 +51,10 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private frame = 0;
   private destroyed = false;
   private fitted = false;
+  private lastScans: PlacedScan[] = [];
+  private scanGeneration = 0;
+  private lastPlan = false;
+  private lastShowScan = false;
   private down?: { x: number; y: number };
   private drag?: { node: THREE.Object3D; selection: HouseSelection; offset: THREE.Vector3; initial: THREE.Vector3; pointer: number };
 
@@ -57,11 +68,17 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     const element = this.viewport().nativeElement;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     element.appendChild(this.renderer.domElement);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x879a91, 2));
     const sun = new THREE.DirectionalLight(0xffffff, 2);
     sun.position.set(12, 20, 10);
-    this.scene.add(sun, this.building);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 100 });
+    sun.shadow.bias = -0.0004;
+    this.scene.add(sun, this.building, this.scanGroup);
     this.camera.position.set(12, 14, 16);
     const canvas = this.renderer.domElement;
     // Capture object drags before OrbitControls begins rotating the camera.
@@ -72,13 +89,15 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.minDistance = 3;
-    this.controls.maxDistance = 150;
+    this.controls.maxDistance = 1500;
     this.controls.maxPolarAngle = Math.PI / 2.05;
     canvas.tabIndex = 0;
     this.controls.listenToKeyEvents(canvas);
     this.resize = new ResizeObserver(() => this.resizeScene());
     this.resize.observe(element);
     this.resizeScene();
+    this.updateView();
+    void this.updateScan();
     this.rebuild();
     this.animate();
   }
@@ -86,6 +105,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   ngOnChanges(): void {
     if (this.renderer) {
       this.pointerCancel();
+      this.updateView();
+      void this.updateScan();
       this.rebuild();
     }
   }
@@ -101,7 +122,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     canvas?.removeEventListener('pointermove', this.pointerMove);
     canvas?.removeEventListener('pointerup', this.pointerUp);
     canvas?.removeEventListener('pointercancel', this.pointerCancel);
-    this.clearBuilding();
+    this.model.clear();
+    this.scanGeneration++;
+    this.clearScan();
     this.renderer?.dispose();
     canvas?.remove();
   }
@@ -109,7 +132,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private aim(event: PointerEvent): void {
     const rect = this.renderer!.domElement.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
-      -(event.clientY - rect.top) / rect.height * 2 + 1), this.camera);
+      -(event.clientY - rect.top) / rect.height * 2 + 1), this.planView() ? this.planCamera : this.camera);
   }
 
   private hit(): THREE.Object3D | undefined {
@@ -124,7 +147,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   private readonly pointerDown = (event: PointerEvent): void => {
-    if (!this.renderer || event.button !== 0 || this.drag) return;
+    if (!this.renderer || this.showScan() || event.button !== 0 || this.drag) return;
     this.down = { x: event.clientX, y: event.clientY };
     if (!this.editMode()) return;
     this.aim(event);
@@ -186,121 +209,91 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!clientWidth || !clientHeight) return;
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
+    const aspect = clientWidth / clientHeight;
+    this.planCamera.left = -10 * aspect;
+    this.planCamera.right = 10 * aspect;
+    this.planCamera.top = 10;
+    this.planCamera.bottom = -10;
+    this.planCamera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight);
   }
 
   private animate(): void {
     if (this.destroyed || !this.renderer) return;
     this.controls?.update();
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.planView() ? this.planCamera : this.camera);
     this.frame = requestAnimationFrame(() => this.animate());
   }
 
   fit(): void {
-    if (!this.controls || !this.layout().rooms.length) return;
-    const bounds = new THREE.Box3().setFromObject(this.building);
+    if (!this.controls) return;
+    const bounds = new THREE.Box3().setFromObject(this.showScan() ? this.scanGroup : this.building);
     if (bounds.isEmpty()) return;
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
-    const distance = Math.max(6, size.x, size.z) * 1.4;
-    this.controls.target.set(center.x, 0, center.z);
-    this.camera.position.set(center.x + distance, distance, center.z + distance);
+    const distance = Math.max(6, size.x, size.y, size.z) * 1.4;
+    this.controls.target.copy(center);
+    if (this.planView()) {
+      const aspect = this.planCamera.right / this.planCamera.top;
+      this.planCamera.zoom = Math.min(20 * aspect / Math.max(1, size.x * 1.25), 20 / Math.max(1, size.z * 1.25));
+      this.planCamera.updateProjectionMatrix();
+      this.planCamera.position.set(center.x, center.y + distance * 3, center.z + 0.001);
+    } else {
+      // Fit the bounding sphere into the narrower direction of the viewport.
+      const reach = Math.max(1, size.length() / 2) / Math.sin(this.camera.fov * Math.PI / 360) / Math.min(1, this.camera.aspect);
+      const offset = Math.max(this.controls.minDistance, reach) / Math.sqrt(3);
+      this.camera.position.set(center.x + offset, center.y + offset, center.z + offset);
+    }
     this.controls.update();
     this.fitted = true;
   }
 
-  private clearBuilding(): void {
-    this.building.clear();
-    this.geometries.forEach((geometry) => geometry.dispose());
-    this.materials.forEach((material) => material.dispose());
-    this.geometries.clear();
-    this.materials.clear();
+  private updateView(): void {
+    if (!this.controls) return;
+    this.building.visible = !this.showScan();
+    this.scanGroup.visible = this.showScan();
+    this.controls.object = this.planView() ? this.planCamera : this.camera;
+    this.controls.enableRotate = !this.planView();
+    if (this.lastPlan !== this.planView() || this.lastShowScan !== this.showScan()) {
+      this.lastPlan = this.planView();
+      this.lastShowScan = this.showScan();
+      this.fit();
+    }
   }
 
-  private mesh(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.Mesh {
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
-    this.geometries.add(geometry);
-    this.materials.add(material);
-    return new THREE.Mesh(geometry, material);
+  private clearScan(): void {
+    for (const child of [...this.scanGroup.children]) {
+      this.scanGroup.remove(child);
+      disposeHouseScan(child);
+    }
   }
 
-  private box(width: number, height: number, depth: number, color: THREE.ColorRepresentation): THREE.Mesh {
-    return this.mesh(new THREE.BoxGeometry(width, height, depth), color);
+  private async updateScan(): Promise<void> {
+    const scans = this.scans();
+    if (this.lastScans === scans) return;
+    this.lastScans = scans;
+    const generation = ++this.scanGeneration;
+    this.clearScan();
+    this.error.set('');
+    if (!scans.length) return;
+    try {
+      const scan = await loadHouseScans(scans);
+      if (this.destroyed || generation !== this.scanGeneration) {
+        disposeHouseScan(scan);
+        return;
+      }
+      this.scanGroup.add(scan);
+      if (this.showScan()) this.fit();
+    } catch (error) {
+      if (!this.destroyed && generation === this.scanGeneration) {
+        this.error.set(error instanceof Error ? error.message : this.t.instant('house3d.serviceError'));
+      }
+    }
   }
 
   private rebuild(): void {
-    this.clearBuilding();
-    for (const room of this.layout().rooms) {
-      const floor = this.box(room.width, 0.12, room.depth, 0xe7ded0);
-      floor.position.set(room.x, -0.06, room.z);
-      this.building.add(floor);
-      for (const z of [-room.depth / 2, room.depth / 2]) {
-        const wall = this.box(room.width, 0.5, 0.09, 0xf8f8f3);
-        wall.position.set(room.x, 0.25, room.z + z);
-        this.building.add(wall);
-      }
-      for (const x of [-room.width / 2, room.width / 2]) {
-        const wall = this.box(0.09, 0.5, room.depth, 0xf8f8f3);
-        wall.position.set(room.x + x, 0.25, room.z);
-        this.building.add(wall);
-      }
-      for (const item of room.objects) {
-        const object = this.makeObject(item);
-        object.position.set(room.x + item.x, 0, room.z + item.z);
-        object.rotation.y = item.rotation * Math.PI / 180;
-        object.userData = { id: item.id, roomId: room.id, deviceKey: item.deviceKey };
-        if (item.id === this.activeObject()) object.traverse((node) => {
-          if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial) {
-            node.material.emissive.set(0x245b82);
-            node.material.emissiveIntensity = 0.5;
-          }
-        });
-        this.building.add(object);
-      }
-    }
+    this.model.build(this.layout(), this.activeObject());
+    if (this.planView()) this.model.label(this.layout());
     if (!this.fitted && this.layout().rooms.length) this.fit();
-  }
-
-  private makeObject(item: HouseObject): THREE.Group {
-    const sizes: Record<HouseKind, [number, number, number]> = {
-      lamp: [0.35, 1.1, 0.35], bulb: [0.15, 0.22, 0.15], 'garage-door': [2.5, 2.2, 0.15], ac: [0.9, 0.3, 0.2],
-      outlet: [0.2, 0.25, 0.08], switch: [0.16, 0.2, 0.08], fan: [1, 0.2, 1],
-      sofa: [1.8, 0.65, 0.8], bed: [1.5, 0.45, 2], table: [1.2, 0.65, 0.7], chair: [0.55, 0.75, 0.55],
-      cabinet: [0.8, 1.1, 0.4], plant: [0.45, 0.8, 0.45], other: [0.45, 0.45, 0.45],
-    };
-    const [w, h, d] = sizes[item.kind];
-    const color = item.color || (item.deviceKey ? '#41967b' : '#b7c4b8');
-    const group = new THREE.Group();
-    const add = (mesh: THREE.Mesh, y: number) => { mesh.position.y = y; group.add(mesh); };
-    if (item.kind === 'lamp') {
-      add(this.mesh(new THREE.CylinderGeometry(0.035, 0.035, h * 0.7, 8), color), h * 0.35);
-      add(this.mesh(new THREE.CylinderGeometry(w * 0.3, w / 2, h * 0.3, 8), color), h * 0.85);
-      add(this.box(w, 0.05, d, color), 0.025);
-    } else if (item.kind === 'bulb') {
-      add(this.mesh(new THREE.SphereGeometry(w / 2, 8, 6), color), h * 0.65);
-      add(this.box(w * 0.5, h * 0.35, d * 0.5, '#727878'), h * 0.175);
-    } else if (item.kind === 'fan') {
-      add(this.box(w, h * 0.3, d * 0.18, color), h / 2);
-      add(this.box(w * 0.18, h * 0.3, d, color), h / 2);
-    } else {
-      add(this.box(w, h, d, color), h / 2);
-      if (item.kind === 'switch' || item.kind === 'outlet') {
-        const detail = this.box(w * 0.4, h * 0.5, d * 0.3, '#606868');
-        detail.position.set(0, h / 2, d * 0.6);
-        group.add(detail);
-      }
-      if (item.kind === 'ac' || item.kind === 'garage-door') {
-        for (let i = 1; i < 5; i++) {
-          const line = this.box(w * 0.9, h * 0.025, d * 0.1, '#737b7b');
-          line.position.set(0, h * i / 5, d * 0.55);
-          group.add(line);
-        }
-      }
-    }
-    group.scale.set((item.width || w) / w, (item.height || h) / h, (item.depth || d) / d);
-    const elevation = item.kind === 'fan' || item.kind === 'bulb' ? 2.4 : item.kind === 'ac' ? 2 :
-      item.kind === 'switch' || item.kind === 'outlet' ? 1.1 : 0;
-    for (const child of group.children) child.position.y += elevation / group.scale.y;
-    return group;
   }
 }

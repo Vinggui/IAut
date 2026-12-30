@@ -11,7 +11,7 @@ import (
 const (
 	ModeDisabled   = "disabled"
 	ModeLocal      = "local"       // only a model on this network
-	ModeLocalProxy = "local_proxy" // local model; external escalation is reserved, never automatic
+	ModeLocalProxy = "local_proxy" // legacy: saved settings are read as ModeLocal
 	ModeExternal   = "external"    // external provider only
 )
 
@@ -29,9 +29,17 @@ const (
 	MaxTelegramHistoryHours         = 168
 )
 
+// Kinds of local endpoint. The empty kind is a native Ollama server.
+const (
+	KindOllama  = "ollama"
+	KindLiteLLM = "litellm" // LiteLLM or another OpenAI-compatible server
+)
+
 type Endpoint struct {
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
+	Kind     string `json:"kind,omitempty"`
+	APIKey   string `json:"apiKey,omitempty"` // write-only: never returned to clients
 }
 
 type Provider struct {
@@ -42,18 +50,21 @@ type Provider struct {
 }
 
 type Config struct {
-	Routing   *Routing  `json:"-"`
-	Mode      string    `json:"mode"`
-	Autonomy  string    `json:"autonomy"`
-	Local     Endpoint  `json:"local"`
-	Provider  Provider  `json:"provider"`
-	Messaging Messaging `json:"messaging"`
+	Routing *Routing `json:"-"`
+	// RouteModel is the default model on a routed endpoint; empty selects light/heavy automatically.
+	RouteModel string    `json:"routeModel,omitempty"`
+	Mode       string    `json:"mode"`
+	Autonomy   string    `json:"autonomy"`
+	Local      Endpoint  `json:"local"`
+	Provider   Provider  `json:"provider"`
+	Messaging  Messaging `json:"messaging"`
 }
 
 type Routing struct {
 	APIKey        string `json:"-"`
 	Endpoint      string `json:"endpoint"`
 	HeavyExternal bool   `json:"heavyExternal"`
+	Managed       bool   `json:"managed"` // set by the deployment, not by saved settings
 }
 
 type Messaging struct {
@@ -85,7 +96,15 @@ func Default() Config {
 }
 
 func (c Config) UsesLocal() bool    { return c.Mode == ModeLocal || c.Mode == ModeLocalProxy }
-func (c Config) UsesProvider() bool { return c.Mode == ModeLocalProxy || c.Mode == ModeExternal }
+func (c Config) UsesProvider() bool { return c.Mode == ModeExternal }
+
+// ApplyRouting uses the deployment's proxy when present, otherwise a saved LiteLLM endpoint.
+func (c *Config) ApplyRouting(managed *Routing) {
+	c.Routing = managed
+	if managed == nil && c.Local.Kind == KindLiteLLM && c.Local.Endpoint != "" {
+		c.Routing = &Routing{Endpoint: c.Local.Endpoint, APIKey: c.Local.APIKey}
+	}
+}
 
 // LocalConfigured reports whether native local AI or a routing endpoint is configured.
 // Availability is checked separately before offering the "AI prompt" rule block.
@@ -97,6 +116,12 @@ func (c Config) LocalConfigured() bool {
 }
 
 func (c *Config) Normalize() {
+	if c.Mode == ModeLocalProxy {
+		c.Mode = ModeLocal
+	}
+	c.RouteModel = strings.TrimSpace(c.RouteModel)
+	c.Local.APIKey = strings.TrimSpace(c.Local.APIKey)
+	c.Provider.APIKey = strings.TrimSpace(c.Provider.APIKey)
 	c.Local.Endpoint = strings.TrimSpace(c.Local.Endpoint)
 	c.Local.Model = strings.TrimSpace(c.Local.Model)
 	c.Provider.Name = strings.TrimSpace(c.Provider.Name)
@@ -137,6 +162,9 @@ func (c Config) Validate() error {
 	default:
 		return errors.New("unknown autonomy level")
 	}
+	if c.Local.Kind != "" && c.Local.Kind != KindOllama && c.Local.Kind != KindLiteLLM {
+		return errors.New("unknown local endpoint type")
+	}
 	if c.UsesLocal() {
 		endpoint := c.Local.Endpoint
 		if c.Routing != nil {
@@ -154,8 +182,8 @@ func (c Config) Validate() error {
 			return errors.New("provider name is required")
 		}
 	}
-	for _, v := range []string{c.Local.Model, c.Provider.Model, c.Provider.Name, c.Provider.APIKey} {
-		if len(v) > 200 {
+	for _, v := range []string{c.Local.Model, c.Local.APIKey, c.RouteModel, c.Provider.Model, c.Provider.Name, c.Provider.APIKey} {
+		if len(v) > 400 {
 			return errors.New("a value is too long")
 		}
 	}

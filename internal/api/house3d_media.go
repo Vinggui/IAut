@@ -29,16 +29,31 @@ type houseMedia struct {
 func validHouseMedia(name, kind, contentType string) bool {
 	validType := (kind == "image" || kind == "video") && strings.HasPrefix(contentType, kind+"/") ||
 		kind == "pdf" && contentType == "application/pdf" ||
+		kind == "scan" && (contentType == "model/gltf-binary" || contentType == "model/gltf+json" || contentType == "" || contentType == "application/octet-stream") &&
+			(strings.HasSuffix(strings.ToLower(name), ".glb") || strings.HasSuffix(strings.ToLower(name), ".gltf")) ||
 		(kind == "image" || kind == "video" || kind == "pdf") && (contentType == "" || contentType == "application/octet-stream")
 	return name != "" && utf8.RuneCountInString(name) <= 255 && !strings.ContainsAny(name, "\x00\r\n") &&
 		validType
 }
 
 func houseMediaLimit(kind string) int64 {
-	if kind == "video" {
+	if kind == "video" || kind == "scan" {
 		return 512 << 20
 	}
 	return 60 << 20
+}
+
+func (s *Server) validHouseScan(id string) bool {
+	if !validMediaID(id) || s.houseMediaDir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(s.houseMediaDir, id, "metadata.json"))
+	var item houseMedia
+	if err != nil || json.Unmarshal(data, &item) != nil || item.ID != id || item.Kind != "scan" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.houseMediaDir, id, "content"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 func validMediaID(id string) bool {
@@ -189,6 +204,20 @@ func (s *Server) deleteHouseMedia(w http.ResponseWriter, r *http.Request, p *aut
 	if !validMediaID(id) {
 		fail(w, 404, "house media not found")
 		return
+	}
+	s.aiPolicyMu.Lock()
+	defer s.aiPolicyMu.Unlock()
+	raw, err := s.st.Setting(r.Context(), houseSetting)
+	var record houseRecord
+	if err != nil || raw != "" && json.Unmarshal([]byte(raw), &record) != nil {
+		fail(w, 500, "could not load house")
+		return
+	}
+	for _, scan := range record.Layout.Scans {
+		if scan.ID == id {
+			fail(w, 409, "remove the scan from the saved house before deleting it")
+			return
+		}
 	}
 	s.houseMediaMu.Lock()
 	defer s.houseMediaMu.Unlock()

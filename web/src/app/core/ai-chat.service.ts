@@ -7,6 +7,7 @@ import { errorKey } from './api.interceptor';
 import { RuleDraft, RuleGraph } from './models';
 import { apiBase } from './systems';
 import { ReasoningRequestService } from './reasoning-request.service';
+import { AiModelsService } from './ai-models.service';
 
 interface AiReply {
   reply: string;
@@ -26,7 +27,7 @@ interface SequenceJob {
   total: number;
   error?: string;
 }
-interface AiStatus { enabled: boolean; connected: boolean; reasoningEnabled?: boolean; error?: string; }
+interface AiStatus { enabled: boolean; connected: boolean; error?: string; }
 
 export interface RuleEditorSnapshot {
   id: string;
@@ -43,8 +44,7 @@ export interface RuleEditorSession {
 @Injectable({ providedIn: 'root' })
 export class AiChatService {
   private readonly reasoningRequests = inject(ReasoningRequestService);
-  readonly reasoning = signal<'auto' | 'light' | 'heavy'>('auto');
-  readonly reasoningEnabled = signal(false);
+  readonly models = inject(AiModelsService);
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly t = inject(TranslateService);
@@ -55,6 +55,7 @@ export class AiChatService {
   private ruleHistory: { role: 'user' | 'assistant'; text: string }[] = [];
   private history: { role: 'user' | 'assistant'; text: string }[] = [];
   private language = '';
+  private modelsStale = false;
   readonly available = signal(false);
   readonly statusError = signal('');
   readonly opened = signal(false);
@@ -79,7 +80,7 @@ export class AiChatService {
       const base = apiBase();
       const generation = ++this.generation;
       this.available.set(false);
-      this.reasoningEnabled.set(false);
+      this.models.clear();
       this.statusError.set('');
       this.opened.set(false);
       this.ruleEditor = null;
@@ -90,7 +91,6 @@ export class AiChatService {
       this.ruleEditorActive.set(false);
       this.lines.set([]);
       this.draft.set('');
-      this.reasoning.set('auto');
       this.pending.set(null);
       this.ruleProposal.set(null);
       this.job.set(null);
@@ -104,9 +104,12 @@ export class AiChatService {
         )),
       ).subscribe((status) => {
         if (generation !== this.generation || base !== apiBase()) return;
-        this.available.set(status.enabled && status.connected);
-        this.reasoningEnabled.set(!!status.reasoningEnabled);
-        if (!status.reasoningEnabled) this.reasoning.set('auto');
+        const available = status.enabled && status.connected;
+        if (available && (!this.available() || this.modelsStale)) {
+          this.modelsStale = false;
+          void this.models.load();
+        }
+        this.available.set(available);
         this.statusError.set(status.error ?? '');
         if ((!status.enabled || !status.connected) && !this.pending()) {
           if (!this.runningId()) this.opened.set(false);
@@ -143,6 +146,7 @@ export class AiChatService {
       this.pending.set(null);
       this.ruleProposal.set(null);
     }
+    this.modelsStale = true;
     this.refreshStatus.next();
   }
 
@@ -281,6 +285,7 @@ export class AiChatService {
   private async request(body: { message: string; history: { role: 'user' | 'assistant'; text: string }[] } | { confirmation: string } | { saveConfirmation: string }): Promise<void> {
     const generation = this.generation;
     const decision = 'confirmation' in body || 'saveConfirmation' in body;
+    const model = 'message' in body ? this.models.chat() : undefined;
     this.sending.set(true);
     if (!decision) {
       this.pending.set(null);
@@ -288,8 +293,8 @@ export class AiChatService {
     }
     try {
       const reply = await this.reasoningRequests.post<AiReply>('/api/v1/ai/chat', {
-        ...body, language: this.language, ...('message' in body && this.reasoning() !== 'auto' ? { reasoning: this.reasoning() } : {}),
-      }, () => generation === this.generation);
+        ...body, language: this.language, ...(model ? { model: model.id } : {}), ...(this.models.hasConsent(model) ? { externalConsent: true } : {}),
+      }, () => generation === this.generation, { externalApproved: () => this.models.setConsent(model, true) });
       if (generation !== this.generation) return;
       if (reply.language) this.language = reply.language;
       if ('message' in body) this.remember('user', body.message);

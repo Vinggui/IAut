@@ -126,54 +126,86 @@ Select a linked item or use the device list below the scene for the same control
 as the Devices page. Non-administrators see rooms permitted by a zone grant or containing a device
 they may read; other linked devices are hidden. Administrators can disable the feature for the installation in **App settings**;
 disabling it preserves the saved house.
-When a saved house exists, its compact preview opens the interactive scene; the house icon in
-the top bar opens it directly from other pages. No scene is shown for an empty house.
+When a saved house has rooms, its compact preview opens the interactive scene; the house icon in
+the top bar opens it directly from other pages. An administrator can also open a saved scan
+before an illustration has been created.
 
-Administrators can ask the configured AI to propose an approximate, editable layout and new zones
-from a description, selected images, PDFs, and videos, even when no zones exist yet. Up to six files can be
-added at a time. Originals are stored on the IAut server in its data directory until an administrator
-deletes them; administrators can select or exclude each file for a proposal. These files are not included
-in the database backup and must be backed up separately. Upload progress covers the combined bytes of
-the selected files; 100% sent may still be awaiting server confirmation.
-Large remote uploads use requests of at most 8 MiB to stay below reverse-proxy request limits,
-including Cloudflare's 100 MB limit. Local connections upload each file in a single request.
-Transfers with no events or response for one minute report an error.
-Incomplete chunk uploads are discarded on failure when possible; abandoned uploads expire after
-24 hours without activity and are removed when a new chunk upload starts.
-AI matches existing zones or proposes new ones, created when saving. Linked devices are not automatically
-reassigned to zones; use the simple Zones view to assign them. A vision-capable model is required for
-images. PDFs up to 60 MiB and 40 pages are rendered into images in the browser, then analyzed
-in page order by the same geometry and object passes. Password-protected PDFs are not supported.
-Video is sampled in the browser at 6 points per second. A sharpness heuristic selects
-representative frames, and the AI can request an alternate frame or a view up to 30 seconds earlier. If the
-video has a lower frame rate, sampled images may repeat. After sampling, overlapping batches
-update the draft scene with analysis progress; selected frames do not guarantee complete coverage.
-Each batch uses two separate heavy-model requests: geometry first, then objects against fixed
-room geometry. Both use the configured heavy Qwen4 model, without switching models.
-The object pass prioritizes controllable devices and a few representative furniture primitives,
-including source colors and approximate dimensions. The scene uses only simple local meshes,
-including recognizable lamps, bulbs, switches, fans, garage doors and AC units; no online
-furniture assets are downloaded.
-Before vision analysis, videos undergo a timestamped narration pass in 30-second audio chunks.
-The server needs FFmpeg (included in the Docker image) and the configured local OpenAI-compatible
-Whisper endpoint with `verbose_json` segment timestamps. Videos with no audio track need no transcript;
-an unavailable transcription service or missing timestamps is reported, never silently ignored.
-Internal narration metadata is retained beside the original video, reused on retries, and
-associated with nearby frame timestamps in both reasoning passes. Narration is observation
-data, not authorization to operate devices. Videos for narration are limited to four hours;
-only video containers are accepted, not playlists or network media references.
-Processing failures identify the narration, geometry or object pass. When a proxy replaces
-the server's error with HTML, the UI reports its HTTP status rather than only a generic
-3D-service connection error.
-Videos can be up to 512 MiB; camera recordings stop after five minutes. If a batch fails, its
-completed draft remains available and another attempt resumes with the remaining frames.
-Camera recording requires browser support
-and a secure context (HTTPS or localhost); when unavailable, upload a video instead. Extraction
-of each selected video happens before its analysis. If the browser cannot decode a video, try MP4
-with H.264 video or WebM. Local AI is used when configured; if the selected mode is external, explicit consent
-is required before the description, existing layout and frames are sent to that provider. A
-proposal does not change the shared house until an administrator reviews and saves it.
-Measurements and inferred devices may be inaccurate and must be checked.
+Administrators can upload one scan per room or one scan of the entire house, as glTF 2.0 (`.glb`, or
+`.gltf` with its `.bin` and images) or FBX (`.fbx` with its images). Several files can be selected at
+once; each GLB, glTF or FBX becomes its own scan. FBX files are converted to GLB in the browser,
+including their units; textures that were not selected are reported and left out. Remote resource
+URLs are not loaded. A scan must be at most 512 MiB; compressed glTF requiring Draco, Meshopt or KTX2
+decoders is not supported. The viewer can switch between the original scans and the editable
+illustration, each in 3D or a top-down 2D view. Only administrators can view the originals.
+
+Devices that can scan a room:
+
+- **iPhone or iPad with LiDAR** (Pro models), for example with [Scaniverse](https://scaniverse.com):
+  the most convenient option. Export GLB or FBX.
+- **Meta Quest 3 or 3S**, for example with
+  [Room Scan Exporter](https://zoynctech.itch.io/room-scan-exporter-for-meta-quest-3): export FBX and
+  select it together with its PNG textures.
+- **Android and phones without LiDAR**: Scaniverse and similar apps work, but reconstruct the shape from
+  photos, so walls and measurements are less accurate.
+
+Include the floor and every doorway in the scan. A room is named after its file when the name is
+meaningful (`living_room-scan.glb` becomes "Living room"); otherwise the model picks a natural name from
+the contents. Existing rooms are never changed by the analysis of another scan.
+
+When a new room is added to a house, it is first placed beside it and IAUT asks where it connects. The
+model compares doors, floors and walls and suggests connections with a confidence and a reason; a
+confident suggestion is previewed in the plan. You can choose another one, describe the connection in
+words, select the two walls that meet (doors on them are aligned), move or turn the room, or **Keep aside**
+for later through **Connection?** in the scan list. Overlaps are pointed out. Rooms turn in quarter turns.
+
+The model chosen under **Model** works on the complete mesh. AI chat models cannot open a GLB file
+themselves, so IAUT measures the mesh and gives the model tools to inspect it:
+
+1. IAUT squares the scan to its walls and measures the main floor area, free-standing shapes, wall
+   planes and colors.
+2. The model names the numbered shapes in the floor plan and describes each wall view on its own.
+3. In steps, it drafts the illustration and compares it with the scan, one wall at a time, correcting
+   differences. It can request floor plans cut at any height, wall views with a metric grid, photos from any
+   position, measurements, distances and raw triangles.
+
+**Analysis depth** limits the steps after the survey (4, 8 or 14). Progress and the model's notes are
+shown, and **Stop** keeps the current draft. The tools run in the administrator's browser, so keep the page
+open. With a large local model, expect roughly 10 minutes for Quick and 15 to 20 for Standard.
+
+The result is an editable layout of local primitives: rooms have a height and colors, and objects can
+be composed of several shapes. No Poly Haven assets are downloaded. A new analysis keeps existing
+objects unless **Start the illustration over** is selected, which still keeps items linked to devices.
+Use the text prompt to adjust a draft, then review and save it. AI may propose new zones, which are
+created on save. Device links are assigned in Edit mode; analysis never creates them, and linking does
+not reassign the device's zone. The result is approximate and depends on the scan and the model;
+choose one that understands images.
+
+**Passthrough** is an alternative **Method** for OpenAI and Claude models, with an external API key or
+through LiteLLM. Instead of answering requests for views and measurements, IAUT uploads the original scan,
+its instructions and a small Python loader to the provider's code sandbox, and the external agent works
+out the illustration on its own. It needs a separate confirmation each time it is chosen, because:
+
+- the complete scan, including the photos of your home on its surfaces, leaves your network;
+- IAUT asks the provider to delete the upload when the job ends, fails or is stopped, and reports when that
+  is not confirmed, but working copies and logs can remain for 30 days or longer under your account's terms;
+- the provider charges for tokens and possibly for running code, for several minutes up to an hour;
+- a better result is likely with a strong model, not guaranteed. It arrives as an unsaved draft.
+
+One job runs at a time, for scans up to 400 MiB. It stops if the page has been closed for five minutes.
+Other providers and OpenAI-compatible servers do not offer the required file sandbox. See
+[deploy/README.md](deploy/README.md#litellm-models) for LiteLLM.
+
+**Something new in a room?** adds items from up to three photos of a selected room. The model matches
+the photos to the illustration and adds what is missing. The server only accepts new objects in that
+room: existing ones cannot be moved, changed or removed this way, and the summary mentions apparent
+moves. Photos are sent to the selected model and are not stored.
+
+Scans are stored on the IAut server until an administrator deletes them and are not included
+in the database backup. Unchecking a scan keeps its rooms. A scan referenced by the saved house cannot be deleted until detached
+and the house saved. Large remote uploads use chunks of at most 8 MiB. Incomplete uploads
+are discarded when possible and abandoned chunks expire after 24 hours. If the selected model runs at
+an external provider, explicit consent is required before the description, layout, photos and the
+requested scan views and measurements are sent to it. The scan file itself is sent only by **Passthrough**.
 
 Existing saved houses remain compatible; legacy asset-search fields are retained but are
 not used by the simplified scene.
@@ -258,26 +290,33 @@ rules are unaffected. Query-only mode permits drafting and saving disabled, not
 AI activation or guarded execution. The Low/Medium read limit is specific to
 AI-activated rules; input AI levels otherwise remain an actuation policy.
 
-### LiteLLM light and heavy reasoning
+### Choosing AI models
 
-The default Compose deployment includes an authenticated, internal-only **LiteLLM**
-service. Routine status/device requests use `light`; house 3D proposals, rule drafts,
-and recognized complex build/design requests use `heavy`. Chat also offers an
-Automatic/Light/Heavy selector. Routing does not add shell access or driver-building
-tools, and device approvals remain separate.
+**AI assistant** offers two connections (or none, the default):
 
-The light alias uses the installation's selected Ollama model. Heavy is **unset by
-default** until you configure an installed model or an external provider. If heavy
-is unavailable, the browser warns and asks before retrying the original task with
-light. No silent proxy fallback is configured. External heavy requires per-task
-consent before task content is sent; rule editing remains local-only.
+- **Local endpoint**: an AI server you run. **LiteLLM** is recommended because it can combine local
+  models and external providers behind one address; other OpenAI-compatible servers also work. A
+  direct **Ollama** connection is available too. The default Compose deployment includes an
+  authenticated, internal-only LiteLLM whose address is set by the deployment.
+- **External API key**: one OpenAI-compatible provider.
 
-Model aliases are deployment configuration, not the legacy saved AI model fields.
-Routed AI settings show only the read-only LiteLLM endpoint, with no model-name
-field. Connection checks use the proxy's `light` alias.
-See [LiteLLM configuration](deploy/README.md#litellm-reasoning-tiers). Native
-non-Compose installations retain their existing model behavior unless
-`IAUT_LITELLM_URL` is explicitly configured. AI still defaults to disabled.
+Settings saved with the former "Local AI + external provider" mode are read as **Local endpoint**;
+that mode never contacted the external provider.
+
+IAUT lists the endpoint's chat models. The chat shows the name of the model in use and lets each
+person switch; the 3D house editor has its own choice. Both are remembered per browser. The **Default
+model** in the settings is preselected in chat and used by Telegram. If it is left on Automatic and
+LiteLLM has `light` and `heavy` aliases, chat preselects light and the 3D house preselects heavy.
+Without an explicit choice, complex requests and rule drafts use heavy.
+
+Each model is marked **Local** or **External**. For LiteLLM this comes from the configured provider and
+address; models whose location cannot be determined are treated as external. External models behind a
+local endpoint need approval once per page session in chat, and through a checkbox in the house editor.
+Rule drafts and AI prompts in automations always stay on local models. Model selection does not
+add shell access or driver-building tools, and device approvals remain separate.
+
+If heavy is unavailable, the browser asks before retrying with light. No silent fallback is
+configured. See [LiteLLM configuration](deploy/README.md#litellm-models).
 
 ### AI assistant (optional)
 
@@ -286,9 +325,9 @@ left navigation, including on phones. These preferences stay on the current brow
 The account badge and its menu are unchanged.
 
 AI is optional and disabled by default. For the default LiteLLM deployment, select
-**Local AI only** in **AI assistant**, verify the displayed LiteLLM endpoint,
-**Save**, then **Test saved connection**. No model name or API key is entered here.
-For a native installation without LiteLLM routing, select **Local AI only**, set the
+**Local endpoint** in **AI assistant**, verify the displayed LiteLLM endpoint,
+**Save**, then **Test saved connection**. No API key is entered here.
+For a native installation without LiteLLM, select **Local endpoint** and the **Ollama** type, set the
 Ollama address (`http://127.0.0.1:11434`) and an installed model (`qwen3.5:9b` is a good starting
 point for a desktop RTX 5080), **Save**, then **Test saved connection**. The address is relative to
 the kernel host: if Ollama is on Windows and IAUT is in WSL, localhost depends on WSL networking;

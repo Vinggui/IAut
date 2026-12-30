@@ -1,4 +1,5 @@
 import { HttpClient } from '@angular/common/http';
+import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,14 +8,37 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 import { DeviceStore } from '../../core/device-store';
 import { AiConfig, Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
 import { CardCommand, DeviceCardComponent } from '../devices/device-card.component';
-import { HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseNarration, HouseObject, HouseRoom, HouseSelection, House3dService } from './house3d.service';
+import { HouseAgentNote, HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseRelayStatus, HouseNarration, HouseObject, HouseRoom, HouseScanRef, HouseScanScope, HouseSelection, HouseTask, House3dService } from './house3d.service';
 import { HouseSceneComponent } from './house-scene.component';
+import { bundleHouseScans, disposeHouseScan, loadHouseScan } from './house-scan';
+import type { PlacedScan } from './house-scan';
+import { asidePlacement, connectScan, houseWalls, moveScan, overlappingRooms, roomNameFromFile, scanRooms, turnWall, wallPosition, withScanRooms } from './house-placement';
+import type { HouseConnection, HousePlacement, HouseWall } from './house-placement';
+import { HouseScanLab } from './house-scan-lab';
+import type { HouseAgentImage } from './house-scan-lab';
+import { AiModelsService } from '../../core/ai-models.service';
+
+interface ConnectionPanel {
+  scanId: string;
+  loading: boolean;
+  options: HouseConnection[];
+  chosen: number;
+  question: string;
+  error: string;
+  note: string;
+  /** Manual choice; walls are named as they currently appear in the 2D plan. */
+  roomId: string;
+  wall: HouseWall;
+  newRoomId: string;
+  newWall: HouseWall;
+}
 
 interface VideoFrameChoice {
   best: { time: number; score: number };
@@ -25,7 +49,7 @@ interface VideoFrameChoice {
   selector: 'app-house3d',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MatButtonModule, MatCardModule, MatCheckboxModule, MatFormFieldModule, MatIconModule, MatInputModule,
+  imports: [DecimalPipe, FormsModule, MatButtonModule, MatCardModule, MatCheckboxModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule,
     TranslateModule, DeviceCardComponent, HouseSceneComponent],
   templateUrl: './house3d.component.html',
   styleUrl: './house3d.component.scss',
@@ -36,10 +60,11 @@ export class House3dComponent implements OnDestroy {
   protected readonly house = inject(House3dService);
   protected readonly auth = inject(AuthService);
   protected readonly devices = inject(DeviceStore);
+  protected readonly models = inject(AiModelsService);
   private readonly http = inject(HttpClient);
   private readonly t = inject(TranslateService);
   private readonly preview = viewChild<ElementRef<HTMLVideoElement>>('preview');
-  protected readonly kinds: HouseKind[] = ['lamp', 'bulb', 'garage-door', 'ac', 'outlet', 'switch', 'fan', 'sofa', 'bed', 'table', 'chair', 'cabinet', 'plant', 'other'];
+  protected readonly kinds: HouseKind[] = ['lamp', 'bulb', 'garage-door', 'ac', 'outlet', 'switch', 'fan', 'sofa', 'bed', 'table', 'chair', 'cabinet', 'bookshelf', 'plant', 'window', 'door', 'other'];
   protected readonly draft = signal<HouseLayout>({ rooms: [] });
   protected readonly snapshot = computed(() => {
     const project = (x: number, z: number) => ({ x: (x - z) * 0.866, y: (x + z) * 0.5 });
@@ -73,6 +98,20 @@ export class House3dComponent implements OnDestroy {
     return this.draft().rooms.find((room) => room.id === selection?.roomId)?.objects.find((item) => item.id === selection?.id);
   });
   protected readonly history = signal<HouseLayout[]>([]);
+  private readonly scanBlobs = signal<Record<string, Blob>>({});
+  protected readonly scans = computed(() => this.draft().scans ?? []);
+  protected readonly placedScans = computed<PlacedScan[]>(() => this.scans().flatMap(({ id, x, z, rotation }) => {
+    const file = this.scanBlobs()[id];
+    return file ? [{ file, x, z, rotation }] : [];
+  }), { equal: (a, b) => a.length === b.length && a.every((scan, i) => scan.file === b[i].file && scan.x === b[i].x && scan.z === b[i].z && scan.rotation === b[i].rotation) });
+  protected readonly uploadScope = signal<HouseScanScope>('room');
+  protected readonly walls = houseWalls;
+  /** The scan to analyze; empty means every scan without an illustration. */
+  protected readonly analysisTarget = signal('');
+  protected readonly connection = signal<ConnectionPanel | null>(null);
+  private connectionQueue: string[] = [];
+  protected readonly showScan = signal(false);
+  protected readonly planView = signal(false);
   protected readonly analysisStage = signal<'audio' | 'geometry' | 'objects' | null>(null);
   protected readonly narrationSeconds = signal(0);
   protected readonly selectedKey = signal('');
@@ -84,10 +123,9 @@ export class House3dComponent implements OnDestroy {
   protected readonly frames = signal<string[]>([]);
   protected readonly mediaName = signal('');
   protected readonly mediaError = signal('');
-  protected readonly processingStage = signal<'camera' | 'images' | 'video' | 'pdf' | 'upload' | 'download' | 'delete' | null>(null);
+  protected readonly processingStage = signal<'camera' | 'images' | 'video' | 'pdf' | 'scan' | 'upload' | 'download' | 'delete' | null>(null);
   protected readonly uploadPercent = signal(0);
   protected readonly mediaItems = signal<HouseMedia[]>([]);
-  protected readonly selectedMedia = signal<string[]>([]);
   protected readonly mediaLoading = signal(false);
   protected readonly mediaLoadFailed = signal(false);
   protected readonly videoProgress = signal(0);
@@ -99,6 +137,25 @@ export class House3dComponent implements OnDestroy {
   protected readonly message = signal('');
   protected readonly consent = signal(false);
   protected readonly aiConfig = signal<AiConfig | null>(null);
+  /** Reasoning steps; each may inspect the scan several times. */
+  protected readonly depths = [{ name: 'quick', steps: 4 }, { name: 'standard', steps: 8 }, { name: 'thorough', steps: 14 }] as const;
+  protected readonly maxSteps = signal(8);
+  protected readonly startOver = signal(false);
+  protected readonly agentProgress = signal<{ task: HouseTask; step: number; total: number; survey?: number; tools: string[]; thoughts: string[] } | null>(null);
+  protected readonly agentSummary = signal('');
+  protected readonly photos = signal<string[]>([]);
+  protected readonly photoRoom = signal('');
+  protected readonly photoNote = signal('');
+  protected readonly photoError = signal('');
+  protected readonly external = computed(() => this.aiConfig()?.mode === 'external' || !!this.models.house()?.external);
+  /** Passthrough: an external agent works on the scan file itself. Never remembered, because it uploads the file. */
+  protected readonly relayChosen = signal(false);
+  protected readonly relayConsent = signal(false);
+  protected readonly relayProgress = signal<HouseRelayStatus | null>(null);
+  protected readonly relaying = computed(() => this.relayChosen() && !!this.models.house()?.agent && !!this.scans().length);
+  /** Agreeing to upload the scan includes everything the regular analysis sends. */
+  private readonly approved = computed(() => this.relaying() ? this.relayConsent() : this.consent());
+  protected readonly aiReady = computed(() => !!this.aiConfig() && this.aiConfig()?.mode !== 'disabled' && (!this.external() || this.approved()));
   private revision = 0;
   private destroyed = false;
   private media?: MediaStream;
@@ -107,6 +164,7 @@ export class House3dComponent implements OnDestroy {
   private videoFile?: Blob;
   private loadedMediaId = '';
   private loadedMediaKind?: HouseMediaKind;
+  private readonly scanRequests = new Set<string>();
   private readonly completedMedia = new Set<string>();
   private readonly narration = new Map<string, HouseNarration[]>();
   private videoChoices: VideoFrameChoice[] = [];
@@ -129,6 +187,10 @@ export class House3dComponent implements OnDestroy {
       const identity = `${this.auth.activeSystem()?.id ?? ''}:${this.auth.user()?.id ?? ''}`;
       const admin = this.auth.isAdmin();
       if (this.identity && this.identity !== identity) this.cancel();
+      if (this.identity !== identity) {
+        this.scanRequests.clear();
+        this.scanBlobs.set({});
+      }
       this.identity = identity;
       this.aiConfig.set(null);
       if (admin) {
@@ -138,6 +200,34 @@ export class House3dComponent implements OnDestroy {
         );
       }
     });
+    effect(() => {
+      const ids = this.scans().map((scan) => scan.id);
+      const identity = `${this.auth.activeSystem()?.id ?? ''}:${this.auth.user()?.id ?? ''}`;
+      if (!this.auth.isAdmin()) return;
+      if (!ids.length) this.showScan.set(false);
+      for (const id of ids) {
+        if (this.scanRequests.has(id)) continue;
+        this.scanRequests.add(id);
+        void this.fetchScan(id).then(
+          (blob) => {
+            if (this.destroyed || this.identity !== identity) return;
+            this.scanBlobs.update((blobs) => ({ ...blobs, [id]: blob }));
+            if (!this.draft().rooms.length) this.showScan.set(true);
+          },
+          (error: unknown) => {
+            if (this.destroyed || this.identity !== identity) return;
+            this.scanRequests.delete(id);
+            (this.editing() ? this.mediaError : this.error).set(this.house.failure(error));
+          },
+        );
+      }
+    });
+  }
+
+  private fetchScan(id: string): Promise<Blob> {
+    const cached = this.scanBlobs()[id];
+    return cached ? Promise.resolve(cached)
+      : this.house.media({ id, name: '', kind: 'scan', contentType: 'application/octet-stream', size: 0, createdAt: '' });
   }
 
   ngOnDestroy(): void {
@@ -165,7 +255,9 @@ export class House3dComponent implements OnDestroy {
     this.history.set([]);
     this.selection.set(null);
     this.canvasEditing.set(false);
+    this.agentSummary.set('');
     this.house.editing.set(true);
+    void this.models.load();
     void this.loadMedia(this.editGeneration);
   }
 
@@ -176,8 +268,8 @@ export class House3dComponent implements OnDestroy {
     try {
       const items = await this.house.listMedia();
       if (this.destroyed || generation !== this.editGeneration) return;
-      this.mediaItems.set(items);
-      this.selectedMedia.set(items.map((item) => item.id));
+      const scans = items.filter((item) => item.kind === 'scan');
+      this.mediaItems.set(scans);
     } catch (error) {
       if (!this.destroyed && generation === this.editGeneration) {
         this.mediaLoadFailed.set(true);
@@ -196,7 +288,8 @@ export class House3dComponent implements OnDestroy {
     this.stopMedia();
     this.clearSelectedMedia();
     this.mediaItems.set([]);
-    this.selectedMedia.set([]);
+    this.closeConnection(true);
+    this.analysisTarget.set('');
     this.mediaLoading.set(false);
     this.mediaLoadFailed.set(false);
     this.completedMedia.clear();
@@ -205,8 +298,15 @@ export class House3dComponent implements OnDestroy {
     this.selection.set(null);
     this.canvasEditing.set(false);
     this.analysisStage.set(null);
+    this.agentProgress.set(null);
+    this.photos.set([]);
+    this.photoNote.set('');
+    this.photoError.set('');
+    this.startOver.set(false);
     this.message.set('');
     this.consent.set(false);
+    this.chooseRelay(false);
+    this.relayProgress.set(null);
     this.processing.set(false);
     this.generating.set(false);
     this.error.set('');
@@ -252,7 +352,7 @@ export class House3dComponent implements OnDestroy {
       return;
     }
     this.error.set('');
-    this.changeDraft({ rooms });
+    this.changeDraft({ ...this.draft(), rooms });
   }
 
   private guessKind(device: Device): HouseKind {
@@ -340,6 +440,14 @@ export class House3dComponent implements OnDestroy {
       const kind = this.kinds.find((kind) => kind === value);
       if (!kind) return;
       object.kind = kind;
+      delete object.parts;
+    } else if (field === 'color') {
+      // Recolor the pieces that carried the object's main color; keep accents such as pillows.
+      const main = object.color?.toLowerCase();
+      const parts = object.parts ?? [];
+      const matching = parts.filter((part) => !part.color || part.color.toLowerCase() === main);
+      for (const part of matching.length ? matching : parts) part.color = value;
+      object.color = value;
     } else if (field === 'rotation') object.rotation = Number(value);
     else object[field] = value;
     this.changeDraft(next);
@@ -347,7 +455,7 @@ export class House3dComponent implements OnDestroy {
 
   protected addRoom(): void {
     const zone = this.zones()[0];
-    this.changeDraft({ rooms: [...this.draft().rooms, {
+    this.changeDraft({ ...this.draft(), rooms: [...this.draft().rooms, {
       id: this.nextId('room'), zoneId: zone?.id ?? '', name: zone?.name ?? this.t.instant('house3d.newRoom'), x: 0, z: 0, width: 4, depth: 4, objects: [],
     }] });
   }
@@ -389,13 +497,25 @@ export class House3dComponent implements OnDestroy {
     if (!files.length) return;
     this.error.set('');
     this.mediaError.set('');
+    const generation = this.editGeneration;
+    this.processing.set(true);
+    this.processingStage.set('scan');
     try {
-      if (files.length > 6) throw new Error(this.t.instant('house3d.mediaLimit'));
-      if (!files.every((file) => this.mediaType(file, 'image') || this.mediaType(file, 'video') || this.mediaType(file, 'pdf'))) throw new Error(this.t.instant('house3d.mediaFormat'));
-      if (files.some((file) => !file.size || file.size > (this.mediaType(file, 'video') ? 512 : 60) * 1024 * 1024)) throw new Error(this.t.instant('house3d.mediaLimit'));
-      await this.uploadMedia(files.map((file) => ({ file, name: file.name, kind: this.mediaType(file, 'video') ? 'video' : this.mediaType(file, 'pdf') ? 'pdf' : 'image' })));
+      const scans = await bundleHouseScans(files);
+      for (const { file } of scans) disposeHouseScan(await loadHouseScan(file));
+      if (this.destroyed || generation !== this.editGeneration) return;
+      await this.uploadMedia(scans.map(({ file, name }) => ({ file, name, kind: 'scan' as const })));
+      const missing = scans.flatMap((scan) => scan.missing);
+      if (missing.length && !this.destroyed && generation === this.editGeneration) {
+        this.mediaError.set(this.t.instant('house3d.missingTextures', { names: missing.slice(0, 5).join(', ') }));
+      }
     } catch (error) {
-      if (!this.destroyed) this.mediaError.set(this.house.failure(error));
+      if (!this.destroyed && generation === this.editGeneration) this.mediaError.set(this.house.failure(error));
+    } finally {
+      if (!this.destroyed && generation === this.editGeneration) {
+        this.processing.set(false);
+        this.processingStage.set(null);
+      }
     }
   }
 
@@ -421,8 +541,8 @@ export class House3dComponent implements OnDestroy {
         completed += file.size;
         this.uploadPercent.set(Math.floor(100 * completed / total));
         this.mediaItems.update((items) => [...items, item]);
-        this.selectedMedia.update((ids) => [...ids, item.id]);
-        first ??= { item, file };
+        if (kind === 'scan') this.addScan(item, file);
+        else first ??= { item, file };
       }
     } finally {
       if (!this.destroyed && generation === this.editGeneration) {
@@ -436,10 +556,79 @@ export class House3dComponent implements OnDestroy {
     }
   }
 
+  private addScan(item: HouseMedia, file?: Blob): void {
+    if (this.scans().some((scan) => scan.id === item.id)) return;
+    if (file) {
+      this.scanRequests.add(item.id);
+      this.scanBlobs.update((blobs) => ({ ...blobs, [item.id]: file }));
+    }
+    const rooms = this.draft().rooms;
+    // Provisional spot beside the house until the scan's rooms are known.
+    const taken = [...rooms.map((room) => room.x + room.width / 2), ...this.scans().map((scan) => scan.x)];
+    const x = taken.length ? Math.max(...taken) + 8 : 0;
+    const scan: HouseScanRef = { id: item.id, name: item.name, scope: this.uploadScope(), x: Math.min(150, x), z: 0, rotation: 0, ...(rooms.length ? { aside: true } : {}) };
+    this.changeDraft({ ...this.draft(), scans: [...this.scans(), scan] });
+    this.canvasEditing.set(false);
+    this.selection.set(null);
+    this.selectedKey.set('');
+    this.showScan.set(true);
+  }
+
+  protected inHouse(id: string): boolean {
+    return this.scans().some((scan) => scan.id === id);
+  }
+
+  protected illustrated(id: string): boolean {
+    return this.draft().rooms.some((room) => room.scanId === id);
+  }
+
+  protected canConnect(id: string): boolean {
+    return this.illustrated(id) && this.draft().rooms.some((room) => room.scanId !== id);
+  }
+
+  protected analysisTargets(): HouseScanRef[] {
+    const scans = this.scans();
+    const chosen = scans.find((scan) => scan.id === this.analysisTarget());
+    if (chosen) return [chosen];
+    const fresh = scans.filter((scan) => !this.illustrated(scan.id));
+    return fresh.length || scans.length !== 1 ? fresh : scans;
+  }
+
+  protected pickModel(id: string): void {
+    // Consent was given for a specific destination.
+    if (id !== this.models.house()?.id) {
+      this.consent.set(false);
+      this.chooseRelay(false);
+    }
+    this.models.pick('house', id);
+  }
+
+  protected chooseRelay(chosen: boolean): void {
+    this.relayChosen.set(chosen);
+    this.relayConsent.set(false);
+  }
+
+  protected minutes(seconds: number): number { return Math.floor(seconds / 60); }
+
+  protected agentName(): string {
+    return this.models.house()?.agent === 'anthropic' ? 'Anthropic (Claude)' : 'OpenAI';
+  }
+
   protected selectMedia(id: string, selected: boolean): void {
-    this.selectedMedia.update((ids) => selected ? [...ids, id] : ids.filter((entry) => entry !== id));
-    this.completedMedia.clear();
-    this.clearSelectedMedia();
+    const item = this.mediaItems().find((entry) => entry.id === id);
+    if (selected && item) this.addScan(item);
+    else if (!selected) {
+      if (this.connection()?.scanId === id) this.closeConnection();
+      // Its rooms stay where they are, without the link to the scan.
+      this.changeDraft({
+        ...this.draft(), scans: this.scans().filter((scan) => scan.id !== id),
+        rooms: this.draft().rooms.map((room) => {
+          if (room.scanId !== id) return room;
+          const { scanId: _, ...rest } = room;
+          return rest;
+        }),
+      });
+    }
   }
 
   protected async removeMedia(item: HouseMedia): Promise<void> {
@@ -452,7 +641,7 @@ export class House3dComponent implements OnDestroy {
       await this.house.deleteMedia(item.id);
       if (this.destroyed || generation !== this.editGeneration) return;
       this.mediaItems.update((items) => items.filter((entry) => entry.id !== item.id));
-      this.selectedMedia.update((ids) => ids.filter((id) => id !== item.id));
+      if (this.inHouse(item.id)) this.selectMedia(item.id, false);
       this.completedMedia.clear();
       if (this.loadedMediaId === item.id) this.clearSelectedMedia();
     } catch (error) {
@@ -768,61 +957,402 @@ export class House3dComponent implements OnDestroy {
 
   protected async propose(): Promise<void> {
     const text = this.message().trim();
-    const items = this.mediaItems().filter((item) => this.selectedMedia().includes(item.id));
-    if ((!text && !items.length) || this.generating() || this.processing()) return;
+    const targets = this.analysisTargets();
+    if ((!text && !targets.length) || this.generating() || this.processing()) return;
+    const generation = this.editGeneration;
+    if (!targets.length) {
+      if (!this.scans().length) await this.runTask('refine', text, () => this.message.set(''));
+      return;
+    }
+    const finished: string[] = [];
+    const relay = this.relaying();
+    await this.exclusive(async (controller) => {
+      for (const { id } of targets) {
+        const scan = this.scans().find((entry) => entry.id === id);
+        if (!scan || !await (relay ? this.runRelay(scan, text, generation, controller) : this.runAgent('scan', text, generation, controller, [], '', scan))) return;
+        finished.push(id);
+      }
+      this.message.set('');
+      this.startOver.set(false);
+      this.analysisTarget.set('');
+    });
+    if (this.destroyed || generation !== this.editGeneration) return;
+    this.connectionQueue = finished.filter((id) => this.canConnect(id) && this.scans().find((scan) => scan.id === id)?.aside);
+    this.nextConnection();
+  }
+
+  protected refine(): Promise<void> {
+    const text = this.message().trim();
+    return text ? this.runTask('refine', text, () => this.message.set('')) : Promise.resolve();
+  }
+
+  protected async choosePhotos(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    const generation = this.editGeneration;
+    this.photoError.set('');
+    try {
+      if (files.length + this.photos().length > 3) throw new Error(this.t.instant('house3d.photoLimit'));
+      const photos = await Promise.all(files.map((file) => this.imageFrame(file)));
+      if (!this.destroyed && generation === this.editGeneration) this.photos.update((current) => [...current, ...photos].slice(0, 3));
+    } catch (error) {
+      if (!this.destroyed && generation === this.editGeneration) {
+        const limit = this.t.instant('house3d.photoLimit');
+        this.photoError.set(error instanceof Error && error.message === limit ? limit : this.t.instant('house3d.mediaError'));
+      }
+    }
+  }
+
+  protected removePhoto(index: number): void {
+    this.photos.update((photos) => photos.filter((_, i) => i !== index));
+  }
+
+  protected selectedPhotoRoom(): string {
+    const rooms = this.draft().rooms;
+    return rooms.find((room) => room.id === this.photoRoom())?.id ?? (rooms.length === 1 ? rooms[0].id : '');
+  }
+
+  protected addFromPhotos(): Promise<void> {
+    const roomId = this.selectedPhotoRoom();
+    if (!roomId || !this.photos().length) return Promise.resolve();
+    return this.runTask('photo', this.photoNote().trim(), () => { this.photos.set([]); this.photoNote.set(''); }, this.photos(), roomId);
+  }
+
+  protected scanName(id: string): string {
+    return this.draft().rooms.filter((room) => room.scanId === id).map((room) => room.name).join(', ') ||
+      this.scans().find((scan) => scan.id === id)?.name || id;
+  }
+
+  protected otherRooms(scanId: string): HouseRoom[] {
+    return this.draft().rooms.filter((room) => room.scanId !== scanId);
+  }
+
+  protected ownRooms(scanId: string): HouseRoom[] {
+    return this.draft().rooms.filter((room) => room.scanId === scanId);
+  }
+
+  protected overlaps(scanId: string): string {
+    return overlappingRooms(this.draft(), scanId).join(', ');
+  }
+
+  private nextConnection(): void {
+    const id = this.connectionQueue.shift();
+    if (id && this.canConnect(id)) this.openConnection(id, true);
+  }
+
+  protected openConnection(scanId: string, suggest = false): void {
+    const existing = this.otherRooms(scanId)[0], added = this.ownRooms(scanId)[0];
+    if (!existing || !added) return;
+    this.connection.set({ scanId, loading: false, options: [], chosen: -1, question: '', error: '', note: '',
+      roomId: existing.id, wall: 'east', newRoomId: added.id, newWall: 'west' });
+    this.canvasEditing.set(false);
+    this.showScan.set(false);
+    this.planView.set(true);
+    if (suggest && this.aiReady()) void this.suggestConnection();
+  }
+
+  protected updateConnection(change: Partial<ConnectionPanel>): void {
+    this.connection.update((panel) => panel && { ...panel, ...change });
+  }
+
+  protected closeConnection(all = false): void {
+    this.connection.set(null);
+    if (all) this.connectionQueue = [];
+    else this.nextConnection();
+  }
+
+  /** Asks AI where the new part belongs, showing it both sides; the user always has the last word. */
+  protected async suggestConnection(): Promise<void> {
+    const panel = this.connection();
+    const scan = this.scans().find((entry) => entry.id === panel?.scanId);
+    if (!panel || !scan) return;
+    const generation = this.editGeneration;
+    this.updateConnection({ loading: true, error: '', question: '' });
+    await this.exclusive(async (controller) => {
+      const current = () => !this.destroyed && generation === this.editGeneration && !controller.signal.aborted && this.connection()?.scanId === scan.id;
+      const house: HouseLayout = { rooms: this.otherRooms(scan.id).map(({ scanId: _, ...room }) => room) };
+      const added: HouseLayout = { rooms: scanRooms(this.draft(), scan).map(({ scanId: _, ...room }) => room) };
+      const images: HouseAgentImage[] = [];
+      const study = async (sources: PlacedScan[], label: string, pick: (lab: HouseScanLab) => HouseAgentImage[]) => {
+        const lab = await HouseScanLab.create(sources);
+        try { images.push(...pick(lab).map((image) => ({ ...image, label: `${label}: ${image.label}` }))); } finally { lab.dispose(); }
+      };
+      try {
+        const placed: PlacedScan[] = [];
+        for (const { id, x, z, rotation } of this.scans()) {
+          if (id !== scan.id && this.illustrated(id)) placed.push({ file: await this.fetchScan(id), x, z, rotation });
+        }
+        await study(placed, 'EXISTING HOUSE', (lab) => lab.compare(house).images);
+        await study([{ file: await this.fetchScan(scan.id), x: 0, z: 0, rotation: 0 }], 'NEW PART in its own coordinates', (lab) => lab.overview().lasting);
+        if (!current()) return;
+        const reply = await this.house.connect(this.connection()!.note.trim(), house, added, images, this.approved(), current, controller.signal);
+        if (!current()) return;
+        this.updateConnection({ options: reply.options, question: reply.question, chosen: -1 });
+        if (reply.options.length && (reply.options[0].confidence ?? 0) >= 0.5) this.chooseConnection(0);
+      } catch (error) {
+        if (current()) this.updateConnection({ error: this.house.failure(error) });
+      }
+    });
+    if (!this.destroyed && generation === this.editGeneration) this.updateConnection({ loading: false });
+  }
+
+  protected chooseConnection(index: number): void {
+    const option = this.connection()?.options[index];
+    if (option && this.applyConnection(option)) this.updateConnection({ chosen: index });
+  }
+
+  protected connectManually(): void {
+    const panel = this.connection();
+    const scan = this.scans().find((entry) => entry.id === panel?.scanId);
+    const existing = this.draft().rooms.find((room) => room.id === panel?.roomId);
+    if (!panel || !scan || !existing) return;
+    const added = scanRooms(this.draft(), scan).find((room) => room.id === panel.newRoomId);
+    if (!added) return;
+    // The plan shows the room as currently turned; connections use the scan's own walls.
+    const newWall = turnWall(panel.newWall, -scan.rotation);
+    if (this.applyConnection({ roomId: existing.id, wall: panel.wall, at: wallPosition(existing, panel.wall),
+      newRoomId: added.id, newWall, newAt: wallPosition(added, newWall) })) {
+      const turned = this.scans().find((entry) => entry.id === scan.id)!;
+      this.updateConnection({ chosen: -1, newWall: turnWall(newWall, turned.rotation) });
+    }
+  }
+
+  private applyConnection(connection: HouseConnection): boolean {
+    const scan = this.scans().find((entry) => entry.id === this.connection()?.scanId);
+    const existing = this.draft().rooms.find((room) => room.id === connection.roomId);
+    const added = scan && scanRooms(this.draft(), scan).find((room) => room.id === connection.newRoomId);
+    if (!scan || !existing || !added) return false;
+    this.changeDraft(moveScan(this.draft(), scan, connectScan(existing, added, connection)));
+    return true;
+  }
+
+  protected keepAside(): void {
+    const scan = this.scans().find((entry) => entry.id === this.connection()?.scanId);
+    if (scan) this.changeDraft(moveScan(this.draft(), scan, asidePlacement(this.draft(), scan, scanRooms(this.draft(), scan)), true));
+    this.closeConnection();
+  }
+
+  protected shiftScan(x: number, z: number, turn = 0): void {
+    const scan = this.scans().find((entry) => entry.id === this.connection()?.scanId);
+    if (!scan) return;
+    const center = (layout: HouseLayout) => {
+      const rooms = layout.rooms.filter((room) => room.scanId === scan.id);
+      const middle = (low: number[], high: number[]) => (Math.min(...low) + Math.max(...high)) / 2;
+      return [middle(rooms.map((room) => room.x - room.width / 2), rooms.map((room) => room.x + room.width / 2)),
+        middle(rooms.map((room) => room.z - room.depth / 2), rooms.map((room) => room.z + room.depth / 2))];
+    };
+    const placement: HousePlacement = { x: scan.x + x, z: scan.z + z, rotation: (scan.rotation + turn) % 360 };
+    let next = moveScan(this.draft(), scan, placement);
+    if (turn) {
+      const [fromX, fromZ] = center(this.draft()), [toX, toZ] = center(next);
+      next = moveScan(this.draft(), scan, { ...placement, x: placement.x + fromX - toX, z: placement.z + fromZ - toZ });
+    }
+    this.changeDraft(next);
+  }
+
+  protected stopAnalysis(): void {
+    this.analysisAbort?.abort();
+  }
+
+  private runTask(task: HouseTask, text: string, finished: () => void, photos: string[] = [], roomId = ''): Promise<void> {
+    const generation = this.editGeneration;
+    return this.exclusive(async (controller) => {
+      if (await this.runAgent(task, text, generation, controller, photos, roomId)) finished();
+    });
+  }
+
+  /** Runs one AI job at a time; stopping it is not an error. */
+  private async exclusive(work: (controller: AbortController) => Promise<void>): Promise<void> {
+    if (this.generating() || this.processing()) return;
+    const generation = this.editGeneration;
+    const controller = new AbortController();
+    this.analysisAbort = controller;
     this.generating.set(true);
     this.canvasEditing.set(false);
     this.selection.set(null);
     this.error.set('');
-    const generation = this.editGeneration;
-    const controller = new AbortController();
-    this.analysisAbort = controller;
     try {
-      if (!items.length) {
-        this.clearSelectedMedia();
-        if (!await this.analyzeMedia(text, generation, controller)) return;
-      } else {
-        for (const item of items) {
-          if (this.completedMedia.has(item.id)) continue;
-          if (this.loadedMediaId !== item.id && !await this.prepareMedia(item)) return;
-          if (item.kind === 'video' && !this.narration.has(item.id)) {
-            this.analysisStage.set('audio');
-            const segments: HouseNarration[] = [];
-            let start = 0;
-            do {
-              this.narrationSeconds.set(start);
-              const chunk = await this.house.narration(item.id, start);
-              if (this.destroyed || generation !== this.editGeneration || controller.signal.aborted) return;
-              segments.push(...chunk.segments);
-              if (chunk.done) break;
-              if (!Number.isInteger(chunk.next) || chunk.next !== start + 30 || chunk.next >= 14400) {
-                throw new Error(this.t.instant('house3d.invalidNarration'));
-              }
-              start = chunk.next;
-            } while (true);
-            this.narration.set(item.id, segments);
-          }
-          if (!await this.analyzeMedia(text, generation, controller)) return;
-          this.completedMedia.add(item.id);
-        }
-      }
-      if (this.destroyed || generation !== this.editGeneration) return;
-      this.message.set('');
-      this.completedMedia.clear();
-      this.clearSelectedMedia();
+      await work(controller);
     } catch (error) {
-      if (!this.destroyed && generation === this.editGeneration) {
-        const stage = this.analysisStage();
-        const failure = this.house.failure(error);
-        this.error.set(stage ? this.t.instant('house3d.passFailure', { stage: this.t.instant(`house3d.pass_${stage}`), error: failure }) : failure);
-      }
+      if (!this.destroyed && generation === this.editGeneration && !controller.signal.aborted) this.error.set(this.house.failure(error));
     } finally {
       if (this.analysisAbort === controller) this.analysisAbort = undefined;
-      if (!this.destroyed && generation === this.editGeneration) {
-        this.reviewingAlternates.set(false);
-        this.analysisStage.set(null);
-        this.generating.set(false);
+      if (!this.destroyed && generation === this.editGeneration) this.generating.set(false);
+    }
+  }
+
+  /** What a task starts from, and how its result returns to the house. */
+  private analysisFrame(task: HouseTask, before: HouseLayout, target?: HouseScanRef): { others: HouseRoom[]; base: HouseLayout; toHouse: (layout: HouseLayout) => HouseLayout } {
+    // A scan is analyzed in its own coordinates and cannot affect rooms from elsewhere.
+    const own: HouseLayout = target ? { rooms: scanRooms(before, target).map(({ scanId: _, ...room }) => room) } : before;
+    const others = target ? before.rooms.filter((room) => room.scanId !== target.id) : [];
+    const hint = target?.scope !== 'house' && !own.rooms.length ? roomNameFromFile(target?.name ?? '') : '';
+    // A scan without rooms has no agreed place yet, even if it was uploaded into an empty house.
+    const loose = !!target && (!!target.aside || !own.rooms.length);
+    const toHouse = (layout: HouseLayout): HouseLayout => {
+      if (!target) return layout;
+      const rooms = hint && layout.rooms.length === 1 ? [{ ...layout.rooms[0], name: hint }] : layout.rooms;
+      const { aside: _, ...ref } = target;
+      const placed: HouseScanRef = !others.length && loose ? { ...ref, x: 0, z: 0, rotation: 0 }
+        : loose ? { ...ref, ...asidePlacement(before, target, rooms), aside: true } : target;
+      return withScanRooms(before, placed, rooms);
+    };
+    // Starting over discards the old illustration but never an object the user linked to a device.
+    const base: HouseLayout = task === 'scan' && this.startOver() ? {
+      ...own, rooms: own.rooms.map((room) => ({ ...room, objects: room.objects.filter((item) => item.deviceKey) })).filter((room) => room.objects.length),
+    } : own;
+    return { others, base, toHouse };
+  }
+
+  /** Hands the scan file to an external agent and shows its finished illustration as the draft. */
+  private async runRelay(target: HouseScanRef, text: string, generation: number, controller: AbortController): Promise<boolean> {
+    const before = structuredClone(this.draft());
+    const { others, base, toHouse } = this.analysisFrame('scan', before, target);
+    const active = () => !this.destroyed && this.editing() && generation === this.editGeneration && !controller.signal.aborted;
+    this.agentSummary.set('');
+    this.relayProgress.set({ id: '', status: 'running', stage: 'preparing', runs: 0, seconds: 0 });
+    try {
+      const lab = await HouseScanLab.create([{ file: await this.fetchScan(target.id), x: 0, z: 0, rotation: 0 }]);
+      let evidence: { scan: string; transform: number[]; images: HouseAgentImage[] };
+      try {
+        const { survey, first } = lab.overview();
+        evidence = { scan: lab.facts, transform: lab.transform, images: [...survey, ...first].slice(0, 10) };
+      } finally { lab.dispose(); }
+      if (!active()) return false;
+      const result = await this.house.relay({
+        ...evidence, scanId: target.id, message: text, scope: target.scope ?? 'room', fileName: target.name ?? '',
+        otherRooms: others.map((room) => room.name).slice(0, 50), base, uploadConsent: this.relayConsent(),
+      }, (status) => { if (active()) this.relayProgress.set(status); }, active, controller.signal);
+      if (!active()) return false;
+      const leftover = result.leftover ? this.t.instant('house3d.relayLeftover', { provider: this.agentName() }) : '';
+      if (!result.layout) throw new Error(`${result.error || this.t.instant('house3d.agentNoLayout')} ${leftover}`.trim());
+      this.changeDraft(toHouse(result.layout));
+      this.showScan.set(false);
+      this.agentSummary.set(`${result.summary ?? ''} ${leftover}`.trim());
+      return true;
+    } finally {
+      if (!this.destroyed && generation === this.editGeneration) this.relayProgress.set(null);
+    }
+  }
+
+  /**
+   * Lets the model work through the evidence: it asks for inspections of the complete scan, drafts
+   * the illustration, then sees its draft beside the scan until it is satisfied or out of steps.
+   */
+  private async runAgent(task: HouseTask, text: string, generation: number, controller: AbortController,
+    photos: string[] = [], roomId = '', target?: HouseScanRef): Promise<boolean> {
+    const before = structuredClone(this.draft());
+    const { others, base, toHouse } = this.analysisFrame(task, before, target);
+    const active = () => !this.destroyed && this.editing() && generation === this.editGeneration && !controller.signal.aborted;
+    const total = this.maxSteps();
+    this.agentSummary.set('');
+    this.agentProgress.set({ task, step: 1, total, tools: [], thoughts: [] });
+    let lab: HouseScanLab | undefined;
+    try {
+      const sources: PlacedScan[] = [];
+      for (const scan of target ? [target] : this.scans()) {
+        const place = target ? { x: 0, z: 0, rotation: 0 } : { x: scan.x, z: scan.z, rotation: scan.rotation };
+        sources.push({ file: await this.fetchScan(scan.id), ...place });
+        if (!active()) return false;
       }
+      lab = await HouseScanLab.create(sources);
+      if (!active()) return false;
+      let pinned: HouseAgentImage[] = photos.map((data, i) => ({ label: `New photo ${i + 1} taken by the user`, data }));
+      let images: HouseAgentImage[] = [], views: HouseAgentImage[] = [];
+      if (task === 'scan') {
+        const { survey, lasting, first } = lab.overview();
+        views = survey;
+        pinned = lasting;
+        images = first;
+      } else if (before.rooms.length) {
+        images = lab.compare(before).images;
+      }
+      const notes: HouseAgentNote[] = [];
+      let inventory: string[] = [];
+      if (task === 'scan') {
+        // Each view is described on its own first; the draft then starts from facts, not impressions.
+        for (const [index, image] of views.entries()) {
+          this.agentProgress.update((progress) => progress && ({ ...progress, survey: index + 1 }));
+          let seen: string[] = [];
+          // Small models occasionally answer with an empty list; one more look usually helps.
+          for (let attempt = 0; attempt < 2 && !seen.length; attempt++) {
+            const reply = await this.house.agentStep({
+              task: 'survey', message: '', roomId: '', scope: 'room', fileName: '', otherRooms: [], base: { rooms: [] }, draft: { rooms: [] },
+              scan: index ? '' : lab.facts, step: attempt + 1, maxSteps: 2, inventory: [], notes: [], images: [image], externalConsent: this.approved(),
+            }, active, controller.signal);
+            if (!active()) return false;
+            seen = reply.inventory ?? [];
+          }
+          const view = ['floor plan', 'north wall', 'west wall', 'east wall', 'south wall'][index];
+          inventory.push(...seen.slice(0, index ? 12 : 24).map((entry) => `${view}: ${entry}`));
+        }
+        this.agentProgress.update((progress) => progress && ({ ...progress, survey: undefined, thoughts: inventory.slice(0, 12) }));
+      }
+      let draft = base, drafted = false, reviewed = task !== 'scan', reviews = 0, failures = 0, unchanged = 0;
+      for (let step = 1; step <= total; step++) {
+        const reply = await this.house.agentStep({
+          task, message: text, roomId, scope: target?.scope ?? 'room', fileName: target?.name ?? '', otherRooms: others.map((room) => room.name).slice(0, 50), base, draft, scan: lab.facts, step, maxSteps: total, inventory,
+          // Older tool results make way for new ones; the model's own notes stay.
+          // Reviews look at the images afresh, because models tend to repeat their earlier claims.
+          notes: (drafted && task === 'scan' ? notes.slice(-1) : notes).map((note, i, all) => i >= all.length - 2 ? note : { step: note.step, thought: note.thought }),
+          // Once there is a draft, the comparison matters most and the wall views would distract from it.
+          images: drafted && task === 'scan' ? [...images, pinned[0]] : [...pinned, ...images], externalConsent: this.approved(),
+        }, active, controller.signal);
+        if (!active()) return false;
+        failures = reply.problem && !reply.layout && !reply.actions.length ? failures + 1 : 0;
+        if (failures === 3) throw new Error(this.t.instant('house3d.agentUnusable'));
+        if (!inventory.length) inventory = reply.inventory ?? [];
+        const results = reply.problem ? [`Problem: ${reply.problem}`] : [];
+        images = [];
+        if (reply.layout) {
+          unchanged = JSON.stringify(reply.layout) === JSON.stringify(draft) ? unchanged + 1 : 0;
+          draft = reply.layout;
+          if (!drafted) this.history.update((history) => [...history.slice(-29), before]);
+          drafted = true;
+          this.draft.set(toHouse(draft));
+          this.showScan.set(false);
+        }
+        if (reply.summary) this.agentSummary.set(reply.summary);
+        this.agentProgress.update((progress) => progress && ({ ...progress, step: Math.min(total, step + 1),
+          tools: reply.actions.map((action) => action.tool), thoughts: [...progress.thoughts, ...(reply.thought ? [reply.thought] : [])].slice(-4) }));
+        if (reply.done && (drafted || task !== 'scan')) {
+          // Unchanged after a comparison means the model is satisfied.
+          if (reviewed || !reply.layout && reviews > 0) break;
+          results.push('Before finishing, check the comparison of your layout with the scan and correct any differences.');
+        }
+        // Two reviews without any change: more of them would only take time.
+        if (step === total || unchanged >= 2 && reviews >= 4) break;
+        // Let the progress text paint before measuring a large mesh.
+        await new Promise((resolve) => setTimeout(resolve));
+        if (reply.layout) {
+          // Corrections concentrate on one wall at a time.
+          const focus = task === 'scan' ? (['-Z', '-X', '+X', '+Z'] as const)[reviews++ % 4] : undefined;
+          images.push(...lab.compare(draft, undefined, undefined, focus).images);
+          reviewed = task !== 'scan' || reviews > Math.min(4, total - 3);
+        }
+        for (const action of reply.actions) {
+          if (action.tool === 'compare' && reply.layout && !action.from) continue;
+          const observation = lab.run(action, draft);
+          if (observation.text) results.push(observation.text.slice(0, 2500));
+          images.push(...observation.images);
+        }
+        if (images.length > 4) results.push(`${images.length - 4} image(s) were omitted; ask for fewer at a time.`);
+        images = images.slice(0, 4);
+        notes.push({ step, thought: reply.thought, result: results.join('\n') });
+      }
+      if (task === 'scan' && !drafted) throw new Error(this.t.instant('house3d.agentNoLayout'));
+      if (task === 'photo') {
+        const known = new Set(before.rooms.flatMap((room) => room.objects.map((item) => item.id)));
+        const added = this.draft().rooms.flatMap((room) => room.objects.filter((item) => !known.has(item.id)).map((item) => ({ roomId: room.id, item })));
+        if (added.length) this.selection.set({ roomId: added[0].roomId, id: added[0].item.id });
+        const names = added.map(({ item }) => item.label || this.t.instant(`house3d.kind_${item.kind}`)).join(', ');
+        this.agentSummary.update((summary) => `${added.length ? this.t.instant('house3d.photoAdded', { names }) : this.t.instant('house3d.photoNothing')} ${summary}`.trim());
+      }
+      return true;
+    } finally {
+      lab?.dispose();
+      if (!this.destroyed && generation === this.editGeneration) this.agentProgress.set(null);
     }
   }
 
@@ -873,7 +1403,7 @@ export class House3dComponent implements OnDestroy {
           const isCurrent = () => !this.destroyed && this.editing() && generation === this.editGeneration &&
             !controller.signal.aborted && JSON.stringify(this.draft()) === JSON.stringify(before);
           this.analysisStage.set(stage);
-          const result = await this.house.pass(stage, text, before, frames, this.consent(), isCurrent,
+          const result = await this.house.pass(stage, text, before, frames, this.approved(), isCurrent,
             context, frameTimes, observations(frameTimes), review);
           if (!isCurrent()) {
             if (!controller.signal.aborted && generation === this.editGeneration) this.error.set(this.t.instant('house3d.draftChanged'));

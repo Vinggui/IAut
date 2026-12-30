@@ -73,13 +73,13 @@ func TestLiteLLMTaskApprovalAndRuntimeSecret(t *testing.T) {
 		t.Fatal("runtime secret leaked or metadata lost")
 	}
 	status := e.expect(200, "GET", "/api/v1/ai/status", token, nil)
-	if status["connected"] != true || status["reasoningEnabled"] != false || saved["localConfigured"] != true {
+	if status["connected"] != true || saved["localConfigured"] != true {
 		t.Fatal("endpoint-only routed configuration unavailable", status)
 	}
 	heavyConfigured = true
-	status = e.expect(200, "GET", "/api/v1/ai/status", token, nil)
-	if status["connected"] != true || status["reasoningEnabled"] != true {
-		t.Fatal("two advertised tiers did not enable selector", status)
+	models := e.expect(200, "GET", "/api/v1/ai/models", token, nil)
+	if models["automatic"] != true || models["default"] != "light" || models["houseDefault"] != "heavy" {
+		t.Fatal("two advertised tiers did not enable automatic selection", models)
 	}
 	heavyConfigured = false
 	e.expect(422, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "design a house", "reasoning": "heavy"})
@@ -91,6 +91,7 @@ func TestLiteLLMTaskApprovalAndRuntimeSecret(t *testing.T) {
 		t.Fatal("approved fallback did not run light")
 	}
 	e.expect(400, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "test", "reasoning": "invalid"})
+	e.expect(400, "POST", "/api/v1/ai/chat", token, map[string]any{"message": "test", "reasoning": "light", "model": "light"})
 }
 
 func TestMessagingSecretsAndAccountLinkAPI(t *testing.T) {
@@ -204,7 +205,7 @@ func TestAIConfigValidationAndSecrets(t *testing.T) {
 	out := put(200, map[string]any{"mode": "local_proxy", "autonomy": "actuate",
 		"local":    map[string]any{"endpoint": "http://127.0.0.1:11434", "model": "llama"},
 		"provider": map[string]any{"name": "Acme", "endpoint": "https://api.example.com/v1", "model": "big", "apiKey": "sk-secret"}})
-	if out["localConfigured"] != true || out["connected"] != false {
+	if out["mode"] != "local" || out["localConfigured"] != true || out["connected"] != false {
 		t.Fatalf("unexpected status: %v", out)
 	}
 	prov := out["provider"].(map[string]any)

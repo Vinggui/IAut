@@ -6,36 +6,74 @@ import { AuthService } from '../../service/auth.service';
 import { Zone } from '../../core/models';
 import { ReasoningRequestService } from '../../core/reasoning-request.service';
 import { apiBase, connectionOrigin, isLoopbackOrigin } from '../../core/systems';
+import type { HouseConnection } from './house-placement';
+import { AiModelsService } from '../../core/ai-models.service';
+import type { HouseAgentAction, HouseAgentImage } from './house-scan-lab';
 
-export type HouseKind = 'lamp' | 'bulb' | 'garage-door' | 'ac' | 'outlet' | 'switch' | 'fan' | 'sofa' | 'bed' | 'table' | 'chair' | 'cabinet' | 'plant' | 'other';
+export type HouseKind = 'lamp' | 'bulb' | 'garage-door' | 'ac' | 'outlet' | 'switch' | 'fan' | 'sofa' | 'bed' | 'table' | 'chair' | 'cabinet' | 'bookshelf' | 'plant' | 'window' | 'door' | 'other';
+export interface HousePart { shape?: 'box' | 'cylinder' | 'sphere'; x: number; y: number; z: number; width: number; height: number; depth: number; color?: string; }
 export interface HouseObject {
   id: string;
+  label?: string;
   kind: HouseKind;
+  shape?: 'box' | 'cylinder' | 'sphere';
   assetQuery?: string;
   deviceKey?: string;
   x: number;
   z: number;
+  elevation?: number;
   rotation: number;
   color?: string;
   width?: number;
   height?: number;
   depth?: number;
+  /** Primitives relative to the object's center and underside; drawn instead of the default shape. */
+  parts?: HousePart[];
 }
 export interface HouseRoom {
   id: string;
   zoneId: string;
   name: string;
+  /** The scan this room was illustrated from. */
+  scanId?: string;
   x: number;
   z: number;
   width: number;
   depth: number;
+  height?: number;
+  floorColor?: string;
+  wallColor?: string;
+  /** Lower wall paneling. */
+  panelColor?: string;
+  panelHeight?: number;
   objects: HouseObject[];
 }
-export interface HouseLayout { rooms: HouseRoom[]; }
-export type HouseMediaKind = 'image' | 'video' | 'pdf';
+/** An uploaded scan and where it stands in the house. */
+export interface HouseScanRef { id: string; name?: string; scope?: HouseScanScope; x: number; z: number; rotation: number; aside?: boolean; }
+export type HouseScanScope = 'room' | 'house';
+export interface HouseLayout { rooms: HouseRoom[]; scans?: HouseScanRef[]; }
+export type HouseMediaKind = 'image' | 'video' | 'pdf' | 'scan';
 export interface HouseMedia { id: string; name: string; kind: HouseMediaKind; contentType: string; size: number; createdAt: string; }
 export interface HouseFrameReview { layout: HouseLayout; revisit: { frame: number; reason: string; lookbackSeconds?: number }[] | null; }
 export interface HouseNarration { start: number; end: number; text: string; }
+export type HouseTask = 'scan' | 'survey' | 'photo' | 'refine';
+export interface HouseAgentNote { step: number; thought?: string; result?: string; }
+export interface HouseAgentRequest {
+  task: HouseTask; message: string; roomId: string; base: HouseLayout; draft: HouseLayout; scan: string;
+  scope: HouseScanScope; fileName: string; otherRooms: string[];
+  step: number; maxSteps: number; inventory: string[]; notes: HouseAgentNote[]; images: HouseAgentImage[]; externalConsent: boolean;
+}
+export interface HouseAgentReply {
+  thought: string; inventory?: string[]; actions: HouseAgentAction[]; layout?: HouseLayout; summary: string; done: boolean; problem?: string;
+}
+export interface HouseRelayRequest {
+  scanId: string; transform: number[]; message: string; scope: HouseScanScope; fileName: string; otherRooms: string[];
+  base: HouseLayout; scan: string; images: HouseAgentImage[]; uploadConsent: boolean;
+}
+export interface HouseRelayStatus {
+  id: string; status: 'running' | 'done' | 'failed'; stage: 'preparing' | 'uploading' | 'working'; runs: number; seconds: number;
+  layout?: HouseLayout; summary?: string; error?: string; leftover?: boolean;
+}
 export interface HouseSelection { roomId: string; id: string; }
 export interface HouseMove extends HouseSelection { x: number; z: number; }
 interface HouseResponse { enabled: boolean; revision?: number; layout?: HouseLayout; }
@@ -43,6 +81,7 @@ interface HouseResponse { enabled: boolean; revision?: number; layout?: HouseLay
 @Injectable({ providedIn: 'root' })
 export class House3dService {
   private readonly reasoningRequests = inject(ReasoningRequestService);
+  private readonly models = inject(AiModelsService);
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly translate = inject(TranslateService);
@@ -202,10 +241,51 @@ export class House3dService {
 
   async pass(stage: 'geometry' | 'objects', message: string, layout: HouseLayout, images: string[], externalConsent: boolean,
     isCurrent: () => boolean, walkthrough: string, frameTimes: number[], narration: HouseNarration[], reviewFrames: boolean): Promise<HouseFrameReview> {
-    const body = { stage, message, layout, images, externalConsent, walkthrough, frameTimes, narration, reviewFrames };
+    const body = { stage, message, layout, images, externalConsent, walkthrough, frameTimes, narration, reviewFrames, model: this.models.house()?.id ?? '' };
     if (reviewFrames) return this.reasoningRequests.post<HouseFrameReview>('/api/v1/house3d/proposal', body, isCurrent);
     const proposed = await this.reasoningRequests.post<HouseLayout>('/api/v1/house3d/proposal', body, isCurrent);
     return { layout: proposed, revisit: [] };
+  }
+
+  /** One reasoning step: the model studies the evidence and answers with inspections or a layout. */
+  agentStep(request: HouseAgentRequest, isCurrent: () => boolean, signal: AbortSignal): Promise<HouseAgentReply> {
+    return this.reasoningRequests.post<HouseAgentReply>('/api/v1/house3d/agent',
+      { ...request, model: this.models.house()?.id ?? '' }, isCurrent, { signal });
+  }
+
+  /** Lets an external agent work on the scan file itself. Stopping also ends the paid job. */
+  async relay(request: HouseRelayRequest, onProgress: (status: HouseRelayStatus) => void, isCurrent: () => boolean, signal: AbortSignal): Promise<HouseRelayStatus> {
+    const url = '/api/v1/house3d/passthrough';
+    let status = await firstValueFrom(this.http.post<HouseRelayStatus>(url, { ...request, model: this.models.house()?.id ?? '' }));
+    const job = `${url}/${encodeURIComponent(status.id)}`;
+    try {
+      for (let failures = 0; status.status === 'running';) {
+        onProgress(status);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(done, 2000);
+          function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }
+          signal.addEventListener('abort', done);
+        });
+        if (!isCurrent()) throw new Error(this.translate.instant('house3d.relayStopped'));
+        try {
+          status = await firstValueFrom(this.http.get<HouseRelayStatus>(job).pipe(timeout(30000)));
+          failures = 0;
+        } catch (error) {
+          // The job runs on the server, so a short connection loss does not matter.
+          if (++failures > 15 || error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) throw error;
+        }
+      }
+      return status;
+    } finally {
+      if (status.status === 'running') this.http.delete(job).subscribe({ error: () => undefined });
+    }
+  }
+
+  /** Suggests how newly scanned rooms join the house, optionally guided by the user's description. */
+  connect(message: string, house: HouseLayout, added: HouseLayout, images: HouseAgentImage[], externalConsent: boolean,
+    isCurrent: () => boolean, signal: AbortSignal): Promise<{ options: HouseConnection[]; question: string }> {
+    return this.reasoningRequests.post('/api/v1/house3d/connect',
+      { message, house, added, images, externalConsent, model: this.models.house()?.id ?? '' }, isCurrent, { signal });
   }
 
   failure(error: unknown): string {

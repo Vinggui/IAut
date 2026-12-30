@@ -31,6 +31,7 @@ func InitAI(ctx context.Context, st *store.Store, cfg ai.Config) error {
 func (s *Server) registerAI() {
 	s.mux.HandleFunc("GET /api/v1/ai/config", s.admin(s.getAI))
 	s.mux.HandleFunc("PUT /api/v1/ai/config", s.admin(s.putAI))
+	s.mux.HandleFunc("GET /api/v1/ai/models", s.aiMember(s.aiModels))
 	s.mux.HandleFunc("POST /api/v1/ai/chat", s.aiMember(s.aiChat))
 	s.mux.HandleFunc("GET /api/v1/me/ai-memory", s.aiMember(s.getAIMemory))
 	s.mux.HandleFunc("PUT /api/v1/me/ai-memory", s.aiMember(s.putAIMemory))
@@ -66,23 +67,82 @@ func (s *Server) aiStatus(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 	}
 	err = (ai.Model{}).Check(r.Context(), cfg)
 	out := map[string]any{"enabled": true, "connected": err == nil}
-	if cfg.Routing != nil && cfg.UsesLocal() {
-		out["reasoningEnabled"] = err == nil && (ai.Model{}).Check(r.Context(), ai.Config{
-			Mode:     ai.ModeExternal,
-			Provider: ai.Provider{Endpoint: cfg.Routing.Endpoint, Model: "heavy", APIKey: cfg.Routing.APIKey},
-		}) == nil
-	}
 	if err != nil {
 		out["error"] = err.Error()
 	}
 	write(w, 200, out)
 }
 
+// aiModels lists selectable models by name and location, never endpoints or keys.
+func (s *Server) aiModels(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+	cfg, err := s.loadAI(r.Context())
+	if err != nil {
+		fail(w, 500, "could not load AI settings")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if cfg.Mode == ai.ModeDisabled {
+		write(w, 200, map[string]any{"models": []ai.ModelInfo{}, "default": "", "houseDefault": "", "automatic": false})
+		return
+	}
+	models, err := (ai.Model{}).Models(r.Context(), cfg)
+	configured := cfg.Provider.Model
+	routed := cfg.Routing != nil && cfg.UsesLocal()
+	if routed {
+		configured = cfg.RouteModel
+	} else if cfg.UsesLocal() {
+		configured = cfg.Local.Model
+	}
+	// Some providers do not publish a catalogue; their configured model still works.
+	if err != nil && (cfg.UsesLocal() || configured == "") {
+		fail(w, 502, err.Error())
+		return
+	}
+	has := func(id string) string {
+		for _, model := range models {
+			if id != "" && ai.SameModel(model.ID, id) {
+				return model.ID
+			}
+		}
+		return ""
+	}
+	if configured != "" && has(configured) == "" && !cfg.UsesLocal() {
+		models = append([]ai.ModelInfo{cfg.ProviderModel(configured)}, models...)
+	}
+	chosen, house := has(configured), has(configured)
+	automatic := routed && has("light") != "" && has("heavy") != ""
+	if routed && chosen == "" {
+		chosen = has("light")
+		if house = has("heavy"); house == "" {
+			house = chosen
+		}
+	}
+	if chosen == "" {
+		for _, model := range models {
+			if !model.External || chosen == "" {
+				chosen = model.ID
+				if !model.External {
+					break
+				}
+			}
+		}
+	}
+	if house == "" {
+		house = chosen
+	}
+	write(w, 200, map[string]any{"models": models, "default": chosen, "houseDefault": house, "automatic": automatic})
+}
+
+func managedRouting() *ai.Routing {
+	endpoint := os.Getenv("IAUT_LITELLM_URL")
+	if endpoint == "" {
+		return nil
+	}
+	return &ai.Routing{Endpoint: endpoint, APIKey: os.Getenv("IAUT_LITELLM_KEY"), HeavyExternal: os.Getenv("IAUT_HEAVY_EXTERNAL") == "true", Managed: true}
+}
+
 func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
 	cfg := ai.Default()
-	if endpoint := os.Getenv("IAUT_LITELLM_URL"); endpoint != "" {
-		cfg.Routing = &ai.Routing{Endpoint: endpoint, APIKey: os.Getenv("IAUT_LITELLM_KEY"), HeavyExternal: os.Getenv("IAUT_HEAVY_EXTERNAL") == "true"}
-	}
 	raw, err := s.st.Setting(ctx, aiSettingKey)
 	if err != nil {
 		return cfg, err
@@ -91,7 +151,9 @@ func (s *Server) loadAI(ctx context.Context) (ai.Config, error) {
 		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 			return cfg, err
 		}
+		cfg.Normalize()
 	}
+	cfg.ApplyRouting(managedRouting())
 	if model := strings.TrimSpace(os.Getenv("IAUT_TRANSCRIPTION_MODEL")); model != "" {
 		if cfg.Routing == nil || cfg.Routing.Endpoint == "" {
 			return cfg, errors.New("LiteLLM speech routing requires IAUT_LITELLM_URL")
@@ -110,6 +172,13 @@ func (s *Server) speechModel(cfg ai.Config) ai.Model {
 	return model
 }
 
+type aiLocalOut struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Kind     string `json:"kind"`
+	HasKey   bool   `json:"hasKey"`
+}
+
 type aiProviderOut struct {
 	Name     string `json:"name"`
 	Endpoint string `json:"endpoint"`
@@ -118,11 +187,12 @@ type aiProviderOut struct {
 }
 
 type aiOut struct {
-	Reasoning *ai.Routing   `json:"reasoning,omitempty"`
-	Mode      string        `json:"mode"`
-	Autonomy  string        `json:"autonomy"`
-	Local     ai.Endpoint   `json:"local"`
-	Provider  aiProviderOut `json:"provider"`
+	Reasoning  *ai.Routing   `json:"reasoning,omitempty"`
+	RouteModel string        `json:"routeModel"`
+	Mode       string        `json:"mode"`
+	Autonomy   string        `json:"autonomy"`
+	Local      aiLocalOut    `json:"local"`
+	Provider   aiProviderOut `json:"provider"`
 	// Connection health is tested explicitly, never inferred from saved settings.
 	LocalConfigured bool         `json:"localConfigured"`
 	Connected       bool         `json:"connected"`
@@ -139,8 +209,13 @@ type messagingOut struct {
 }
 
 func aiView(c ai.Config) aiOut {
+	kind := c.Local.Kind
+	if kind == "" {
+		kind = ai.KindOllama
+	}
 	return aiOut{
-		Mode: c.Mode, Autonomy: c.Autonomy, Local: c.Local,
+		Mode: c.Mode, Autonomy: c.Autonomy, RouteModel: c.RouteModel,
+		Local:           aiLocalOut{Endpoint: c.Local.Endpoint, Model: c.Local.Model, Kind: kind, HasKey: c.Local.APIKey != ""},
 		Reasoning:       c.Routing,
 		Provider:        aiProviderOut{Name: c.Provider.Name, Endpoint: c.Provider.Endpoint, Model: c.Provider.Model, HasKey: c.Provider.APIKey != ""},
 		LocalConfigured: c.LocalConfigured(),
@@ -162,6 +237,7 @@ func (s *Server) getAI(w http.ResponseWriter, r *http.Request, _ *auth.Principal
 type aiIn struct {
 	ai.Config
 	ClearKey           bool `json:"clearKey"`
+	ClearLocalKey      bool `json:"clearLocalKey"`
 	ClearTelegramToken bool `json:"clearTelegramToken"`
 }
 
@@ -176,7 +252,6 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		return
 	}
 	cfg := in.Config
-	cfg.Routing = old.Routing
 	if cfg.Messaging.TelegramHistoryExchanges == nil {
 		cfg.Messaging.TelegramHistoryExchanges = old.Messaging.TelegramHistoryExchanges
 	}
@@ -191,6 +266,12 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 	case cfg.Provider.APIKey == "":
 		cfg.Provider.APIKey = old.Provider.APIKey
 	}
+	if in.ClearLocalKey {
+		cfg.Local.APIKey = ""
+	} else if cfg.Local.APIKey == "" {
+		cfg.Local.APIKey = old.Local.APIKey
+	}
+	cfg.ApplyRouting(managedRouting())
 	if in.ClearTelegramToken {
 		cfg.Messaging.TelegramToken = ""
 	} else if cfg.Messaging.TelegramToken == "" {
@@ -219,6 +300,7 @@ func (s *Server) putAI(w http.ResponseWriter, r *http.Request, p *auth.Principal
 }
 
 type chatIn struct {
+	Model              string             `json:"model,omitempty"`
 	Reasoning          string             `json:"reasoning,omitempty"`
 	AllowLightFallback bool               `json:"allowLightFallback,omitempty"`
 	ExternalConsent    bool               `json:"externalConsent,omitempty"`
@@ -240,7 +322,11 @@ func (s *Server) aiChat(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		fail(w, 400, "reasoning must be light or heavy")
 		return
 	}
-	r = r.WithContext(ai.WithReasoning(r.Context(), ai.Reasoning{Tier: in.Reasoning, AllowLightFallback: in.AllowLightFallback, ExternalConsent: in.ExternalConsent}))
+	if len(in.Model) > 400 || in.Model != "" && in.Reasoning != "" {
+		fail(w, 400, "choose a valid model or a reasoning tier, not both")
+		return
+	}
+	r = r.WithContext(ai.WithReasoning(r.Context(), ai.Reasoning{Model: in.Model, Tier: in.Reasoning, TierRequested: in.Reasoning != "", AllowLightFallback: in.AllowLightFallback, ExternalConsent: in.ExternalConsent}))
 	if in.Language != nil {
 		if *in.Language != "" && !validChatLanguage(*in.Language) {
 			fail(w, 400, "invalid chat language")

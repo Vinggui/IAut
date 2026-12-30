@@ -27,11 +27,28 @@ class LiteLLMTests(unittest.TestCase):
         self.assertEqual(config["router_settings"]["num_retries"], 0)
         self.assertEqual(config["model_list"][0]["litellm_params"]["keep_alive"], "20m")
 
+    def test_additional_models_keep_their_names_and_keys_private(self):
+        config = module.configuration({"IAUT_LOCAL_MODELS": "gemma:12b, ", "IAUT_EXTERNAL_MODELS": "openai/gpt,anthropic/claude",
+                                       "IAUT_EXTERNAL_API_KEY": "secret", "IAUT_OLLAMA_API_BASE": "http://local:11434"})
+        self.assertEqual([m["model_name"] for m in config["model_list"]], ["light", "gemma:12b", "openai/gpt", "anthropic/claude"])
+        self.assertEqual(config["model_list"][1]["litellm_params"]["api_base"], "http://local:11434")
+        self.assertEqual(config["model_list"][2]["litellm_params"], {"model": "openai/gpt", "api_key": "os.environ/IAUT_EXTERNAL_API_KEY", "use_in_pass_through": True})
+        self.assertNotIn("secret", str(config))
+
+    def test_passthrough_never_sends_a_key_to_another_provider(self):
+        def heavy(model, base=""):
+            return module.configuration({"IAUT_HEAVY_MODEL": model, "IAUT_HEAVY_EXTERNAL": "true", "IAUT_HEAVY_API_BASE": base})["model_list"][1]["litellm_params"]
+        self.assertTrue(heavy("anthropic/claude")["use_in_pass_through"])
+        self.assertNotIn("api_base", heavy("anthropic/claude"))
+        self.assertTrue(heavy("openai/gpt", "https://api.openai.com/v1")["use_in_pass_through"])
+        self.assertNotIn("use_in_pass_through", heavy("openai/gpt", "https://provider.example/v1"))
+        self.assertNotIn("use_in_pass_through", heavy("gemini/pro"))
+
     def test_heavy_local_and_external_mapping_does_not_persist_keys(self):
         config = module.configuration({"IAUT_HEAVY_MODEL": "large", "IAUT_OLLAMA_API_BASE": "http://local:11434"})
         self.assertEqual(config["model_list"][1]["litellm_params"]["model"], "ollama_chat/large")
         self.assertEqual(config["model_list"][1]["litellm_params"]["keep_alive"], "10m")
-        self.assertEqual(config["model_list"][1]["litellm_params"]["num_ctx"], 16384)
+        self.assertEqual(config["model_list"][1]["litellm_params"]["num_ctx"], 32768)
         config = module.configuration({"IAUT_HEAVY_MODEL": "openai/model", "IAUT_HEAVY_EXTERNAL": "true",
                                        "IAUT_HEAVY_API_BASE": "https://provider.example/v1", "IAUT_HEAVY_API_KEY": "secret"})
         params = config["model_list"][1]["litellm_params"]

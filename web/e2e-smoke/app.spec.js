@@ -37,7 +37,7 @@ function samplePDF(pageCount) {
 async function mockKernel(page, { setup = false, delay = 0, user = admin, standalone = false, gated = false, strictBootstrap = false, tunnel = false, recovery = false, liveAssets = false } = {}) {
   const state = { setup, currentUser: user, meStatus: 200, users: [admin, kid], zones: [{ id: 'z1', name: 'Kitchen' }], logins: 0, putGrants: null,
     grants: [{ scope: 'device', scopeId: 'd1', level: 'read' }], grantsSaveStatus: 200,
-    houseEnabled: true, houseRevision: 0, houseLayout: { rooms: [] }, houseMedia: [], houseMediaBytes: new Map(), houseUploadsStarted: 0, houseUploadGate: null, houseUploadStatus: 201, houseProposals: [], houseProposal: null, houseProposalError: '', houseProposalGate: null, houseRevisit: [], assetMetadata: [], assetDownloads: [], assetFailure: false,
+    houseEnabled: true, houseRevision: 0, houseLayout: { rooms: [] }, houseMedia: [], houseMediaBytes: new Map(), houseUploadsStarted: 0, houseUploadGate: null, houseUploadStatus: 201, houseProposals: [], houseProposal: null, houseAgentRequests: [], houseSurveyRequests: [], houseAgentReplies: [], houseRelayRequests: [], houseRelayReplies: [], houseRelayStops: 0, houseConnectRequests: [], houseConnectReplies: [], aiModels: null, houseProposalError: '', houseProposalGate: null, houseRevisit: [], assetMetadata: [], assetDownloads: [], assetFailure: false,
     services: [], devices: [
       { key: 'dummy/lamp', driverId: 'dummy', id: 'lamp', name: 'Desk lamp', online: true, zoneId: 'z1', canControl: true, ios: [
         { id: 'switch', name: 'Power', type: 'toggle', value: 'off', writable: true },
@@ -291,10 +291,34 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       if (state.houseProposalGate) await state.houseProposalGate(body, state.houseProposals.length);
       if (state.houseProposalError) return send(route, 502, { error: state.houseProposalError });
       const layout = structuredClone(state.houseProposal ?? body.layout);
+      if (body.layout.scanId) layout.scanId = body.layout.scanId;
       if (body.stage === 'geometry') {
         for (const room of layout.rooms) room.objects = body.layout.rooms.find((old) => old.id === room.id)?.objects ?? [];
       }
       return send(route, 200, body.reviewFrames ? { layout, revisit: state.houseRevisit } : layout);
+    }
+    if (path === '/house3d/agent' && m === 'POST') {
+      if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
+      if (body.task === 'survey') {
+        state.houseSurveyRequests.push(body);
+        return send(route, 200, { thought: '', actions: [], summary: '', done: false, inventory: [`seen in view ${state.houseSurveyRequests.length}`] });
+      }
+      state.houseAgentRequests.push(body);
+      const reply = state.houseAgentReplies.shift() ?? { done: true };
+      if (reply.hang) return;
+      return send(route, 200, { thought: '', actions: [], summary: '', done: false, ...reply });
+    }
+    if (path === '/house3d/passthrough' && m === 'POST') {
+      state.houseRelayRequests.push(body);
+      return send(route, 202, { id: 'job1', status: 'running', stage: 'preparing', runs: 0, seconds: 0 });
+    }
+    if (path === '/house3d/passthrough/job1') {
+      if (m === 'DELETE') { state.houseRelayStops++; return send(route, 204, null); }
+      return send(route, 200, { id: 'job1', runs: 0, seconds: 65, stage: 'working', ...(state.houseRelayReplies.shift() ?? { status: 'running', runs: 3 }) });
+    }
+    if (path === '/house3d/connect' && m === 'POST') {
+      state.houseConnectRequests.push(body);
+      return send(route, 200, state.houseConnectReplies.shift() ?? { options: [], question: '' });
     }
     if (/^\/house3d\/media\/[^/]+\/narration$/.test(path) && m === 'POST') {
       if (state.currentUser.role !== 'admin') return send(route, 403, { error: 'admin only' });
@@ -327,7 +351,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.telegramUnlinks++;
       return send(route, 204, null);
     }
-    if (state.currentUser.role !== 'admin' && !['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'admin only' });
+    if (state.currentUser.role !== 'admin' && !['/ai/status', '/ai/chat', '/ai/models'].includes(path)) return send(route, 403, { error: 'admin only' });
     if (state.currentUser.role === 'guest' && ['/ai/status', '/ai/chat'].includes(path)) return send(route, 403, { error: 'guests forbidden' });
     if (path === '/users' && m === 'GET') return send(route, 200, state.users);
     if (path === '/users' && m === 'POST') {
@@ -345,15 +369,17 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/ai/config' && m === 'GET') return send(route, 200, state.ai);
     if (path === '/ai/status') {
       state.aiStatusRequests++;
-      return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, reasoningEnabled: !!state.ai.reasoning && state.twoReasoningModes !== false, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
+      return send(route, 200, { enabled: state.ai.mode !== 'disabled', connected: state.ai.mode !== 'disabled' && state.ai.connected, ...(state.aiStatusError ? { error: state.aiStatusError } : {}) });
     }
+    if (path === '/ai/models') return send(route, 200, state.aiModels ?? { models: [], default: '', houseDefault: '', automatic: false });
     if (path === '/ai/config' && m === 'PUT') {
       state.aiSaved.push(body);
-      if (body.mode === 'local' && !state.ai.reasoning && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
-      state.ai = { reasoning: state.ai.reasoning, mode: body.mode, autonomy: body.autonomy, local: body.local,
+      if (body.mode === 'local' && !state.ai.reasoning?.managed && !/^https?:\/\//.test(body.local.endpoint)) return send(route, 400, { error: 'local endpoint: must be an http(s) URL' });
+      state.ai = { reasoning: state.ai.reasoning, mode: body.mode, autonomy: body.autonomy, routeModel: body.routeModel,
+        local: { endpoint: body.local.endpoint, model: body.local.model, kind: body.local.kind, hasKey: !!body.local.apiKey },
         provider: { name: body.provider.name, endpoint: body.provider.endpoint, model: body.provider.model, hasKey: !!body.provider.apiKey },
         messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel, telegramHistoryExchanges: body.messaging.telegramHistoryExchanges, telegramHistoryHours: body.messaging.telegramHistoryHours },
-        localConfigured: (body.mode === 'local' || body.mode === 'local_proxy') && (!!state.ai.reasoning || !!body.local.endpoint), connected: false };
+        localConfigured: body.mode === 'local' && (!!state.ai.reasoning || !!body.local.endpoint), connected: false };
       return send(route, 200, state.ai);
     }
     if (path === '/remote' && m === 'GET') {
@@ -389,7 +415,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     if (path === '/ai/chat') {
       state.chatRequests.push(body);
       if (body.message && state.heavyMissing && !body.allowLightFallback) return send(route, 502, { error: 'Heavy reasoning is unavailable. Confirm using the light model for this task' });
-      if (body.message && state.heavyExternal && !body.externalConsent) return send(route, 502, { error: 'Heavy reasoning uses an external provider. Confirm sending this task and its context' });
+      if (body.message && state.heavyExternal && !body.externalConsent) return send(route, 502, { error: 'The selected model uses an external provider. Confirm sending this task and its context' });
       if (state.aiChatDelay) await new Promise((resolve) => setTimeout(resolve, state.aiChatDelay));
       if (state.aiError) return send(route, 422, { error: state.aiError });
       if (body.denyConfirmation) {
@@ -2013,32 +2039,423 @@ test('house 3d: works offline with legacy asset queries', async ({ page }) => {
   await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
 });
 
-test('house 3d: external image proposals require consent and are reviewed before saving', async ({ page }) => {
+function sampleHouseScan(uri = 'room.bin') {
+  const buffer = Buffer.alloc(36);
+  [-1, 0, -1, 1, 0, -1, 0, 1, 1].forEach((value, i) => buffer.writeFloatLE(value, i * 4));
+  const gltf = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [-1, 0, -1], max: [1, 1, 1] }],
+    bufferViews: [{ buffer: 0, byteLength: buffer.length }],
+    buffers: [{ uri, byteLength: buffer.length }],
+  };
+  return [
+    { name: 'room.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(JSON.stringify(gltf)) },
+    { name: 'room.bin', mimeType: 'application/octet-stream', buffer },
+  ];
+}
+
+function sampleHouseGLB(externalUri) {
+  const [document, resource] = sampleHouseScan(externalUri);
+  const gltf = JSON.parse(document.buffer.toString());
+  if (!externalUri) delete gltf.buffers[0].uri;
+  const json = Buffer.from(JSON.stringify(gltf));
+  const jsonLength = (json.length + 3) & ~3;
+  const binaryLength = (resource.buffer.length + 3) & ~3;
+  const glb = Buffer.alloc(20 + jsonLength + 8 + binaryLength);
+  glb.writeUInt32LE(0x46546c67, 0);
+  glb.writeUInt32LE(2, 4);
+  glb.writeUInt32LE(glb.length, 8);
+  glb.writeUInt32LE(jsonLength, 12);
+  glb.writeUInt32LE(0x4e4f534a, 16);
+  glb.fill(0x20, 20, 20 + jsonLength);
+  json.copy(glb, 20);
+  glb.writeUInt32LE(binaryLength, 20 + jsonLength);
+  glb.writeUInt32LE(0x004e4942, 24 + jsonLength);
+  resource.buffer.copy(glb, 28 + jsonLength);
+  return glb;
+}
+
+test('house 3d: accepts GLB and requires consent for an external model', async ({ page }) => {
   const state = await mockKernel(page);
   state.ai = { ...state.ai, mode: 'external', connected: true, provider: { name: 'Provider', endpoint: 'https://ai.example', model: 'vision', hasKey: true } };
   await seedSession(page);
   await page.goto('/zones');
   await page.getByTestId('house3d-view').click();
   await page.getByTestId('house3d-setup').click();
-  await page.getByRole('button', { name: 'Start from zones' }).click();
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await page.locator('input[type=file]').setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-  await expect(page.getByText('1 image(s) ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'room.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB() });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('scan ready');
   await expect(page.getByTestId('house3d-generate')).toBeDisabled();
-  expect(state.houseProposals).toHaveLength(0);
   await page.getByTestId('house3d-consent').getByRole('checkbox').check();
+  state.houseAgentReplies = [{ done: true, layout: { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 2, depth: 2, objects: [] }] } }];
   await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  expect(state.houseProposals.map((request) => request.stage)).toEqual(['geometry', 'objects']);
-  expect(state.houseProposals[0].externalConsent).toBe(true);
-  expect(state.houseProposals[0].images).toHaveLength(1);
+  await expect.poll(() => state.houseAgentRequests.length).toBe(2);
+  expect(state.houseAgentRequests.every((request) => request.externalConsent)).toBe(true);
+  expect(state.houseAgentRequests[0].images.every((image) => Buffer.byteLength(image.data, 'base64') <= 1024 * 1024)).toBe(true);
   expect(state.houseRevision).toBe(0);
+});
+
+test('house 3d: passthrough uploads the scan to an external agent only after its own confirmation', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = { models: [{ id: 'heavy', label: 'qwen-vision', external: false }, { id: 'other', label: 'gemini', external: true },
+    { id: 'claude', label: 'claude', external: true, agent: 'anthropic' }], default: 'heavy', houseDefault: 'heavy', automatic: false };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'room.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB() });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('scan ready');
+  const pick = async (control, option) => {
+    await page.getByTestId(control).click();
+    await page.getByRole('option', { name: option }).click();
+  };
+  await expect(page.getByTestId('house3d-method')).toHaveCount(0);
+  await pick('house3d-model', /gemini/);
+  await expect(page.getByTestId('house3d-relay-unavailable')).toBeVisible();
+  await expect(page.getByTestId('house3d-method')).toHaveCount(0);
+
+  await pick('house3d-model', /^claude \u00b7 External/);
+  await page.getByTestId('house3d-consent').getByRole('checkbox').check();
+  await pick('house3d-method', /Passthrough/);
+  await expect(page.getByTestId('house3d-relay-notice')).toContainText('complete scan leaves your network');
+  await expect(page.getByTestId('house3d-relay-notice')).toContainText('Anthropic (Claude)');
+  // Agreeing to send views is not agreeing to upload the file, and switching away withdraws it.
+  await expect(page.getByTestId('house3d-generate')).toBeDisabled();
+  const consent = page.getByTestId('house3d-relay-consent').getByRole('checkbox');
+  await consent.check();
+  await pick('house3d-method', /Step by step/);
+  await pick('house3d-method', /Passthrough/);
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-relay-progress')).toContainText('code runs: 3');
+  await page.getByTestId('house3d-stop').click();
+  await expect.poll(() => state.houseRelayStops).toBe(1);
+  await expect(page.getByTestId('house3d-relay-progress')).toHaveCount(0);
+  await expect(page.getByTestId('house3d-error')).toHaveCount(0);
+
+  state.houseRelayReplies = [{ status: 'done', leftover: true, summary: 'One lamp.', layout: { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 2, depth: 2,
+    objects: [{ id: 'lamp1', kind: 'lamp', label: 'Lamp', x: 0, z: 0, rotation: 0 }] }] } }];
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-summary')).toContainText('One lamp.');
+  await expect(page.getByTestId('house3d-summary')).toContainText('did not confirm deleting');
+  expect(state.houseAgentRequests).toHaveLength(0);
+  const request = state.houseRelayRequests[1];
+  expect(request).toMatchObject({ model: 'claude', uploadConsent: true, scope: 'room', fileName: 'room.glb' });
+  expect(request.transform).toHaveLength(16);
+  expect(request.images.length).toBeGreaterThan(4);
+  expect(state.houseRevision).toBe(0);
+
+  state.houseRelayReplies = [{ status: 'failed', error: 'the external agent stopped before finishing' }];
+  await page.getByTestId('house3d-relay-consent').getByRole('checkbox').check();
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-error')).toContainText('stopped before finishing');
+});
+
+test('house 3d: AI inspects the scan with its tools, reviews its draft, and the result stays editable', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = { models: [{ id: 'light', label: 'qwen-small', external: false }, { id: 'heavy', label: 'qwen-vision', external: false }], default: 'light', houseDefault: 'heavy', automatic: true };
+  const room = { id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 2, depth: 2, objects: [
+    { id: 'lamp1', kind: 'lamp', label: 'Reading lamp', x: 0, z: 0, rotation: 0, color: '#aa0000', parts: [
+      { shape: 'cylinder', x: 0, y: 0, z: 0, width: 0.1, height: 1, depth: 0.1, color: '#aa0000' },
+      { shape: 'sphere', x: 0, y: 1, z: 0, width: 0.3, height: 0.3, depth: 0.3, color: '#ffffff' }] },
+  ] };
+  state.houseAgentReplies = [
+    { thought: 'The triangle spans two meters.', actions: [
+      { tool: 'measure', min: [-2, -1, -2], max: [2, 2, 2] }, { tool: 'ray', from: [0, 3, 0], to: [0, 0, 0] },
+      { tool: 'plan', height: 0.5 }, { tool: 'elevation', look: '-Z', clip: 2 }] },
+    { layout: { rooms: [room] }, done: true },
+    { done: true, summary: 'A small kitchen with one lamp.' },
+  ];
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await expect(page.getByTestId('house3d-model')).toContainText('qwen-vision');
+  await page.locator('input[type=file]').first().setInputFiles(sampleHouseScan());
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('scan ready');
+  expect(state.houseMedia[0].kind).toBe('scan');
+  expect(JSON.parse(state.houseMediaBytes.get(state.houseMedia[0].id).toString()).buffers[0].uri).toMatch(/^data:/);
+  await expect(page.getByRole('button', { name: 'Original scan' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('house3d-generate').click();
+  await expect(page.getByTestId('house3d-summary')).toContainText('A small kitchen');
+  const [first, second, third] = state.houseAgentRequests;
+  expect(state.houseAgentRequests).toHaveLength(3);
+  expect(first).toMatchObject({ task: 'scan', model: 'heavy', step: 1, maxSteps: 8 });
+  expect(first.scan).toContain('1 triangles');
+  // Every wall is described on its own, without notes, before drafting starts.
+  expect(state.houseSurveyRequests.map((request) => [request.images.length, request.notes.length, request.inventory.length])).toEqual(Array(5).fill([1, 0, 0]));
+  expect(first.inventory).toContain('west wall: seen in view 3');
+  expect(state.houseSurveyRequests[2].images[0].label).toContain('straight along -X');
+  expect(first.images.length).toBeGreaterThanOrEqual(4);
+  // Exact answers from the mesh: a triangle with corners (-1,0,-1), (1,0,-1) and (0,1,1).
+  const results = second.notes[0].result;
+  expect(results).toContain('"area":2.24');
+  expect(results).toContain('"hit":true,"point":[0,0.5,0],"distance":2.5');
+  expect(second.images.map((image) => image.label).join()).toMatch(/cut at height 0.5 m.*seen straight along -Z/);
+  // Finishing early is refused until the draft has been compared with the scan.
+  expect(third.images[0].label).toMatch(/^Scan \(left\) and current illustration \(right\), FOCUS OF THIS STEP: the north wall/);
+  expect(third.notes).toHaveLength(1); // reviews see only the latest notes
+  expect(third.notes[0].result).toContain('Before finishing');
+
+  await page.getByTestId('house3d-edit-mode').click();
+  await page.getByTestId('house3d-select-next').click();
+  await expect(page.getByTestId('house3d-selected-object')).toContainText('Reading lamp');
+  await page.getByTestId('house3d-color').fill('#00aa00');
+  await page.getByLabel('Linked device').selectOption('dummy/lamp');
+  state.houseAgentReplies = [{ thought: 'Nothing to change.', done: true }];
+  await page.getByTestId('house3d-prompt').fill('Check the lamp');
+  await page.getByTestId('house3d-refine').click();
+  await expect.poll(() => state.houseAgentRequests.length).toBe(4);
+  expect(state.houseAgentRequests[3]).toMatchObject({ task: 'refine', message: 'Check the lamp' });
+  expect(state.houseAgentRequests[3].base.rooms[0].objects[0].deviceKey).toBe('dummy/lamp');
   await page.getByTestId('house3d-save').click();
   await expect.poll(() => state.houseRevision).toBe(1);
+  expect(state.houseLayout.scans.map((scan) => scan.id)).toEqual([state.houseMedia[0].id]);
+  const saved = state.houseLayout.rooms[0].objects[0];
+  expect(saved.deviceKey).toBe('dummy/lamp');
+  expect(saved.parts.map((part) => part.color)).toEqual(['#00aa00', '#ffffff']);
+});
+
+test('house 3d: separate room scans are named, connected by AI or by hand, or kept aside', async ({ page }) => {
+  test.slow();
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  const door = (id, x, z) => ({ id, kind: 'door', x, z, rotation: 0 });
+  const room = (name, width, depth, objects) => ({ id: 'room1', zoneId: '', name, x: 0, z: 0, width, depth, objects });
+  const answer = (value) => [{ layout: { rooms: [value] } }, { done: true, summary: 'Done.' }];
+  // Both replies reuse the IDs room1 and door1, as independent analyses do.
+  state.houseAgentReplies = [...answer(room('Kitchen', 4, 4, [door('door1', 1, 2)])), ...answer(room('Study', 2, 3, [door('door1', -1, 0.5)]))];
+  state.houseConnectReplies = [{ options: [], question: 'Which door leads to the living room?' },
+    { options: [{ roomId: 'room1', wall: 'south', at: 1, newRoomId: 'room1-2', newWall: 'west', newAt: 0.5, confidence: 0.8, reason: 'Same white door.' }], question: '' }];
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await expect(page.getByTestId('house3d-scan-guide')).toContainText('LiDAR');
+  await page.locator('input[type=file]').first().setInputFiles([
+    { name: 'Scaniverse_2020-01-02_030405.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB() },
+    { name: 'living_room-scan.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB() }]);
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('living_room-scan.glb');
+  await page.getByTestId('house3d-generate').click();
+
+  // The file name decides the second room's name; the first says nothing, so the AI's name stays.
+  const panel = page.getByTestId('house3d-connection');
+  await expect(panel).toContainText('Where does Living room connect?', { timeout: 40000 });
+  await expect(page.getByTestId('house3d-connect-question')).toHaveText('Which door leads to the living room?');
+  expect(state.houseAgentRequests.map((request) => [request.fileName, request.step, request.base.rooms.length, request.otherRooms])).toEqual([
+    ['Scaniverse_2020-01-02_030405.glb', 1, 0, []], ['Scaniverse_2020-01-02_030405.glb', 2, 0, []],
+    ['living_room-scan.glb', 1, 0, ['Kitchen']], ['living_room-scan.glb', 2, 0, ['Kitchen']]]);
+  expect(state.houseConnectRequests[0].house.rooms.map((entry) => entry.name)).toEqual(['Kitchen']);
+  expect(state.houseConnectRequests[0].images.map((image) => image.label.split(':')[0])).toEqual(expect.arrayContaining(['EXISTING HOUSE', 'NEW PART in its own coordinates']));
+
+  // The user's description leads to a confident suggestion, which is applied for review.
+  await page.getByTestId('house3d-connect-note').fill('Through the white door');
+  await page.getByTestId('house3d-connect-ask').click();
+  await expect(page.getByTestId('house3d-connect-option')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('house3d-connect-option')).toContainText('80% sure');
+  expect(state.houseConnectRequests[1].message).toBe('Through the white door');
+  await expect(page.getByTestId('house3d-connect-overlap')).toHaveCount(0);
+  await page.getByTestId('house3d-connect-done').click();
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(1);
+  let [kitchen, living] = state.houseLayout.rooms;
+  expect([kitchen.name, living.name]).toEqual(['Kitchen', 'Living room']);
+  expect(new Set([kitchen.id, living.id, kitchen.objects[0].id, living.objects[0].id]).size).toBe(4);
+  // The west wall now faces north against the kitchen's south wall, with both doors at x = 1.
+  expect([living.width, living.depth, living.z - living.depth / 2]).toEqual([3, 2, 2.1]);
+  expect(living.x + living.objects[0].x).toBeCloseTo(1);
+  expect(living.z + living.objects[0].z).toBeCloseTo(2.1);
+  expect(state.houseLayout.scans[1]).toMatchObject({ scope: 'room', rotation: 270 });
+  expect(state.houseLayout.scans[1].aside).toBeUndefined();
+
+  // Later, the walls can be chosen by hand and the room can be set aside again.
+  await page.getByTestId('house3d-setup').click();
+  await page.getByTestId('house3d-connect').last().click();
+  await page.getByTestId('house3d-connect-wall').click();
+  await page.getByRole('option', { name: 'Right' }).click();
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await page.getByTestId('house3d-connect-new-wall').click();
+  await page.getByRole('option', { name: 'Top' }).click();
+  await page.getByTestId('house3d-connect-apply').click();
+  await page.getByTestId('house3d-connect-done').click();
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(2);
+  [kitchen, living] = state.houseLayout.rooms;
+  expect([living.width, living.depth]).toEqual([2, 3]);
+  expect(living.x - living.width / 2).toBeCloseTo(2.1);
+  expect(living.z + living.objects[0].z).toBeCloseTo(0);
+  await page.getByTestId('house3d-setup').click();
+  await page.getByTestId('house3d-connect').last().click();
+  await page.getByTestId('house3d-connect-aside').click();
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(3);
+  expect(state.houseLayout.scans[1].aside).toBe(true);
+  expect(state.houseLayout.rooms[1].x - state.houseLayout.rooms[1].width / 2).toBeCloseTo(3.5);
+});
+
+test('house 3d: FBX scans are converted to GLB with real-world units', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  // A 4 x 2.5 x 3 m surface in centimeters, with a texture that is not supplied.
+  const fbx = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 100, "Geometry::wall", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,400,0,0,400,250,300
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+	}
+	Model: 200, "Model::wall", "Mesh" {
+		Version: 232
+	}
+	Material: 300, "Material::paint", "" {
+		Version: 102
+		ShadingModel: "phong"
+	}
+	Texture: 400, "Texture::paint", "" {
+		Type: "TextureVideoClip"
+		FileName: "C:\\scans\\paint.png"
+		RelativeFilename: "paint.png"
+	}
+	Video: 500, "Video::paint", "Clip" {
+		Type: "Clip"
+		RelativeFilename: "paint.png"
+	}
+}
+Connections:  {
+	C: "OO",200,0
+	C: "OO",100,200
+	C: "OO",300,200
+	C: "OP",400,300, "DiffuseColor"
+	C: "OO",500,400
+}
+`;
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'garage.fbx', mimeType: 'application/octet-stream', buffer: Buffer.from(fbx) });
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('garage.glb');
+  await expect(page.getByTestId('house3d-media-error')).toContainText('paint.png');
+  const glb = state.houseMediaBytes.get(state.houseMedia[0].id);
+  expect(glb.readUInt32LE(0)).toBe(0x46546c67);
+  await page.getByTestId('house3d-generate').click();
+  await expect.poll(() => state.houseAgentRequests.length).toBeGreaterThan(0);
+  expect(state.houseAgentRequests[0].scan).toMatch(/X -2 to 2, Y 0 to 2.5, Z -1.5 to 1.5/);
+});
+
+test('house 3d: photos add new items to the chosen room and analysis can be stopped', async ({ page }) => {
+  test.slow(); // several renders without a GPU
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = { models: [{ id: 'cloud', label: 'cloud-vision', external: true }, { id: 'heavy', label: 'qwen-vision', external: false }], default: 'heavy', houseDefault: 'heavy', automatic: false };
+  const bed = { id: 'bed1', kind: 'bed', x: 0, z: 0, rotation: 0 };
+  const rooms = [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [bed] },
+    { id: 'room2', zoneId: 'z1', name: 'Hall', x: 5, z: 0, width: 2, depth: 2, objects: [] }];
+  state.houseLayout = { rooms };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  const add = page.getByTestId('house3d-photo-add');
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('house3d-photo-input').setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: pixel });
+  await expect(page.getByAltText('Photo 1')).toBeVisible();
+  await expect(add).toBeDisabled();
+  // The floating label covers an empty select; clicking it opens the field all the same.
+  await page.getByTestId('house3d-photo-room').click({ force: true });
+  await page.getByRole('option', { name: 'Kitchen' }).click();
+
+  // An external model needs consent for this destination.
+  await page.getByTestId('house3d-model').click();
+  await page.getByRole('option', { name: 'cloud-vision' }).click();
+  await expect(page.getByTestId('house3d-consent')).toContainText('cloud-vision');
+  await expect(add).toBeDisabled();
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await page.getByTestId('house3d-model').click();
+  await page.getByRole('option', { name: 'qwen-vision' }).click();
+  await expect(page.getByTestId('house3d-consent')).toHaveCount(0);
+
+  state.houseAgentReplies = [{ hang: true }];
+  await add.click();
+  await expect(page.getByTestId('house3d-agent-progress')).toContainText('Step 1 of 8');
+  await page.getByTestId('house3d-stop').click();
+  await expect(page.getByTestId('house3d-agent-progress')).toHaveCount(0);
+  await expect(page.getByTestId('house3d-error')).toHaveCount(0);
+
+  state.houseAgentReplies = [{ done: true, summary: 'The bed looks unmoved.', layout: { rooms: [
+    { ...rooms[0], objects: [bed, { id: 'plant1', kind: 'plant', label: 'Fern', x: 1, z: 1, rotation: 0 }] }, rooms[1]] } }];
+  await add.click();
+  await expect(page.getByTestId('house3d-summary')).toHaveText('Added: Fern. Review before saving. The bed looks unmoved.');
+  const request = state.houseAgentRequests[1];
+  expect(request).toMatchObject({ task: 'photo', roomId: 'room1', scan: '' });
+  expect(request.images[0].label).toContain('New photo 1');
+  expect(request.images[1].label).toContain('Current illustration');
+  await expect(page.getByAltText('Photo 1')).toHaveCount(0);
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseLayout.rooms[0].objects.length).toBe(2);
+});
+
+test('house 3d: rejects missing and remote scan resources before uploading', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').setInputFiles(sampleHouseScan()[0]);
+  await expect(page.getByTestId('house3d-media-error')).toContainText('room.bin');
+  await page.locator('input[type=file]').first().setInputFiles(sampleHouseScan('https://example.com/room.bin'));
+  await expect(page.getByTestId('house3d-media-error')).toContainText('Network');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bad.glb', mimeType: 'model/gltf-binary', buffer: sampleHouseGLB('https://example.com/room.bin') });
+  await expect(page.getByTestId('house3d-media-error')).toContainText('resources must be embedded');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bad.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('not a glb') });
+  await expect(page.getByTestId('house3d-media-error')).toContainText('not a valid glTF');
+  expect(state.houseUploadsStarted).toBe(0);
+});
+
+test('house 3d: keeping a scan while adding a room', async ({ page }) => {
+  const state = await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.locator('input[type=file]').setInputFiles(sampleHouseScan());
+  await expect(page.getByTestId('house3d-media-ready')).toContainText('scan ready');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByTestId('house3d-save').click();
+  await expect.poll(() => state.houseRevision).toBe(1);
+  expect(state.houseLayout.scans.map((scan) => scan.id)).toEqual([state.houseMedia[0].id]);
+});
+
+test('house 3d: opens a saved scan even without an illustration', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.houseLayout = { rooms: [], scans: [{ id: '1', x: 0, z: 0, rotation: 0 }] };
+  state.houseRevision = 1;
+  state.houseMediaBytes.set('1', sampleHouseGLB());
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-open-scene').click();
+  await expect(page.getByRole('button', { name: 'Original scan' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Close 3D house' }).click();
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
 });
 
 test('house 3d: canvas edits move, recolor, delete and undo before saving', async ({ page }, testInfo) => {
@@ -2094,369 +2511,6 @@ test('house 3d: canvas edits move, recolor, delete and undo before saving', asyn
   expect(state.commands).toHaveLength(0);
 });
 
-test('house 3d: narration precedes both passes and only nearby timestamps are included', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseNarration = [
-    { start: 0, end: 0.8, text: 'This switch controls the lamp' },
-    { start: 100, end: 101, text: 'Unrelated room far later' },
-  ];
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'narrated.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toBeVisible();
-  state.houseNarrationError = 'Whisper is unreachable';
-  await page.getByTestId('house3d-generate').click();
-  await expect(page.getByTestId('house3d-error')).toHaveText('Narration pass failed: Whisper is unreachable');
-  expect(state.houseProposals).toHaveLength(0);
-  state.houseNarrationError = '';
-  state.houseNarrationProxyError = true;
-  await page.getByTestId('house3d-generate').click();
-  await expect(page.getByTestId('house3d-error')).toHaveText('Narration pass failed: The upstream service or connection proxy returned HTTP 502.');
-  expect(state.houseProposals).toHaveLength(0);
-  state.houseNarrationProxyError = false;
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  expect(state.houseProposals.map((body) => body.stage)).toEqual(['geometry', 'objects']);
-  for (const body of state.houseProposals) {
-    expect(body.frameTimes).toHaveLength(body.images.length);
-    expect(body.narration).toEqual([state.houseNarration[0]]);
-  }
-  expect(state.houseNarrationRequests).toEqual([{ start: 0 }, { start: 0 }, { start: 0 }]);
-  expect(state.commands).toHaveLength(0);
-});
-
-test('house 3d: stored media can be selected, reused after reload, and deleted', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  const input = page.locator('input[type=file]');
-  await input.setInputFiles([
-    { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-    { name: 'two.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-  ]);
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
-  await expect(page.getByRole('checkbox', { name: 'two.png' })).toBeChecked();
-  await page.getByRole('checkbox', { name: 'two.png' }).uncheck();
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
-  expect(state.houseProposals[0].images).toHaveLength(1);
-  await page.reload();
-  await page.getByTestId('house3d-setup').click();
-  await expect(page.getByRole('checkbox', { name: 'one.png' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'two.png' })).toBeChecked();
-  await page.getByRole('checkbox', { name: 'one.png' }).uncheck();
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(4);
-  expect(state.houseProposals[2].images).toHaveLength(1);
-  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
-  await page.getByRole('button', { name: 'Delete two.png' }).click();
-  await expect(page.getByRole('checkbox', { name: 'two.png' })).toHaveCount(0);
-  expect(state.houseMedia.map((item) => item.name)).toEqual(['one.png']);
-});
-
-test('house 3d: PDF pages are retained and analyzed in order after reload', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'floor-plan.pdf', mimeType: 'application/pdf', buffer: samplePDF(7) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('7 image(s) ready');
-  expect(state.houseMedia[0].kind).toBe('pdf');
-  await page.reload();
-  await page.getByTestId('house3d-setup').click();
-  await expect(page.getByRole('checkbox', { name: 'floor-plan.pdf' })).toBeChecked();
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(4);
-  expect(state.houseProposals.map((request) => request.stage)).toEqual(['geometry', 'objects', 'geometry', 'objects']);
-  expect(state.houseProposals.map((request) => request.images.length)).toEqual([6, 6, 2, 2]);
-  expect(state.houseProposals[0].walkthrough).toContain('pages 1 through 6');
-  expect(state.houseProposals[2].walkthrough).toContain('pages 6 through 7');
-  expect(state.houseProposals[0].images[0]).not.toEqual(state.houseProposals[0].images[1]);
-});
-
-test('house 3d: malformed and oversized PDFs report errors without analysis', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const input = page.locator('input[type=file]');
-  await input.setInputFiles({ name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') });
-  await expect(page.getByTestId('house3d-media-error')).toContainText('Could not read this PDF');
-  await page.getByRole('button', { name: 'Delete bad.pdf' }).click();
-  await input.setInputFiles({ name: 'too-many.pdf', mimeType: 'application/pdf', buffer: samplePDF(41) });
-  await expect(page.getByTestId('house3d-media-error')).toContainText('at most 40 pages');
-  expect(state.houseProposals).toHaveLength(0);
-});
-
-test('house 3d: upload progress tracks bytes across files and waits for server confirmation', async ({ page }) => {
-  const state = await mockKernel(page);
-  let releaseFirst, releaseSecond;
-  const first = new Promise((resolve) => { releaseFirst = resolve; });
-  const second = new Promise((resolve) => { releaseSecond = resolve; });
-  state.houseUploadGate = (number) => number === 1 ? first : second;
-  await seedSession(page);
-  await page.addInitScript(() => {
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (body) {
-      const result = send.call(this, body);
-      if (body instanceof Blob && body.type === 'image/png') {
-        const upload = this.upload;
-        const emit = (loaded) => upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded, total: body.size }));
-        setTimeout(() => emit(Math.ceil(body.size / 2)), 100);
-        setTimeout(() => emit(body.size), 500);
-      }
-      return result;
-    };
-  });
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  try {
-    await page.locator('input[type=file]').setInputFiles([
-      { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-      { name: 'two.png', mimeType: 'image/png', buffer: Buffer.concat(Array(3).fill(Buffer.from(png, 'base64'))) },
-    ]);
-    await expect.poll(() => state.houseUploadsStarted).toBe(1);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 12);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 25);
-    expect(state.houseMedia).toHaveLength(0);
-    releaseFirst();
-    await expect.poll(() => state.houseUploadsStarted).toBe(2);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 62);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 100);
-    await expect(page.getByTestId('house3d-media-status')).toContainText('100% sent');
-    expect(state.houseMedia).toHaveLength(1);
-  } finally {
-    releaseFirst();
-    releaseSecond();
-  }
-  await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
-  expect(state.houseMedia).toHaveLength(2);
-});
-
-test('house 3d: upload failures clear progress and report the error', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.houseUploadStatus = 500;
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: Buffer.from('image') });
-  await expect(page.getByTestId('house3d-media-error')).toBeVisible();
-  await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
-  expect(state.houseMedia).toHaveLength(0);
-});
-
-test('house 3d: real upload reports bytes before the server responds', async ({ page }) => {
-  const http = require('node:http');
-  await mockKernel(page);
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  let received = 0;
-  const server = http.createServer((req, res) => {
-    req.on('data', (chunk) => { received += chunk.length; });
-    req.on('end', async () => {
-      await gate;
-      res.writeHead(201, { ...cors, 'content-type': 'application/json' });
-      res.end(JSON.stringify({ id: 'real-upload', name: 'large.png', kind: 'image', contentType: 'image/png', size: received, createdAt: new Date().toISOString() }));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  await page.route(/\/api\/v1\/house3d\/media\?/, (route) => {
-    const url = new URL(route.request().url());
-    url.port = String(server.address().port);
-    return route.continue({ url: url.toString() });
-  });
-  try {
-    await seedSession(page);
-    await page.goto('/zones');
-    await page.getByTestId('house3d-view').click();
-    await page.getByTestId('house3d-setup').click();
-    const png = await page.evaluate(() => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 8;
-      return canvas.toDataURL('image/png').split(',')[1];
-    });
-    const content = Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(2 * 1024 * 1024)]);
-    await page.locator('input[type=file]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: content });
-    await expect.poll(() => received).toBe(content.length);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveJSProperty('value', 100);
-    await expect(page.getByTestId('house3d-media-status')).toContainText('100% sent');
-    release();
-    await expect(page.getByTestId('house3d-media-ready')).toContainText('large.png');
-  } finally {
-    release();
-    await new Promise((resolve) => server.close(resolve));
-  }
-});
-
-test('house 3d: a remote 112 MB video uploads in proxy-safe chunks', async ({ page }) => {
-  test.setTimeout(120000);
-  const http = require('node:http');
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-  const state = await mockKernel(page);
-  state.publicUrl = APP_ORIGIN;
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'iaut-chunk-test-'));
-  const videoPath = path.join(folder, 'walk.mp4');
-  fs.writeFileSync(videoPath, '');
-  fs.truncateSync(videoPath, 112000000);
-  const sizes = [];
-  let received = 0;
-  let metadata;
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://localhost');
-    Object.entries(cors).forEach(([key, value]) => res.setHeader(key, value));
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
-    let size = 0;
-    const parts = [];
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (req.method === 'POST') parts.push(chunk);
-    });
-    req.on('end', () => {
-      res.setHeader('content-type', 'application/json');
-      if (req.method === 'POST') {
-        metadata = { ...JSON.parse(Buffer.concat(parts)), id: '1234567890abcdef1234567890abcdef', createdAt: new Date().toISOString() };
-        res.writeHead(201);
-        res.end(JSON.stringify({ id: metadata.id }));
-      } else if (req.method === 'PUT') {
-        sizes.push(size);
-        if (size > 8 * 1024 * 1024 || Number(url.searchParams.get('offset')) !== received) {
-          res.writeHead(413);
-          res.end(JSON.stringify({ error: 'invalid chunk' }));
-          return;
-        }
-        received += size;
-        const complete = received === metadata.size;
-        if (complete) state.houseMedia.push(metadata);
-        res.writeHead(complete ? 201 : 200);
-        res.end(JSON.stringify({ received, ...(complete ? { media: metadata } : {}) }));
-      }
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  await page.route(/\/api\/v1\/house3d\/media\/uploads/, (route) => {
-    const url = new URL(route.request().url());
-    url.hostname = '127.0.0.1';
-    url.port = String(server.address().port);
-    return route.continue({ url: url.toString() });
-  });
-  try {
-    await seedSession(page);
-    await page.goto('/zones');
-    await page.getByTestId('house3d-view').click();
-    await page.getByTestId('house3d-setup').click();
-    await page.locator('input[type=file]').setInputFiles(videoPath);
-    await expect.poll(() => received, { timeout: 90000 }).toBe(112000000);
-    await expect(page.getByRole('checkbox', { name: 'walk.mp4' })).toBeChecked();
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
-    expect(sizes).toHaveLength(14);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(8 * 1024 * 1024);
-    expect(state.houseMedia[0].size).toBe(112000000);
-  } finally {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-    fs.unlinkSync(videoPath);
-    fs.rmdirSync(folder);
-  }
-});
-
-for (const failSecondChunk of [false, true]) {
-  test(`house 3d: public-domain chunk upload ${failSecondChunk ? 'discards failed transfers' : 'completes'}`, async ({ page }) => {
-    const origin = 'http://upload.remote.test';
-    await hostApp(page, origin);
-    const state = await mockKernel(page);
-    state.publicUrl = origin;
-    const chunks = [];
-    let metadata, discarded = false;
-    await page.route(/\/api\/v1\/house3d\/media\/uploads/, async (route) => {
-      const req = route.request();
-      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      if (req.method() === 'POST') {
-        metadata = { ...req.postDataJSON(), id: '1234567890abcdef1234567890abcdef', createdAt: new Date().toISOString() };
-        return route.fulfill({ status: 201, headers: cors, json: { id: metadata.id } });
-      }
-      if (req.method() === 'DELETE') {
-        discarded = true;
-        return route.fulfill({ status: 204, headers: cors });
-      }
-      const offset = Number(new URL(req.url()).searchParams.get('offset'));
-      const bytes = req.postDataBuffer();
-      chunks.push({ offset, size: bytes.length });
-      if (failSecondChunk && chunks.length === 2) return route.fulfill({ status: 500, headers: cors, json: { error: 'chunk failed' } });
-      const received = offset + bytes.length;
-      const complete = received === metadata.size;
-      if (complete) {
-        state.houseMedia.push(metadata);
-        state.houseMediaBytes.set(metadata.id, Buffer.alloc(0));
-      }
-      return route.fulfill({ status: complete ? 201 : 200, headers: cors, json: { received, ...(complete ? { media: metadata } : {}) } });
-    });
-    await seedSession(page);
-    await page.goto(`${origin}/zones`);
-    await page.getByTestId('house3d-view').click();
-    await page.getByTestId('house3d-setup').click();
-    await page.locator('input[type=file]').setInputFiles({ name: 'large.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(9 * 1024 * 1024) });
-    if (failSecondChunk) {
-      await expect(page.getByTestId('house3d-media-error')).toHaveText('chunk failed');
-      expect(discarded).toBe(true);
-      expect(state.houseMedia).toHaveLength(0);
-    } else {
-      await expect(page.getByRole('checkbox', { name: 'large.mp4' })).toBeChecked();
-      await expect(page.getByTestId('house3d-media-error')).toBeVisible();
-      expect(state.houseMedia).toHaveLength(1);
-    }
-    expect(chunks).toEqual([{ offset: 0, size: 8 * 1024 * 1024 }, { offset: 8 * 1024 * 1024, size: 1024 * 1024 }]);
-    await expect(page.getByTestId('house3d-upload-progress')).toHaveCount(0);
-  });
-}
-
-for (const origin of [APP_ORIGIN, 'http://192.168.1.10:8080']) {
-  test(`house 3d: large local uploads stay in one request (${origin})`, async ({ page }) => {
-    if (origin !== APP_ORIGIN) await hostApp(page, origin);
-    const state = await mockKernel(page);
-    await seedSession(page);
-    await page.goto(`${origin}/zones`);
-    await page.getByTestId('house3d-view').click();
-    await page.getByTestId('house3d-setup').click();
-    const png = await page.evaluate(() => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 8;
-      return canvas.toDataURL('image/png').split(',')[1];
-    });
-    const content = Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(9 * 1024 * 1024)]);
-    await page.locator('input[type=file]').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: content });
-    await expect(page.getByTestId('house3d-media-ready')).toContainText('large.png');
-    expect(state.houseUploadsStarted).toBe(1);
-    expect(state.houseMedia[0].size).toBe(content.length);
-  });
-}
-
 test('house 3d: shortcut opens the saved scene from another page', async ({ page }) => {
   const state = await mockKernel(page);
   state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [] }] };
@@ -2471,350 +2525,6 @@ test('house 3d: shortcut opens the saved scene from another page', async ({ page
   await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
   await page.getByTestId('house3d-open-scene').click();
   await expect(page.getByTestId('house3d-snapshot')).toHaveCount(0);
-});
-
-test('house 3d: analyzes all selected media and resumes after a later file fails', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseProposalGate = async (_, count) => { if (count === 3) state.houseProposalError = 'Second image failed'; };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await page.locator('input[type=file]').setInputFiles([
-    { name: 'one.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-    { name: 'two.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-  ]);
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('one.png');
-  await page.getByTestId('house3d-generate').click();
-  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: Second image failed');
-  expect(state.houseProposals).toHaveLength(3);
-  state.houseProposalError = '';
-  state.houseProposalGate = null;
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(5);
-  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
-  expect(state.houseMedia).toHaveLength(2);
-});
-
-test('house 3d: processes a selected photo and video in one proposal', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles([
-    { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
-    { name: 'walk.webm', mimeType: 'video/webm', buffer: Buffer.from(video) },
-  ]);
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('photo.png');
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length, { timeout: 20000 }).toBe(4);
-  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
-  expect(state.houseProposals[0].images).toHaveLength(1);
-  expect(state.houseProposals[0].reviewFrames).toBe(false);
-  expect(state.houseProposals[2].reviewFrames).toBe(true);
-});
-
-test('house 3d: cancelling setup stops a camera granted afterward', async ({ page }) => {
-  await mockKernel(page);
-  await seedSession(page);
-  await page.addInitScript(() => {
-    window.__stoppedHouseTracks = 0;
-    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
-      window.__grantHouseCamera = () => resolve({ getTracks: () => [{ stop: () => window.__stoppedHouseTracks++ }] });
-    });
-  });
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  await page.getByRole('button', { name: 'Record video' }).click();
-  await expect.poll(() => page.evaluate(() => typeof window.__grantHouseCamera)).toBe('function');
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  await page.evaluate(() => window.__grantHouseCamera());
-  await expect.poll(() => page.evaluate(() => window.__stoppedHouseTracks)).toBe(1);
-});
-
-async function sampleHouseVideo(page, withEdges = false) {
-  return page.evaluate(async (withEdges) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 64;
-    const stream = canvas.captureStream(10);
-    const recorder = new MediaRecorder(stream);
-    const chunks = [];
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    const finished = new Promise((resolve) => { recorder.onstop = resolve; });
-    recorder.start();
-    const context = canvas.getContext('2d');
-    for (let i = 0; i < 10; i++) {
-      context.fillStyle = i % 2 ? 'white' : 'black';
-      context.fillRect(0, 0, 64, 64);
-      if (withEdges && i >= 4) {
-        for (let y = 0; y < 64; y += 8) for (let x = 0; x < 64; x += 8) {
-          context.fillStyle = (x + y) % 16 ? 'white' : 'black';
-          context.fillRect(x, y, 8, 8);
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    recorder.stop();
-    await finished;
-    stream.getTracks().forEach((track) => track.stop());
-    const bytes = new Uint8Array(await new Blob(chunks, { type: recorder.mimeType }).arrayBuffer());
-    return Array.from(bytes);
-  }, withEdges);
-}
-
-test('house 3d: AI proposes zones from a video with no existing zones', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.zones = [];
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseProposal = { rooms: [
-    { id: 'room1', zoneId: '', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [] },
-    { id: 'room2', zoneId: '', name: 'Bedroom', x: 5, z: 0, width: 4, depth: 4, objects: [] },
-  ] };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'application/octet-stream', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  expect(state.houseProposals[0].images.length).toBeGreaterThan(0);
-  await expect(page.getByTestId('house3d-scene')).toBeVisible();
-  expect(state.zones).toHaveLength(0);
-  await page.getByTestId('house3d-save').click();
-  await expect.poll(() => state.zones.length).toBe(2);
-  await page.getByTestId('house3d-simple').click();
-  await expect(page.getByTestId('zones-list')).toBeVisible();
-  expect(state.houseLayout.rooms.every((room) => !!room.zoneId)).toBe(true);
-});
-
-test('house 3d: longer videos update the draft in overlapping batches and resume after failure', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseProposal = { rooms: [
-    { id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4,
-      objects: [{ id: 'fan1', kind: 'fan', x: 0, z: 0, rotation: 0 }] },
-  ] };
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  state.houseProposalGate = (_, count) => count === 3 ? gate : Promise.resolve();
-  await seedSession(page);
-  await page.addInitScript(() => {
-    window.__houseSampleSeeks = 0;
-    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
-    const duration = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration');
-    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
-      configurable: true, get() { return Number.isFinite(duration.get.call(this)) ? 8 : duration.get.call(this); },
-    });
-    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-      configurable: true,
-      get() { return time.get.call(this) * 8 / duration.get.call(this); },
-      set(value) { window.__houseSampleSeeks++; time.set.call(this, value * duration.get.call(this) / 8); },
-    });
-  });
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'walkthrough.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByText('8 candidate frame(s) ready')).toBeVisible({ timeout: 30000 });
-  expect(await page.evaluate(() => window.__houseSampleSeeks)).toBe(48);
-  await page.getByTestId('house3d-generate').click();
-  try {
-    await expect.poll(() => state.houseProposals.length).toBe(3);
-    await expect(page.getByTestId('house3d-analysis-status')).toContainText('6 of 8');
-    await expect(page.getByTestId('house3d-scene')).toBeVisible();
-    expect(state.houseProposals[0].images).toHaveLength(6);
-    expect(state.houseProposals[2].images).toHaveLength(3);
-    expect(state.houseProposals[2].images[0]).toBe(state.houseProposals[0].images[5]);
-    expect(state.houseProposals[2].layout.rooms[0].objects[0].kind).toBe('fan');
-    expect(state.houseRevision).toBe(0);
-    state.houseProposalError = 'Second batch failed';
-  } finally { release(); }
-  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: Second batch failed');
-  await expect(page.getByTestId('house3d-analysis-status')).toContainText('6 of 8');
-  state.houseProposalError = '';
-  state.houseProposalGate = null;
-  state.houseRevisit = [{ frame: 2, reason: 'Need an earlier view', lookbackSeconds: 3 }];
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(7);
-  expect(state.houseProposals[3].images).toEqual(state.houseProposals[2].images);
-  expect(state.houseProposals[5].images[0]).toBe(state.houseProposals[0].images[3]);
-  expect(state.houseProposals[5].walkthrough).toContain('Need an earlier view');
-  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
-  await page.getByTestId('house3d-save').click();
-  await expect.poll(() => state.houseRevision).toBe(1);
-});
-
-test('house 3d: selects a sharper frame from sampled video', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page, true);
-  await page.locator('input[type=file]').setInputFiles({ name: 'sharp.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  const contrast = await page.evaluate(async (base64) => {
-    const image = new Image();
-    image.src = `data:image/jpeg;base64,${base64}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 64;
-    const context = canvas.getContext('2d');
-    context.drawImage(image, 0, 0);
-    const pixels = context.getImageData(0, 0, 64, 64).data;
-    let min = 255, max = 0;
-    for (let i = 0; i < pixels.length; i += 4) { min = Math.min(min, pixels[i]); max = Math.max(max, pixels[i]); }
-    return max - min;
-  }, state.houseProposals[0].images[0]);
-  expect(contrast).toBeGreaterThan(100);
-});
-
-test('house 3d: model can request an alternate frame with its reason', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseRevisit = [{ frame: 1, reason: 'The switch is blurred' }];
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('candidate frame(s) ready', { timeout: 20000 });
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(4);
-  expect(state.houseProposals[0].reviewFrames).toBe(true);
-  expect(state.houseProposals[2].reviewFrames).toBe(false);
-  expect(state.houseProposals[2].images).toHaveLength(1);
-  expect(state.houseProposals[2].walkthrough).toContain('The switch is blurred');
-  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
-  expect(state.houseRevision).toBe(0);
-});
-
-test('house 3d: insecure LAN hides camera but shows video progress and accepts upload', async ({ page }) => {
-  await page.goto(APP_ORIGIN);
-  const video = await sampleHouseVideo(page);
-  await hostApp(page, HOME);
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.addInitScript(() => {
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
-    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-      configurable: true,
-      get() { return descriptor.get.call(this); },
-      set(value) { setTimeout(() => descriptor.set.call(this, value), 200); },
-    });
-  });
-  await page.goto(`${HOME}/zones`);
-  expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  await expect(page.getByRole('button', { name: 'Record video' })).toHaveCount(0);
-  await expect(page.getByTestId('house3d-camera-hint')).toContainText('HTTPS or localhost');
-  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-status')).toContainText('Processing video');
-  await expect(page.getByRole('progressbar', { name: 'Video frame extraction progress' })).toBeVisible();
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm', { timeout: 20000 });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('Select Propose changes');
-  await page.getByTestId('house3d-generate').click();
-  await expect.poll(() => state.houseProposals.length).toBe(2);
-  expect(state.houseProposals[0].images.length).toBeGreaterThan(0);
-});
-
-test('house 3d: video decoding errors preserve stored media for exclusion', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  const input = page.locator('input[type=file]');
-  await input.setInputFiles({ name: 'good.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('good.webm');
-  await input.setInputFiles({ name: 'broken.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a video') });
-  await expect(page.getByTestId('house3d-media-error')).toContainText('Could not process this video');
-  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
-  await expect(page.getByTestId('house3d-media-list')).toContainText('good.webm');
-  await page.getByRole('checkbox', { name: 'broken.mp4' }).uncheck();
-  await expect(page.getByTestId('house3d-generate')).toBeEnabled();
-  expect(state.houseProposals).toHaveLength(0);
-});
-
-test('house 3d: displays AI errors beside the video controls', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  state.houseProposalError = 'The selected model cannot process images';
-  await seedSession(page);
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm');
-  await page.getByTestId('house3d-generate').click();
-  await expect(page.getByTestId('house3d-error')).toHaveText('Geometry pass failed: The selected model cannot process images');
-  await expect(page.getByTestId('house3d-media-ready')).toContainText('home.webm');
-});
-
-test('house 3d: cancelling video processing clears the pending media', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true };
-  await seedSession(page);
-  await page.addInitScript(() => {
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
-    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-      configurable: true,
-      get() { return descriptor.get.call(this); },
-      set(value) { setTimeout(() => { if (this.src) descriptor.set.call(this, value); }, 1000); },
-    });
-  });
-  await page.goto('/zones');
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  const video = await sampleHouseVideo(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'home.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
-  await expect(page.getByTestId('house3d-media-status')).toContainText('Processing video');
-  await page.getByRole('button', { name: 'Cancel processing' }).click();
-  await expect(page.getByTestId('house3d-media-status')).toHaveCount(0);
-  await expect(page.getByTestId('house3d-media-ready')).toHaveCount(0);
-  await expect(page.getByTestId('house3d-media-error')).toHaveCount(0);
-  await expect(page.locator('input[type=file]')).toBeEnabled();
-  expect(state.houseProposals).toHaveLength(0);
-});
-
-test('house 3d: camera controls stay hidden when recording is unsupported', async ({ page }) => {
-  await mockKernel(page);
-  await seedSession(page);
-  await page.addInitScript(() => { Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: undefined }); });
-  await page.goto('/zones');
-  expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
-  await page.getByTestId('house3d-view').click();
-  await page.getByTestId('house3d-setup').click();
-  await expect(page.getByRole('button', { name: 'Record video' })).toHaveCount(0);
-  await expect(page.getByTestId('house3d-camera-hint')).toBeVisible();
-  await expect(page.locator('input[type=file]')).toBeEnabled();
 });
 
 test('house 3d: administrators can disable the feature without deleting the house', async ({ page }) => {
@@ -3653,18 +3363,22 @@ test('AI tab: optional settings, write-only keys, connection test and actual rep
   await expect(page.getByTestId('ai-log')).toHaveCount(0);
 
   await page.getByTestId('ai-mode').click();
-  await page.getByRole('option', { name: 'Local AI + external provider' }).click();
-  await expect(page.getByTestId('ai-local-endpoint')).toBeVisible();
-  await expect(page.getByTestId('ai-provider-endpoint')).toBeVisible();
+  await expect(page.getByRole('option')).toHaveText(['Disabled (no AI)', 'Local endpoint (LiteLLM recommended)', 'External API key']);
+  await page.getByRole('option', { name: 'Local endpoint' }).click();
+  await expect(page.getByTestId('ai-local-kind')).toContainText('LiteLLM');
+  await expect(page.getByTestId('ai-local-key')).toBeVisible();
+  await expect(page.getByTestId('ai-provider-endpoint')).toHaveCount(0);
+  await page.getByTestId('ai-mode').click();
+  await page.getByRole('option', { name: 'External API key' }).click();
+  await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
   await page.getByTestId('ai-autonomy').click();
   await page.getByRole('option', { name: 'Full control' }).click();
-  await page.getByTestId('ai-local-endpoint').fill('http://127.0.0.1:11434');
   await page.getByTestId('ai-provider-name').fill('Acme');
   await page.getByTestId('ai-provider-endpoint').fill('https://api.example.com/v1');
   await page.getByTestId('ai-api-key').fill('sk-secret');
   await page.getByTestId('ai-save').click();
   await expect.poll(() => state.aiSaved.length).toBe(1);
-  expect(state.aiSaved[0]).toMatchObject({ mode: 'local_proxy', autonomy: 'full', local: { endpoint: 'http://127.0.0.1:11434' }, provider: { name: 'Acme', apiKey: 'sk-secret' } });
+  expect(state.aiSaved[0]).toMatchObject({ mode: 'external', autonomy: 'full', provider: { name: 'Acme', apiKey: 'sk-secret' } });
   // The key is write-only: the field is emptied and only "stored" is hinted.
   await expect(page.getByTestId('ai-api-key')).toHaveValue('');
   await expect(page.getByTestId('ai-api-key')).toHaveAttribute('placeholder', /stored/);
@@ -3754,80 +3468,54 @@ test('GPU history: reports unavailable collection and recovers load failures', a
   await expect(page.getByTestId('gpu-history-chart')).toHaveCount(0);
 });
 
-test('reasoning: missing heavy requires task-only approval without approving devices', async ({ page }) => {
+const liteModels = { models: [{ id: 'light', label: 'qwen3.5:9b', external: false }, { id: 'heavy', label: 'qwen4-35b', external: false },
+  { id: 'openai/gpt', label: 'openai/gpt', external: true }], default: 'light', houseDefault: 'heavy', automatic: true };
+
+test('AI model: chat names the model, sends the choice and remembers it', async ({ page }) => {
   const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
-  state.heavyMissing = true;
-  state.aiReply = { reply: 'Confirm the device separately.', confirmation: 'device-pending', actions: [{ deviceKey: 'dummy/lamp', input: 'switch', value: 'on' }] };
+  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false, managed: true } };
+  state.aiModels = liteModels;
   await seedSession(page);
   await page.goto('/devices');
   await page.getByTestId('ai-chat-toggle').click();
-  const reasoning = await page.getByTestId('ai-reasoning').locator('..').boundingBox();
+  const select = page.getByTestId('ai-model');
+  await expect(select).toHaveText('qwen3.5:9b');
+  await expect(page.getByTestId('ai-chat-panel')).not.toContainText('Reasoning');
+  const control = await select.locator('..').boundingBox();
   const message = await page.getByTestId('ai-message').boundingBox();
-  expect(reasoning.height).toBeLessThanOrEqual(28);
-  expect(reasoning.width).toBeLessThanOrEqual(120);
-  expect(reasoning.y + reasoning.height).toBeLessThanOrEqual(message.y);
-  const panel = await page.getByTestId('ai-chat-panel').boundingBox();
-  const send = await page.getByTestId('ai-send').boundingBox();
-  expect(Math.abs(reasoning.x + reasoning.width - (send.x + send.width))).toBeLessThanOrEqual(1);
-  expect(reasoning.x).toBeGreaterThan(panel.x + panel.width / 2);
-  await expect(page.getByTestId('ai-reasoning')).toContainText('Reasoning');
-  await page.getByTestId('ai-reasoning').click();
-  await page.getByRole('option', { name: 'Heavy', exact: true }).click();
-  await page.getByTestId('ai-message').fill('design a house');
-  await page.getByTestId('ai-send').click();
-  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toContainText('Results may be less reliable');
-  expect(state.chatRequests).toHaveLength(1);
-  await page.getByTestId('reasoning-approve').click();
-  await expect(page.getByTestId('ai-log')).toContainText('Confirm the device separately.');
-  expect(state.chatRequests).toHaveLength(2);
-  expect(state.chatRequests[1]).toMatchObject({ message: 'design a house', reasoning: 'heavy', allowLightFallback: true });
-  expect(state.aiConfirms).toEqual([]);
-});
-
-test('reasoning: abbreviated tier labels have matching pastel colors', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
-  await seedSession(page);
-  await page.goto('/devices');
-  await page.getByTestId('ai-chat-toggle').click();
-  const select = page.getByTestId('ai-reasoning');
-  const button = select.locator('..');
-  await expect(select).toContainText('Reasoning: A');
-  await expect(button).toHaveCSS('background-color', 'rgb(220, 252, 231)');
-  for (const [name, suffix, color] of [
-    ['Heavy', 'H', 'rgb(243, 232, 255)'],
-    ['Light', 'L', 'rgb(219, 234, 254)'],
-    ['Automatic', 'A', 'rgb(220, 252, 231)'],
-  ]) {
-    await select.click();
-    await page.getByRole('option', { name, exact: true }).click();
-    await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(select).toContainText('Reasoning: ' + suffix);
-    await expect(button).toHaveCSS('background-color', color);
-    await expect(select).toHaveAttribute('aria-label', 'Reasoning: ' + name);
-  }
-});
-
-test('reasoning: single-tier systems hide the selector but keep chat working', async ({ page }) => {
-  const state = await mockKernel(page);
-  state.ai = { ...state.ai, mode: 'local', connected: true, reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
-  state.twoReasoningModes = false;
-  await seedSession(page);
-  await page.goto('/devices');
-  await page.getByTestId('ai-chat-toggle').click();
-  await expect(page.getByTestId('ai-reasoning')).toHaveCount(0);
+  expect(control.y + control.height).toBeLessThanOrEqual(message.y);
+  await select.click();
+  await expect(page.locator('mat-option')).toHaveText(['qwen3.5:9b · Local', 'qwen4-35b · Local', 'openai/gpt · External']);
+  await page.getByRole('option', { name: 'qwen4-35b' }).click();
   await page.getByTestId('ai-message').fill('lamp status?');
   await page.getByTestId('ai-send').click();
   await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chatRequests[0].model).toBe('heavy');
   expect(state.chatRequests[0].reasoning).toBeUndefined();
+  await page.reload();
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(select).toHaveText('qwen4-35b');
+});
+
+test('AI model: chat works when the endpoint does not list models', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.ai = { ...state.ai, mode: 'local', connected: true };
+  await seedSession(page);
+  await page.goto('/devices');
+  await page.getByTestId('ai-chat-toggle').click();
+  await expect(page.getByTestId('ai-model')).toHaveCount(0);
+  await page.getByTestId('ai-message').fill('lamp status?');
+  await page.getByTestId('ai-send').click();
+  await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
+  expect(state.chatRequests[0].model).toBeUndefined();
 });
 
 test('reasoning: settings show only the actual proxy endpoint and preserve legacy values', async ({ page }) => {
   const state = await mockKernel(page);
   state.ai = { ...state.ai, mode: 'local', connected: true, localConfigured: true,
-    local: { endpoint: 'http://old-ollama:11434', model: 'old-model' },
-    reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false } };
+    local: { endpoint: 'http://old-ollama:11434', model: 'old-model', kind: 'ollama' },
+    reasoning: { endpoint: 'http://litellm:4000/v1', heavyExternal: false, managed: true } };
+  state.aiModels = liteModels;
   await seedSession(page);
   await page.goto('/ai');
   await expect(page.getByTestId('ai-litellm-endpoint')).toHaveValue('http://litellm:4000/v1');
@@ -3835,9 +3523,12 @@ test('reasoning: settings show only the actual proxy endpoint and preserve legac
   await expect(page.getByTestId('ai-litellm-endpoint')).toHaveJSProperty('readOnly', true);
   await expect(page.getByTestId('ai-local-model')).toHaveCount(0);
   await expect(page.getByTestId('ai-local-endpoint')).toHaveCount(0);
+  await page.getByTestId('ai-default-model').click();
+  await page.getByRole('option', { name: 'openai/gpt · External' }).click();
   await page.getByTestId('ai-save').click();
   await expect.poll(() => state.aiSaved.length).toBe(1);
-  expect(state.aiSaved[0].local).toEqual({ endpoint: 'http://old-ollama:11434', model: 'old-model' });
+  expect(state.aiSaved[0].local).toMatchObject({ endpoint: 'http://old-ollama:11434', model: 'old-model', kind: 'ollama' });
+  expect(state.aiSaved[0].routeModel).toBe('openai/gpt');
   await page.getByTestId('ai-test').click();
   await expect.poll(() => state.ai.connected).toBe(true);
   state.ai.local = { endpoint: '', model: '' };
@@ -3845,29 +3536,32 @@ test('reasoning: settings show only the actual proxy endpoint and preserve legac
   await expect(page.getByTestId('rule-ai-assistant')).toBeEnabled();
 });
 
-test('reasoning: cancel does not retry and external consent is explicit', async ({ page }) => {
+test('AI model: external models need consent once per session and cancel does not retry', async ({ page }) => {
   const state = await mockKernel(page);
   state.ai = { ...state.ai, mode: 'local', connected: true };
+  state.aiModels = { ...liteModels, default: 'openai/gpt' };
   state.heavyExternal = true;
   await seedSession(page);
   await page.goto('/devices');
   await page.getByTestId('ai-chat-toggle').click();
-  await page.getByTestId('ai-message').fill('design a house');
+  await expect(page.getByTestId('ai-model')).toHaveText('openai/gpt');
+  const dialog = page.getByRole('dialog', { name: 'Confirm AI model' });
+  await page.getByTestId('ai-message').fill('first');
   await page.getByTestId('ai-send').click();
-  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toContainText('external provider');
-  await page.getByRole('dialog', { name: 'Confirm reasoning change' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toContainText('external provider');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByTestId('ai-log')).toContainText('Confirm sending');
   expect(state.chatRequests).toHaveLength(1);
-  await page.getByTestId('ai-message').fill('design a house');
+  await page.getByTestId('ai-message').fill('second');
   await page.getByTestId('ai-send').click();
   await page.getByTestId('reasoning-approve').click();
   await expect(page.getByTestId('ai-log')).toContainText('The lamp is off.');
-  expect(state.chatRequests).toHaveLength(3);
-  expect(state.chatRequests[2].externalConsent).toBe(true);
-  await page.getByTestId('ai-message').fill('design another house');
+  expect(state.chatRequests[2]).toMatchObject({ model: 'openai/gpt', externalConsent: true });
+  await page.getByTestId('ai-message').fill('third');
   await page.getByTestId('ai-send').click();
-  await expect(page.getByRole('dialog', { name: 'Confirm reasoning change' })).toBeVisible();
-  expect(state.chatRequests[3].externalConsent).toBeUndefined();
+  await expect.poll(() => state.chatRequests.length).toBe(4);
+  expect(state.chatRequests[3].externalConsent).toBe(true);
+  await expect(dialog).toHaveCount(0);
 });
 
 test('global AI chat: toggle preserves replies and drafts across page navigation', async ({ page }) => {
@@ -4289,7 +3983,7 @@ test('AI tab: the kernel explains invalid settings', async ({ page }) => {
   await seedSession(page);
   await page.goto('/ai');
   await page.getByTestId('ai-mode').click();
-  await page.getByRole('option', { name: 'Local AI only' }).click();
+  await page.getByRole('option', { name: 'Local endpoint' }).click();
   await page.getByTestId('ai-local-endpoint').fill('ftp://nope');
   await page.getByTestId('ai-save').click();
   await expect(page.getByText('must be an http(s) URL')).toBeVisible();

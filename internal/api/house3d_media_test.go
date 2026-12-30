@@ -14,6 +14,50 @@ import (
 	"github.com/Vinggui/iaut/internal/store"
 )
 
+func TestHouseScanPersistenceAndPermissions(t *testing.T) {
+	st, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := New(st, auth.New(st, auth.Config{}), fakeDrivers{}).SetHouseMediaDir(t.TempDir())
+	defer srv.Stop()
+	e := testEnv(t, srv)
+	admin := e.adminToken()
+	e.expect(201, "POST", "/api/v1/users", admin, map[string]string{"name": "scanuser", "password": "password1", "role": "user"})
+	user := e.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"name": "scanuser", "password": "password1"})["token"].(string)
+
+	req := httptest.NewRequest("POST", "/api/v1/house3d/media?name=room.glb&kind=scan", bytes.NewBufferString("scan"))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	req.Header.Set("Content-Type", "model/gltf-binary")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != 201 {
+		t.Fatalf("scan upload: %d %s", rec.Code, rec.Body.String())
+	}
+	var item houseMedia
+	if err := json.Unmarshal(rec.Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
+	e.expect(403, "GET", "/api/v1/house3d/media/"+item.ID, user, nil)
+	e.expect(400, "PUT", "/api/v1/house3d", admin, houseRecord{Layout: houseLayout{Rooms: []houseRoom{}, Scans: []houseScan{{ID: "missing"}}}})
+	e.expect(200, "PUT", "/api/v1/house3d", admin, houseRecord{Layout: houseLayout{Rooms: []houseRoom{}, Scans: []houseScan{{ID: item.ID}}}})
+	adminView := e.expect(200, "GET", "/api/v1/house3d", admin, nil)
+	if adminView["layout"].(map[string]any)["scans"].([]any)[0].(map[string]any)["id"] != item.ID {
+		t.Fatal("administrator did not receive the saved scan reference")
+	}
+	userView := e.expect(200, "GET", "/api/v1/house3d", user, nil)
+	if _, ok := userView["layout"].(map[string]any)["scans"]; ok {
+		t.Fatal("scan reference disclosed to a non-administrator")
+	}
+	e.expect(409, "DELETE", "/api/v1/house3d/media/"+item.ID, admin, nil)
+	e.expect(200, "PUT", "/api/v1/house3d", admin, houseRecord{Revision: 1, Layout: houseLayout{Rooms: []houseRoom{}}})
+	e.expect(204, "DELETE", "/api/v1/house3d/media/"+item.ID, admin, nil)
+	if validHouseMedia("photo.png", "scan", "model/gltf-binary") || validHouseMedia("scan.glb", "scan", "text/html") {
+		t.Fatal("invalid scan filename or content type accepted")
+	}
+}
+
 func TestHouse3DPDFUploads(t *testing.T) {
 	st, err := store.OpenMemory()
 	if err != nil {

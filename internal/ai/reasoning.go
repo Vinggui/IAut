@@ -5,17 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/Vinggui/iaut/internal/gpuhistory"
 )
 
 var ErrHeavyUnavailable = errors.New("Heavy reasoning is unavailable. Confirm using the light model for this task")
-var ErrReasoningConsent = errors.New("Heavy reasoning uses an external provider. Confirm sending this task and its context")
+var ErrReasoningConsent = errors.New("The selected model uses an external provider. Confirm sending this task and its context")
 
 type reasoningKey struct{}
 type Reasoning struct {
+	Model              string // explicit model ID; empty uses the configured default
 	Tier               string
+	TierRequested      bool // the user asked for this tier, so it overrides the default model
 	AllowLightFallback bool
 	ExternalConsent    bool
 	LocalOnly          bool
@@ -58,73 +59,91 @@ func ReasoningFor(ctx context.Context) Reasoning {
 	return r
 }
 
-func (m Model) generateRouted(ctx context.Context, c Config, prompt string, images []string) (string, error) {
-	r := ReasoningFor(ctx)
-	tier := r.Tier
-	if tier == "heavy" {
-		// Checking aliases sends no prompt or images and cannot execute device commands.
-		check := Config{Mode: ModeExternal, Provider: Provider{Endpoint: c.Routing.Endpoint, Model: "heavy", APIKey: c.Routing.APIKey}}
-		if err := m.Check(ctx, check); err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			if !r.AllowLightFallback {
-				return "", ErrHeavyUnavailable
-			}
-			tier = "light"
-		}
-	}
-	if tier == "heavy" && c.Routing.HeavyExternal {
-		if r.LocalOnly {
-			if !r.AllowLightFallback {
-				return "", ErrHeavyUnavailable
-			}
-			tier = "light"
-		} else if !r.ExternalConsent {
-			return "", ErrReasoningConsent
-		}
-	}
-	content := []any{map[string]string{"type": "text", "text": prompt}}
-	for _, image := range images {
-		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + image}})
-	}
-	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	var finish func(error)
-	if tier == "light" || !c.Routing.HeavyExternal {
-		finish = m.observe(ctx, "ollama", tier)
-	}
-	err := m.request(ctx, strings.TrimRight(c.Routing.Endpoint, "/")+"/chat/completions", c.Routing.APIKey, map[string]any{
-		"model": tier, "messages": []any{map[string]any{"role": "user", "content": content}}, "stream": false,
-		"temperature": 0.1, "response_format": map[string]string{"type": "json_object"},
-	}, &out)
-	if err == nil && (len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "") {
-		err = errors.New("model returned an empty reply")
-	}
-	if finish != nil {
-		finish(err)
-	}
+// route selects a model without sending any prompt, applying consent and local-only policy.
+func (m Model) route(ctx context.Context, c Config, r Reasoning) (ModelInfo, error) {
+	models, err := m.routedModels(ctx, *c.Routing)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return ModelInfo{}, ctx.Err()
 		}
-		// Retry on light only after explicit per-task approval, never via LiteLLM fallbacks.
-		if tier == "heavy" && r.AllowLightFallback {
-			return m.generateLight(ctx, c, prompt, images)
+		if r.Tier == "heavy" && r.Model == "" {
+			return ModelInfo{}, ErrHeavyUnavailable
 		}
-		if tier == "heavy" {
-			return "", fmt.Errorf("%w: %s", ErrHeavyUnavailable, err)
-		}
-		return "", err
+		return ModelInfo{}, err
 	}
-	return out.Choices[0].Message.Content, nil
+	allow := func(model ModelInfo) (ModelInfo, error) {
+		if model.External && !r.ExternalConsent {
+			return ModelInfo{}, ErrReasoningConsent
+		}
+		return model, nil
+	}
+	want := r.Model
+	if want == "" && !r.TierRequested && !r.forceLight {
+		want = c.RouteModel
+	}
+	if want != "" {
+		selected := findModel(models, want)
+		if selected == nil {
+			return ModelInfo{}, ErrModelUnavailable
+		}
+		// Local-only tasks never use an external selection; they continue with a local alias.
+		if !selected.External || !r.LocalOnly {
+			return allow(*selected)
+		}
+	}
+	light, heavy := findModel(models, "light"), findModel(models, "heavy")
+	if light == nil && heavy == nil {
+		for _, model := range models {
+			if !model.External {
+				return model, nil
+			}
+		}
+		if r.LocalOnly || len(models) == 0 {
+			return ModelInfo{}, errors.New("no local model is available from the configured AI endpoint")
+		}
+		return allow(models[0])
+	}
+	if r.Tier == "heavy" {
+		if heavy != nil && (!heavy.External || !r.LocalOnly) {
+			return allow(*heavy)
+		}
+		if !r.AllowLightFallback {
+			return ModelInfo{}, ErrHeavyUnavailable
+		}
+	}
+	if light == nil {
+		return ModelInfo{}, ErrModelUnavailable
+	}
+	if light.External && r.LocalOnly {
+		return ModelInfo{}, errors.New("this task requires a local model")
+	}
+	return allow(*light)
 }
 
-func (m Model) generateLight(ctx context.Context, c Config, prompt string, images []string) (string, error) {
-	return m.generateRouted(WithLightFallback(ctx), c, prompt, images)
+func (m Model) generateRouted(ctx context.Context, c Config, prompt string, images []string) (string, error) {
+	r := ReasoningFor(ctx)
+	model, err := m.route(ctx, c, r)
+	if err != nil {
+		return "", err
+	}
+	finish := func(error) {}
+	if !model.External {
+		finish = m.observe(ctx, "ollama", model.Label)
+	}
+	text, err := m.complete(ctx, c.Routing.Endpoint, c.Routing.APIKey, model.ID, prompt, images)
+	finish(err)
+	if err == nil {
+		return text, nil
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if model.ID == "heavy" && r.Model == "" {
+		// Retry on light only after explicit per-task approval, never via LiteLLM fallbacks.
+		if r.AllowLightFallback {
+			return m.generateRouted(WithLightFallback(ctx), c, prompt, images)
+		}
+		return "", fmt.Errorf("%w: %s", ErrHeavyUnavailable, err)
+	}
+	return "", err
 }

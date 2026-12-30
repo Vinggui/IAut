@@ -118,7 +118,7 @@ func (s *Server) generateRuleDraftWithContext(ctx context.Context, p *auth.Princ
 	if err != nil {
 		return out, http.StatusInternalServerError, errors.New("could not load AI settings")
 	}
-	if !cfg.LocalConfigured() || strings.TrimSpace(cfg.Local.Model) == "" {
+	if !cfg.LocalConfigured() || cfg.Routing == nil && strings.TrimSpace(cfg.Local.Model) == "" {
 		return out, http.StatusConflict, errors.New("automation drafts require a configured local AI model")
 	}
 	visible, err := s.visibleDevices(ctx, p)
