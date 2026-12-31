@@ -7,6 +7,9 @@ import { MainSidenavService } from './service/main-sidenav.service';
 import { LanguageService } from './service/language.service';
 import { NetworkStateService } from './core/network-state.service';
 import { AppUpdateService } from './core/app-update.service';
+import { SystemUpdateService } from './core/system-update.service';
+import { AppSettingsDialogComponent } from './ui/app-settings-dialog.component';
+import { MatDialog } from '@angular/material/dialog';
 import { AiChatService } from './core/ai-chat.service';
 import { ThemeService } from './service/theme.service';
 import { Router } from '@angular/router';
@@ -32,7 +35,9 @@ export class AppComponent {
     private mainSidenav: MainSidenavService,
     public updates: AppUpdateService,
     public house: House3dService,
-    private router: Router
+    private router: Router,
+    public systemUpdates: SystemUpdateService,
+    private dialog: MatDialog
   ) {
     lang.init();
     updates.init();
@@ -46,6 +51,10 @@ export class AppComponent {
     this.house.setMode('3d');
     this.house.sceneOpen.set(true);
     void this.router.navigate(['/zones']);
+  }
+
+  public openSettings(): void {
+    this.dialog.open(AppSettingsDialogComponent, { width: '420px', maxWidth: '95vw' });
   }
 
   OnInit(): void { }

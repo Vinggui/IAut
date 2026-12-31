@@ -253,7 +253,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 			k.Shutdown("bootstrap failed")
 			return fmt.Errorf("print setup status: %w", err)
 		}
-		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetHouseMediaDir(filepath.Join(k.cfg.DataDir, "house3d-media")).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote)
+		k.api = api.New(k.St, k.Au, k.Sup).SetInfo(k.info()).SetLocalURL(func() string { return lanURL(ln.Addr()) }).SetWebDir(k.cfg.WebDir).SetHouseMediaDir(filepath.Join(k.cfg.DataDir, "house3d-media")).SetDevices(k.Hub).SetRules(k.Eng).SetRemote(k.Remote).SetUpdater(os.Getenv("IAUT_UPDATER_SOCKET"))
 		if err := k.api.SetGPUHistory(os.Getenv("IAUT_GPU_METRICS_URL"), k.log); err != nil {
 			ln.Close()
 			k.Shutdown("GPU history initialization failed")

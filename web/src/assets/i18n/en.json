@@ -860,5 +860,27 @@
 		"ready": "A new version of IAUT is available.",
 		"pageLoadFailed": "This page could not load. The app may have been updated or the connection interrupted. Reload to try again.",
 		"reload": "Reload"
+	},
+	"updates": {
+		"title": "Updates",
+		"installed": "Installed version: {{version}}",
+		"installedUnknown": "This installation has no version number.",
+		"checked": "Last checked: {{time}}",
+		"check": "Check for updates",
+		"auto": "Allow automatic updates",
+		"autoHint": "New versions are installed by themselves at about 4 in the morning. When this is off, IAUT asks first.",
+		"available": "IAUT {{version}} is available.",
+		"view": "View",
+		"later": "Later",
+		"install": "Update now",
+		"current": "IAUT is up to date.",
+		"confirmTitle": "Update to {{version}}?",
+		"confirm": "IAUT keeps working while the update is prepared, which takes a few minutes, and then restarts. If the new version does not work, the current one comes back with your data.",
+		"building": "Preparing {{version}}. IAUT keeps working for now.",
+		"installing": "Installing {{version}}. IAUT will be away for a moment.",
+		"done": "IAUT was updated to {{version}}. Reload to see the new version.",
+		"failed": "The update to {{version}} did not succeed.",
+		"checkFailed": "The last check could not reach the place where new versions are published.",
+		"away": "The updater is not answering. Try again later."
 	}
 }

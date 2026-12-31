@@ -55,6 +55,7 @@ type Server struct {
 	hub               DeviceHub
 	engine            RuleEngine
 	remote            RemoteAccess
+	updater           *updaterClient
 	bootstrapMu       sync.Mutex
 	bootstrapHash     string
 	bootstrapUntil    time.Time
@@ -111,6 +112,7 @@ func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
 	s.registerGPUHistory()
 	s.registerHouse3D()
 	s.registerPairing()
+	s.registerUpdates()
 	return s
 }
 

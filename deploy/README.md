@@ -12,9 +12,7 @@
   NVIDIA Container Toolkit, or Docker Desktop's supported WSL GPU integration. The
   wizard configures GPU access; it does not install drivers. Voice defaults to CPU.
 
-IAUT is built locally from this checkout. After every check passes on `main`, GitHub
-also publishes the image (with `cloudflared`) to the repository's private registry, tagged
-`main` and with the commit id. Installations do not use it or update by themselves. The multi-stage image includes the compiled UI,
+IAUT is built locally, from this checkout or by its updater (see Updates). The multi-stage image includes the compiled UI,
 kernel, and dummy gRPC driver, and runs as UID/GID 10001, not root. The Go, Node,
 runtime, Ollama, Speaches, and optional cloudflared images are pinned by digest. Their manifests include
 Linux amd64 and arm64; actual Pi/GPU execution must be verified on the target.
@@ -556,24 +554,53 @@ To restore a backup into a new, empty volume with the matching checkout/config:
 ./deploy/generated/compose.sh up -d --wait
 ```
 
-## Deploy button
+## Updates
 
-GitHub's **Actions -> deploy -> Run workflow** updates the live installation to the latest
-version that passed every check on `main`, or to the commit id you give. A runner on the
-home server does the work with `deploy/update-live.sh`: it stops IAUT, copies its data to
-`deploy/generated/backups/update-*.tar.gz`, starts the new version and checks it. If the new
-version is not healthy, the previous one returns together with that copy of the data. The last
-three copies and `iaut/local:before-update-*` images are kept.
+IAUT can look for new releases itself, once a day at about 4 in the morning, and offer them to
+administrators. **App settings** has "Check for updates", and "Allow automatic updates", which is
+off at first; when it is on, the daily check also installs what it finds.
 
-Only the `iaut` container is updated; LiteLLM, Whisper, sidecar drivers and the Claude agent are
-not. If the installation's Compose settings changed since IAUT started, the update stops before
-touching anything; review them and tick the option to apply them.
+GitHub only publishes releases and has no way into the server. Publish one with **Actions ->
+release -> Run workflow** on `main`; it refuses a commit that did not pass the checks. The server
+fetches the release with a key that can only read this one repository, builds it while IAUT keeps
+running, stops IAUT, copies its data to `deploy/generated/backups/update-*.tar.gz`, starts the new
+version and checks it. If it is not healthy, or the update is cut off, the previous version returns
+with that copy of the data. The last three copies and `iaut/local:before-update-*` images are kept.
 
-The runner lives outside this checkout, in `~/actions-runner`, as its own Compose project. It
-has access to Docker, which means full control of the server, so it refuses every job other
-than this workflow started by hand on `main`. Anyone who can push to `main` and start workflows
-can therefore change the server. To remove it, run `docker compose down` in that folder and
-delete the runner under the repository's Settings -> Actions -> Runners.
+To set it up, run `deploy/setup-updater.sh`, follow the two steps it prints, and add this to
+`compose.override.yaml`:
+
+```yaml
+include:
+  - deploy/compose.updater.yaml
+services:
+  iaut:
+    environment:
+      IAUT_UPDATER_SOCKET: /run/iaut-updater/updater.sock
+    volumes:
+      - type: volume
+        source: updater-link
+        target: /run/iaut-updater
+        read_only: true
+        volume:
+          nocopy: true
+```
+
+Good to know:
+
+- The work is done by a small separate container, `updater`. It can use Docker, which amounts to
+  full control of the server, so it has no network port. IAUT can only ask it to check, to install
+  the release on offer, and to change the automatic setting.
+- Installing a release still means running what the repository contains. Someone who takes over the
+  GitHub account could publish a harmful release, which would wait for an administrator to accept it,
+  or be installed by itself if automatic updates are on.
+- Only the `iaut` container is updated: not the updater, LiteLLM, Whisper, sidecar drivers or the
+  Claude agent. Changes that a release makes to `compose.yaml` are not applied either, because the
+  installation keeps using its own checkout. If its Compose settings changed since IAUT started, the
+  update stops before touching anything.
+- A release is offered only when it is newer than what is installed. For images built by hand, set
+  `IAUT_REVISION=$(git rev-parse HEAD)` when building, or no release will be offered.
+- `deploy/generated/updater/update.log` has the details of the last update.
 
 ## Hardware and remote access boundaries
 

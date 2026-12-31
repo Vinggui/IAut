@@ -30,8 +30,13 @@ USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/iaut"]
 CMD ["-config", "/etc/iaut/iaut.json"]
+# The commit this was built from, so that the updater can tell whether a release is newer.
+ARG IAUT_REVISION=""
+LABEL org.opencontainers.image.revision=$IAUT_REVISION
 
 FROM iaut AS iaut-cloudflared
 COPY --from=cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+ARG IAUT_REVISION=""
+LABEL org.opencontainers.image.revision=$IAUT_REVISION
 
 FROM iaut AS iaut-default

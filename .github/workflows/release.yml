@@ -1,0 +1,61 @@
+# The Release button: Actions -> release -> Run workflow. Publishes the latest commit of main as a
+# new version, if it passed every check. Installations look for new releases themselves and ask
+# before updating; nothing on GitHub can reach them.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      size:
+        description: What kind of update is it?
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      notes:
+        description: What is new, in a few words (empty = the list of changes)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIZE: ${{ inputs.size }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          passed=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [[ $passed -gt 0 ]] || { echo "The checks have not passed for this commit yet."; exit 1; }
+          last=$(git tag --list 'v*.*.*' --sort=-v:refname | head -1)
+          [[ -z $last || $(git rev-list -n1 "$last") != "$GITHUB_SHA" ]] || { echo "This commit is already released as $last."; exit 1; }
+          IFS=. read -r major minor patch <<< "${last#v}"
+          case ${last:+$SIZE} in
+            '') next=v0.1.0 ;;
+            major) next=v$((major + 1)).0.0 ;;
+            minor) next=v$major.$((minor + 1)).0 ;;
+            patch) next=v$major.$minor.$((patch + 1)) ;;
+          esac
+          if [[ -n $NOTES ]]; then printf '%s\n' "$NOTES"
+          elif [[ -n $last ]]; then git log --reverse --format='- %s' "$last..$GITHUB_SHA"
+          else echo "First release."; fi > "$RUNNER_TEMP/notes"
+          # Installations read the notes from the tag.
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          { echo "$next"; echo; cat "$RUNNER_TEMP/notes"; } | git tag -a "$next" -F - --cleanup=verbatim "$GITHUB_SHA"
+          git push origin "$next"
+          gh release create "$next" --verify-tag --title "IAUT $next" --notes-file "$RUNNER_TEMP/notes"
+          echo "Released $next" >> "$GITHUB_STEP_SUMMARY"

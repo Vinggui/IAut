@@ -62,6 +62,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
     nameSaved: [], nameStatus: 204, cardSaved: [], cardStatus: 204, commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
     discoveries: [], discoveryAdds: [], discoveryStatus: 200,
     drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
+    updates: { configured: false, installed: { version: '' }, latest: null, available: false, state: 'idle', auto: false, checkedAt: null, checkError: '', last: null }, updateCalls: [], updatesNext: {}, updatesDown: false,
     driverConfigs: {}, driverConfigSaved: [] };
   const send = async (route, status, json) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -404,6 +405,13 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
         messaging: { telegramEnabled: body.messaging.telegramEnabled, hasTelegramToken: body.clearTelegramToken ? false : !!body.messaging.telegramToken || state.ai.messaging?.hasTelegramToken, transcriptionUrl: body.messaging.transcriptionUrl, transcriptionModel: body.messaging.transcriptionModel, telegramHistoryExchanges: body.messaging.telegramHistoryExchanges, telegramHistoryHours: body.messaging.telegramHistoryHours },
         localConfigured: body.mode === 'local' && (!!state.ai.reasoning || !!body.local.endpoint), connected: false };
       return send(route, 200, state.ai);
+    }
+    if (path.startsWith('/updates')) {
+      if (m !== 'GET') state.updateCalls.push({ path, body });
+      if (path === '/updates/settings') state.updates.auto = body.auto;
+      if (path === '/updates/check') Object.assign(state.updates, state.updatesNext);
+      if (path === '/updates/install') state.updates.state = 'building';
+      return state.updatesDown ? route.abort() : send(route, 200, state.updates);
     }
     if (path === '/remote' && m === 'GET') {
       // A tunnel that was "starting" comes online on the next poll.
@@ -4611,4 +4619,77 @@ test('remote access: regular users can pair their own phone but not see the tunn
   await expect(page.getByTestId('connection-user')).toHaveCount(0);
   await expect(page.getByTestId('remote-devices')).toHaveCount(0);
   expect(adminCalls).toEqual([]);
+});
+
+const installedV1 = { configured: true, installed: { version: 'v1.0.0', revision: 'a'.repeat(40) }, latest: { version: 'v1.0.0' }, available: false, state: 'idle', auto: false, checkedAt: '2026-01-01T12:00:00Z', checkError: '', last: null };
+const offeredV2 = { latest: { version: 'v1.1.0', notes: '- Faster lights\n- New lamp' }, available: true };
+
+async function openSettings(page) {
+  await openSidebar(page);
+  await page.getByTestId('app-settings').click();
+}
+
+test('updates: an administrator checks, accepts and follows an update across the restart', async ({ page }) => {
+  await page.clock.install();
+  const state = await mockKernel(page);
+  state.updates = { ...installedV1 };
+  state.updatesNext = offeredV2;
+  await seedSession(page);
+  await page.goto('/devices');
+  await openSettings(page);
+  await expect(page.getByTestId('updates-installed')).toContainText('v1.0.0');
+  await expect(page.getByTestId('updates-current')).toBeVisible();
+  await expect(page.getByTestId('updates-auto').getByRole('switch')).not.toBeChecked();
+  await page.getByTestId('updates-check').click();
+  await expect(page.getByTestId('updates-notes')).toContainText('New lamp');
+  await page.getByTestId('updates-install').click();
+  expect(state.updateCalls.map((c) => c.path)).toEqual(['/updates/check']);
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByTestId('updates-progress')).toContainText('Preparing v1.1.0');
+  expect(state.updateCalls.at(-1)).toEqual({ path: '/updates/install', body: { version: 'v1.1.0' } });
+  state.updates.state = 'installing';
+  await page.clock.fastForward(3100);
+  await expect(page.getByTestId('updates-progress')).toContainText('Installing v1.1.0');
+  state.updatesDown = true;
+  await page.clock.fastForward(3100);
+  await page.clock.fastForward(3100);
+  await expect(page.getByTestId('updates-error')).toHaveCount(0);
+  state.updatesDown = false;
+  state.updates = { ...installedV1, installed: { version: 'v1.1.0', revision: 'b'.repeat(40) }, last: { version: 'v1.1.0', ok: true, message: '', at: '2026-01-01T12:00:00Z' } };
+  await page.clock.fastForward(3100);
+  await expect(page.getByTestId('updates-done')).toContainText('v1.1.0');
+});
+
+test('updates: the offer opens the settings, can wait, and automatic updates are a choice', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.updates = { ...installedV1, ...offeredV2, last: { version: 'v1.1.0', ok: false, message: 'The previous version and its data are back.', at: '2026-01-01T12:00:00Z' } };
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('update-offer')).toContainText('v1.1.0');
+  await page.getByTestId('update-view').click();
+  await expect(page.getByTestId('updates-failed')).toContainText('previous version');
+  await page.getByTestId('updates-auto').getByRole('switch').click();
+  await expect(page.getByTestId('updates-auto').getByRole('switch')).toBeChecked();
+  await expect.poll(() => state.updateCalls).toEqual([{ path: '/updates/settings', body: { auto: true } }]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('update-later').click();
+  await expect(page.getByTestId('update-offer')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect(page.getByTestId('update-offer')).toHaveCount(0);
+});
+
+test('updates: hidden from regular users and from systems without an updater', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  state.updates = { ...installedV1, ...offeredV2 };
+  let asked = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/v1/updates')) asked++; });
+  await login(page, 'kid');
+  await openSettings(page);
+  await expect(page.getByTestId('theme-toggle')).toBeVisible();
+  await expect(page.getByTestId('system-updates')).toHaveCount(0);
+  await expect(page.getByTestId('update-offer')).toHaveCount(0);
+  expect(asked).toBe(0);
 });

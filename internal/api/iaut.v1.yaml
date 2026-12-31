@@ -258,6 +258,14 @@ paths:
   /remote:
     get: { summary: "Remote access settings and live tunnel status (admin). The tunnel token is never returned, only hasToken", responses: { "200": { description: "provider, mode, hostname, hasToken, status {provider,state,url,error,since}, viaTunnel" } } }
     put: { summary: "Save and apply remote access (admin). provider none|cloudflare, mode named|quick; blank token keeps the stored one, clearToken removes it", responses: { "200": { description: saved }, "400": { description: invalid } } }
+  /updates:
+    get: { summary: "Installed version, latest release and update state (admin). configured is false without an updater", responses: { "200": { description: "configured, installed, latest {version,notes,publishedAt}, available, state idle|checking|building|installing, auto, checkedAt, checkError, last {version,ok,message,at}" }, "502": { description: updater not running } } }
+  /updates/check:
+    post: { summary: "Look for a new release now (admin)", responses: { "200": { description: "as GET /updates" }, "409": { description: updater busy }, "502": { description: updater not running } } }
+  /updates/install:
+    post: { summary: "Install the release on offer (admin). IAUT restarts; an unhealthy release is undone", requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: string } } } } } }, responses: { "200": { description: started }, "409": { description: not on offer or busy } } }
+  /updates/settings:
+    put: { summary: "Allow or stop automatic installation at the daily check (admin)", requestBody: { required: true, content: { application/json: { schema: { type: object, required: [auto], properties: { auto: { type: boolean } } } } } }, responses: { "200": { description: "as GET /updates" } } }
   /drivers:
     get: { summary: Driver status from the supervisor, responses: { "200": { description: ok } } }
   /audit:

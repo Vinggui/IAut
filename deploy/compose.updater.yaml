@@ -1,0 +1,30 @@
+# Looks for new IAUT releases and installs them when IAUT asks. Set it up with deploy/setup-updater.sh.
+services:
+  updater:
+    image: iaut/updater:local
+    build:
+      context: ./updater
+    restart: unless-stopped
+    user: "${IAUT_UPDATER_USER:?run deploy/setup-updater.sh}"
+    environment:
+      IAUT_HOME: "${IAUT_HOME:?run deploy/setup-updater.sh}"
+      IAUT_UPDATE_REPO: "${IAUT_UPDATE_REPO:?run deploy/setup-updater.sh}"
+      TZ: "${IAUT_TIMEZONE:-UTC}"
+    volumes:
+      # The same paths as on the host, because Compose resolves them on the host.
+      - "${IAUT_HOME}:${IAUT_HOME}:ro"
+      - "${IAUT_HOME}/deploy/generated/backups:${IAUT_HOME}/deploy/generated/backups"
+      - "${IAUT_HOME}/deploy/generated/updater:${IAUT_HOME}/deploy/generated/updater"
+      # This is what lets it replace IAUT, and amounts to full control of the machine. That is why
+      # this container has no port, and why IAUT itself does not get it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - updater-link:/run/iaut-updater
+    read_only: true
+    tmpfs:
+      - "/tmp:mode=1777"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 10m # an interrupted update first returns to the previous version
+
+volumes:
+  updater-link:

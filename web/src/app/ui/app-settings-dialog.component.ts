@@ -7,12 +7,13 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../service/language.service';
 import { ThemeService } from '../service/theme.service';
 import { AuthService } from '../service/auth.service';
+import { SystemUpdatesComponent } from './system-updates.component';
 import { House3dService } from '../features/zones/house3d.service';
 
 @Component({
   selector: 'app-settings-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatDialogModule, MatIconModule, MatSlideToggleModule, TranslateModule],
+  imports: [MatButtonModule, MatDialogModule, MatIconModule, MatSlideToggleModule, SystemUpdatesComponent, TranslateModule],
   template: `
     <h2 mat-dialog-title>{{ 'appSettings.title' | translate }}</h2>
     <mat-dialog-content>
@@ -37,6 +38,7 @@ import { House3dService } from '../features/zones/house3d.service';
         </div>
         @if (house.error()) { <p role="alert">{{ 'house3d.loadFailed' | translate }}</p> }
         @if (settingError()) { <p role="alert">{{ settingError() }}</p> }
+        <app-system-updates />
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end"><button mat-button mat-dialog-close>{{ 'common.close' | translate }}</button></mat-dialog-actions>

@@ -6,6 +6,8 @@ services:
     build:
       context: .
       target: ${IAUT_BUILD_TARGET:-iaut}
+      args:
+        IAUT_REVISION: "${IAUT_REVISION:-}"
     restart: unless-stopped
     environment:
       IAUT_LITELLM_URL: http://litellm:4000/v1

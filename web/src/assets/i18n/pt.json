@@ -860,5 +860,27 @@
 		"ready": "Uma nova versão do IAUT está disponível.",
 		"pageLoadFailed": "Não foi possível carregar esta página. O aplicativo pode ter sido atualizado ou a conexão interrompida. Recarregue para tentar novamente.",
 		"reload": "Recarregar"
+	},
+	"updates": {
+		"title": "Atualizações",
+		"installed": "Versão instalada: {{version}}",
+		"installedUnknown": "Esta instalação não tem número de versão.",
+		"checked": "Última verificação: {{time}}",
+		"check": "Verificar atualizações",
+		"auto": "Permitir atualizações automáticas",
+		"autoHint": "As novas versões são instaladas sozinhas por volta das 4 da manhã. Com esta opção desligada, o IAUT pergunta antes.",
+		"available": "O IAUT {{version}} está disponível.",
+		"view": "Ver",
+		"later": "Mais tarde",
+		"install": "Atualizar agora",
+		"current": "O IAUT está atualizado.",
+		"confirmTitle": "Atualizar para {{version}}?",
+		"confirm": "O IAUT continua funcionando enquanto a atualização é preparada, o que leva alguns minutos, e depois reinicia. Se a nova versão não funcionar, a atual volta com os seus dados.",
+		"building": "Preparando {{version}}. O IAUT continua funcionando por enquanto.",
+		"installing": "Instalando {{version}}. O IAUT ficará fora do ar por um momento.",
+		"done": "O IAUT foi atualizado para {{version}}. Recarregue para ver a nova versão.",
+		"failed": "A atualização para {{version}} não deu certo.",
+		"checkFailed": "A última verificação não conseguiu acessar o local onde as novas versões são publicadas.",
+		"away": "O atualizador não está respondendo. Tente novamente mais tarde."
 	}
 }

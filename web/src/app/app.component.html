@@ -57,6 +57,13 @@
           <button mat-button type="button" (click)="auth.stayRemote()" data-testid="stay-remote">{{ 'connection.stayRemote' | translate }}</button>
         </div>
       }
+      @if (systemUpdates.offered(); as version) {
+        <div class="conn-banner connection-options" role="status" data-testid="update-offer">
+          <span>{{ 'updates.available' | translate: { version: version } }}</span>
+          <button mat-button type="button" (click)="openSettings()" data-testid="update-view">{{ 'updates.view' | translate }}</button>
+          <button mat-button type="button" (click)="systemUpdates.dismiss()" data-testid="update-later">{{ 'updates.later' | translate }}</button>
+        </div>
+      }
       @if (auth.connectionError(); as e) {
         <div class="conn-banner connection-error" role="alert" data-testid="connection-error">{{ e | translate }}</div>
       }
