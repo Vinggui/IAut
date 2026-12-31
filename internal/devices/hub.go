@@ -55,6 +55,8 @@ type Device struct {
 	IOs         []IO     `json:"ios"`
 	Online      bool     `json:"online"`
 	Identifiers []string `json:"-"`
+	// The device's own settings page, as announced; not checked yet.
+	ConfigurationURL string `json:"-"`
 }
 
 // Event is pushed to subscribers. Kind is "state" (Device/IO/Value set) or "catalog"
@@ -440,7 +442,7 @@ func (h *Hub) publish(e Event) {
 }
 
 func convert(driverID string, d *driverv1.Device) *Device {
-	dev := &Device{Key: driverID + "/" + d.GetId(), DriverID: driverID, ID: d.GetId(), Name: d.GetName(), Icon: d.GetIcon(), Domain: d.GetDomain(), Online: true}
+	dev := &Device{Key: driverID + "/" + d.GetId(), DriverID: driverID, ID: d.GetId(), Name: d.GetName(), Icon: d.GetIcon(), Domain: d.GetDomain(), Online: true, ConfigurationURL: d.GetConfigurationUrl()}
 	if value := normalizeIdentifier(&driverv1.DeviceIdentifier{Type: "mac", Value: d.GetAddress()}); value != "" {
 		dev.Identifiers = append(dev.Identifiers, value)
 	}

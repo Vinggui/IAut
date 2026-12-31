@@ -103,7 +103,7 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
           <p class="empty-ios">{{ 'devices.noControls' | translate }}</p>
         }
       </mat-card-content>
-      @if (admin() && (zones().length || (device().aiEnabled && hasInputs()))) {
+      @if (admin() && (zones().length || (device().aiEnabled && hasInputs()) || device().settingsPage)) {
         <mat-card-actions class="footer">
           @if (zones().length) {
             <label class="zone-label">
@@ -115,6 +115,11 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
                 }
               </select>
             </label>
+          }
+          @if (device().settingsPage) {
+            <button mat-button type="button" (click)="configure.emit()" data-testid="device-configure">
+              <mat-icon>settings</mat-icon>{{ 'devices.configure' | translate }}
+            </button>
           }
           @if (device().aiEnabled && hasInputs()) {
             <button mat-button type="button" (click)="aiSecurity.emit()" data-testid="device-ai-security">
@@ -156,6 +161,7 @@ export class DeviceCardComponent {
   readonly send = output<CardCommand>();
   readonly zone = output<string>();
   readonly aiSecurity = output<void>();
+  readonly configure = output<void>();
   protected readonly hasInputs = computed(() => this.device().ios.some((io) => io.writable));
 
   protected readonly on = isOn;

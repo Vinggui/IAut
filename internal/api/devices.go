@@ -31,6 +31,7 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	m.HandleFunc("GET /api/v1/devices", s.authed(s.listDevices))
 	m.HandleFunc("GET /api/v1/discoveries", s.admin(s.listDiscoveries))
 	m.HandleFunc("POST /api/v1/discoveries/{driver}/{device}", s.admin(s.acceptDiscovery))
+	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/page", s.admin(s.openDevicePage))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
 	m.HandleFunc("GET /api/v1/services", s.authed(s.listServices))
@@ -85,6 +86,8 @@ type deviceView struct {
 	// CanControl tells the UI whether to render controls or a read-only card.
 	CanControl bool `json:"canControl"`
 	AIEnabled  bool `json:"aiEnabled"`
+	// SettingsPage tells administrators that the device has its own page to open.
+	SettingsPage bool `json:"settingsPage,omitempty"`
 }
 
 func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]deviceView, error) {
@@ -116,7 +119,8 @@ func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]devic
 				d.IOs[i].AISecurityLevel = d.IOs[i].AISuggestedLevel
 			}
 		}
-		out = append(out, deviceView{Device: d, ZoneID: z, CanControl: p.Can(d.Key, z, store.LevelControl), AIEnabled: cfg.Mode != "disabled"})
+		out = append(out, deviceView{Device: d, ZoneID: z, CanControl: p.Can(d.Key, z, store.LevelControl), AIEnabled: cfg.Mode != "disabled",
+			SettingsPage: p.IsAdmin() && settingsPageURL(d) != nil})
 	}
 	return out, nil
 }

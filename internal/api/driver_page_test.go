@@ -207,27 +207,27 @@ func TestDriverPageWebSocket(t *testing.T) {
 
 func TestDriverPagesExpire(t *testing.T) {
 	var d driverPages
-	secret, err := d.add("test", "token")
+	secret, err := d.add("test", "token", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := d.pages[auth.HashSecret(secret)]
 	page.used = time.Now().Add(-driverPageIdle - time.Minute)
 	page.open = 1
-	if _, _, ok := d.get(secret); !ok {
+	if _, ok := d.get(secret); !ok {
 		t.Fatal("page with a live connection expired")
 	}
 	page.open = 0
 	page.created = time.Now().Add(-driverPageMaxAge - time.Minute)
-	if _, _, ok := d.get(secret); ok {
+	if _, ok := d.get(secret); ok {
 		t.Fatal("page outlived its maximum age")
 	}
 	for range maxDriverPages {
-		if _, err := d.add("test", "token"); err != nil {
+		if _, err := d.add("test", "token", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := d.add("test", "token"); err == nil {
+	if _, err := d.add("test", "token", nil); err == nil {
 		t.Fatal("unlimited pages")
 	}
 }

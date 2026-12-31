@@ -1204,9 +1204,12 @@ type Device struct {
 	Inputs  []*IO  `protobuf:"bytes,6,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	Outputs []*IO  `protobuf:"bytes,7,rep,name=outputs,proto3" json:"outputs,omitempty"`
 	// Physical identifiers shared across integrations. Do not use driver-local IDs.
-	Identifiers   []*DeviceIdentifier `protobuf:"bytes,8,rep,name=identifiers,proto3" json:"identifiers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Identifiers []*DeviceIdentifier `protobuf:"bytes,8,rep,name=identifiers,proto3" json:"identifiers,omitempty"`
+	// Optional. The device's own settings page: an HTTP(S) address on the home network.
+	// IAUT relays it to administrators from the device card, also remotely.
+	ConfigurationUrl string `protobuf:"bytes,9,opt,name=configuration_url,json=configurationUrl,proto3" json:"configuration_url,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Device) Reset() {
@@ -1293,6 +1296,13 @@ func (x *Device) GetIdentifiers() []*DeviceIdentifier {
 		return x.Identifiers
 	}
 	return nil
+}
+
+func (x *Device) GetConfigurationUrl() string {
+	if x != nil {
+		return x.ConfigurationUrl
+	}
+	return ""
 }
 
 type DeviceIdentifier struct {
@@ -2275,7 +2285,7 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\x0eSTATUS_FAILING\x10\x04\"\x11\n" +
 	"\x0fDiscoverRequest\"D\n" +
 	"\x10DiscoverResponse\x120\n" +
-	"\adevices\x18\x01 \x03(\v2\x16.iaut.driver.v1.DeviceR\adevices\"\x90\x02\n" +
+	"\adevices\x18\x01 \x03(\v2\x16.iaut.driver.v1.DeviceR\adevices\"\xbd\x02\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2284,7 +2294,8 @@ const file_iaut_driver_v1_driver_proto_rawDesc = "" +
 	"\x06domain\x18\x05 \x01(\tR\x06domain\x12*\n" +
 	"\x06inputs\x18\x06 \x03(\v2\x12.iaut.driver.v1.IOR\x06inputs\x12,\n" +
 	"\aoutputs\x18\a \x03(\v2\x12.iaut.driver.v1.IOR\aoutputs\x12B\n" +
-	"\videntifiers\x18\b \x03(\v2 .iaut.driver.v1.DeviceIdentifierR\videntifiers\"<\n" +
+	"\videntifiers\x18\b \x03(\v2 .iaut.driver.v1.DeviceIdentifierR\videntifiers\x12+\n" +
+	"\x11configuration_url\x18\t \x01(\tR\x10configurationUrl\"<\n" +
 	"\x10DeviceIdentifier\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\xc4\x04\n" +

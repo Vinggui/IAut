@@ -132,6 +132,9 @@ message Device {
   repeated IO outputs = 7;
   // Physical identifiers shared across integrations. Do not use driver-local IDs.
   repeated DeviceIdentifier identifiers = 8;
+  // Optional. The device's own settings page: an HTTP(S) address on the home network.
+  // IAUT relays it to administrators from the device card, also remotely.
+  string configuration_url = 9;
 }
 
 message DeviceIdentifier {

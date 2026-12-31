@@ -64,6 +64,8 @@ export interface Device {
   zoneId?: string;
   canControl: boolean;
   aiEnabled?: boolean;
+  /** The device has its own settings page; only sent to administrators. */
+  settingsPage?: boolean;
   ios: DeviceIO[];
 }
 

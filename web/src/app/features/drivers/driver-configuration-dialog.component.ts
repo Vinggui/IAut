@@ -12,6 +12,7 @@ import { errorKey } from '../../core/api.interceptor';
 import { DriverInfo } from '../../core/models';
 import { apiBase } from '../../core/systems';
 import { AuthService } from '../../service/auth.service';
+import { openRelayedPage } from './open-relayed-page';
 
 type Value = string | number | boolean | null;
 interface Field {
@@ -166,15 +167,8 @@ export class DriverConfigurationDialogComponent {
     if (url) window.open(url, '_blank', 'noopener,noreferrer,popup,width=1000,height=800');
   }
 
-  /** Opens the page IAUT relays: in its own window, or in place in an installed app or on a phone. */
   protected openRelayedPage(): void {
-    const target = this.router.createUrlTree(['/drivers', this.driver.id, 'page'], { queryParams: { name: this.driver.name || null } });
-    const url = new URL('.' + this.router.serializeUrl(target), document.baseURI).href;
-    const inPlace = matchMedia('(display-mode: standalone), (max-width: 599px)').matches;
-    if (inPlace || !window.open(url, '_blank', 'popup,width=1200,height=850')) {
-      this.ref.close();
-      void this.router.navigateByUrl(target);
-    }
+    if (openRelayedPage(this.router, ['/drivers', this.driver.id, 'page'], this.driver.name)) this.ref.close();
   }
 
   protected async save(event: Event): Promise<void> {

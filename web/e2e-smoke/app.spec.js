@@ -673,6 +673,35 @@ test('drivers: the relayed driver page opens in its own sandboxed window', async
   }
 });
 
+test('devices: a device with its own page opens it from its card', async ({ page }, info) => {
+  const state = await mockKernel(page.context());
+  state.devices[0].settingsPage = true;
+  const start = '/api/driver-page/' + 'b'.repeat(64) + '/setup?tab=1#zones';
+  let status = 201;
+  await page.context().route('**/api/v1/devices/dummy/lamp/page', (route) => route.fulfill(status === 201
+    ? { status, json: { path: start, address: '192.168.1.9' } } : { status, json: { error: 'x', code: 'device_page_address' } }));
+  await page.context().route('**/api/driver-page/**', (route) => route.fulfill({ status: 200, contentType: 'text/html',
+    body: `<p id="p"></p><script>document.getElementById('p').textContent = origin + ' ' + location.pathname.slice(-6) + location.search + location.hash</script>` }));
+  await login(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('device-dummy/fan').getByTestId('device-configure')).toHaveCount(0);
+  const phone = info.project.name === 'phone';
+  const popupPromise = phone ? null : page.waitForEvent('popup');
+  await page.getByTestId('device-dummy/lamp').getByTestId('device-configure').click();
+  const view = phone ? page : await popupPromise;
+  await expect(view.frameLocator('iframe').locator('#p')).toHaveText('null /setup?tab=1#zones');
+  await expect(view.getByTestId('driver-page-address')).toHaveText('192.168.1.9');
+  await expect(view.locator('header strong', { hasText: 'Desk lamp' })).toBeVisible();
+  expect(new URL(view.url()).pathname).toBe('/devices/dummy/lamp/page');
+  status = 502;
+  await view.getByTestId('driver-page-reload').click();
+  await expect(view.getByTestId('driver-page-error')).toContainText('home network');
+  if (phone) {
+    await view.getByTestId('driver-page-close').click();
+    await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+  }
+});
+
 test('drivers: configuration is hidden from non-admins', async ({ page }) => {
   const state = await mockKernel(page, { user: kid });
   state.drivers.push({ id: 'form', state: 'ready', restarts: 0, configurationMode: 'form' });
@@ -2067,35 +2096,6 @@ test('house 3d: setup, device controls and the view preference persist', async (
   await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
 });
 
-test('house 3d: renders simple primitives without online assets', async ({ page }) => {
-  const state = await mockKernel(page);
-  await page.addInitScript(() => {
-    window.__houseFetchOptions = [];
-    const fetchResource = window.fetch.bind(window);
-    window.fetch = (input, options) => {
-      if (String(input).startsWith('https://dl.polyhaven.org/')) {
-        window.__houseFetchOptions.push({ cache: options?.cache, credentials: options?.credentials, referrerPolicy: options?.referrerPolicy });
-      }
-      return fetchResource(input, options);
-    };
-  });
-  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [
-    { id: 'chair1', kind: 'chair', x: 0, z: 0, rotation: 0 },
-    { id: 'kettle1', kind: 'other', assetQuery: 'kettle', x: 1, z: 0, rotation: 0 },
-  ] }] };
-  await seedSession(page);
-  await page.goto('/zones');
-  expect(state.assetMetadata).toHaveLength(0);
-  await page.getByTestId('house3d-view').click();
-  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
-  expect(state.assetMetadata).toHaveLength(0);
-  await page.getByTestId('house3d-open-scene').click();
-  await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
-  expect(state.assetDownloads).toHaveLength(0);
-  expect(state.assetMetadata).toHaveLength(0);
-  const options = await page.evaluate(() => window.__houseFetchOptions);
-  expect(options).toHaveLength(0);
-  await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toHaveCount(0);
 test('house 3d: linked objects are controls in both views, also in full screen', async ({ page }) => {
   const state = await mockKernel(page);
   const scan = sampleHouseGLB();
@@ -2145,6 +2145,35 @@ test('house 3d: linked objects are controls in both views, also in full screen',
   await expect.poll(covers).toBe(false);
 });
 
+test('house 3d: renders simple primitives without online assets', async ({ page }) => {
+  const state = await mockKernel(page);
+  await page.addInitScript(() => {
+    window.__houseFetchOptions = [];
+    const fetchResource = window.fetch.bind(window);
+    window.fetch = (input, options) => {
+      if (String(input).startsWith('https://dl.polyhaven.org/')) {
+        window.__houseFetchOptions.push({ cache: options?.cache, credentials: options?.credentials, referrerPolicy: options?.referrerPolicy });
+      }
+      return fetchResource(input, options);
+    };
+  });
+  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, objects: [
+    { id: 'chair1', kind: 'chair', x: 0, z: 0, rotation: 0 },
+    { id: 'kettle1', kind: 'other', assetQuery: 'kettle', x: 1, z: 0, rotation: 0 },
+  ] }] };
+  await seedSession(page);
+  await page.goto('/zones');
+  expect(state.assetMetadata).toHaveLength(0);
+  await page.getByTestId('house3d-view').click();
+  await expect(page.getByTestId('house3d-snapshot')).toBeVisible();
+  expect(state.assetMetadata).toHaveLength(0);
+  await page.getByTestId('house3d-open-scene').click();
+  await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
+  expect(state.assetDownloads).toHaveLength(0);
+  expect(state.assetMetadata).toHaveLength(0);
+  const options = await page.evaluate(() => window.__houseFetchOptions);
+  expect(options).toHaveLength(0);
+  await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toHaveCount(0);
   await expect(page.getByText('3D assets from Poly Haven, loaded online as needed.')).toHaveCount(0);
 });
 

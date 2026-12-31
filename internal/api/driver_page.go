@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -51,6 +52,7 @@ type driverPageSockets interface {
 
 type driverPage struct {
 	driver, token string
+	device        *devicePage // set for a device's page, which its driver does not serve
 	created, used time.Time
 	open          int // live WebSockets keep a page from idling out
 }
@@ -68,7 +70,7 @@ func (d *driverPages) prune(now time.Time) {
 	}
 }
 
-func (d *driverPages) add(driver, token string) (string, error) {
+func (d *driverPages) add(driver, token string, device *devicePage) (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -83,21 +85,21 @@ func (d *driverPages) add(driver, token string) (string, error) {
 	if d.pages == nil {
 		d.pages = map[string]*driverPage{}
 	}
-	d.pages[auth.HashSecret(secret)] = &driverPage{driver: driver, token: token, created: now, used: now}
+	d.pages[auth.HashSecret(secret)] = &driverPage{driver: driver, token: token, device: device, created: now, used: now}
 	return secret, nil
 }
 
-func (d *driverPages) get(secret string) (driver, token string, ok bool) {
+func (d *driverPages) get(secret string) (page driverPage, ok bool) {
 	now := time.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.prune(now)
 	p := d.pages[auth.HashSecret(secret)]
 	if p == nil {
-		return "", "", false
+		return driverPage{}, false
 	}
 	p.used = now
-	return p.driver, p.token, true
+	return *p, true
 }
 
 func (d *driverPages) hold(secret string, delta int) {
@@ -130,7 +132,7 @@ func (s *Server) openDriverPage(w http.ResponseWriter, r *http.Request, p *auth.
 		fail(w, http.StatusNotFound, "driver has no page to relay")
 		return
 	}
-	secret, err := s.driverPages.add(id, bearer(r))
+	secret, err := s.driverPages.add(id, bearer(r), nil)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "could not open the driver page")
 		return
@@ -150,12 +152,12 @@ func (s *Server) serveDriverPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", driverPageSandbox)
 	h.Set("X-Content-Type-Options", "nosniff")
 	secret, _, slash := strings.Cut(strings.TrimPrefix(r.URL.Path, driverPagePrefix), "/")
-	id, token, ok := s.driverPages.get(secret)
+	page, ok := s.driverPages.get(secret)
 	if !ok || !slash {
 		http.Error(w, "This page has expired. Open it again from IAUT.", http.StatusNotFound)
 		return
 	}
-	if !s.driverPageAllowed(r.Context(), token) {
+	if !s.driverPageAllowed(r.Context(), page.token) {
 		s.driverPages.remove(secret)
 		http.Error(w, "This page has expired. Open it again from IAUT.", http.StatusNotFound)
 		return
@@ -177,10 +179,15 @@ func (s *Server) serveDriverPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	socket, ok := s.driverPageSocket(id)
-	if !ok {
-		http.Error(w, "The driver page is unavailable.", http.StatusBadGateway)
-		return
+	base := driverPagePrefix + secret
+	target := page.device
+	if target == nil {
+		socket, ok := s.driverPageSocket(page.driver)
+		if !ok {
+			http.Error(w, "The driver page is unavailable.", http.StatusBadGateway)
+			return
+		}
+		target = &devicePage{scheme: "http", host: "localhost", network: "unix", address: socket}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -198,14 +205,14 @@ func (s *Server) serveDriverPage(w http.ResponseWriter, r *http.Request) {
 				case <-s.done:
 					return
 				case <-t.C:
-					if !s.driverPageAllowed(ctx, token) {
+					if !s.driverPageAllowed(ctx, page.token) {
 						return
 					}
 				}
 			}
 		}()
 	}
-	relayDriverPage(w, r.WithContext(ctx), socket, driverPagePrefix+secret)
+	relayPage(w, r.WithContext(ctx), target, base, page.device != nil)
 }
 
 func (s *Server) driverPageSocket(id string) (string, bool) {
@@ -221,10 +228,12 @@ func (s *Server) driverPageSocket(id string) (string, bool) {
 	return path, err == nil && info.Mode()&os.ModeSocket != 0
 }
 
-func relayDriverPage(w http.ResponseWriter, r *http.Request, socket, base string) {
+// relayPage forwards one request. A device's page does not know that it is relayed, so its
+// absolute addresses are redirected below base.
+func relayPage(w http.ResponseWriter, r *http.Request, target *devicePage, base string, device bool) {
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, target.network, target.address)
 		},
 		DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: 2 * time.Minute,
 	}
@@ -232,9 +241,9 @@ func relayDriverPage(w http.ResponseWriter, r *http.Request, socket, base string
 		Transport:     transport,
 		FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
-			p.Out.URL = &url.URL{Scheme: "http", Host: "localhost", Path: strings.TrimPrefix(p.In.URL.Path, base),
+			p.Out.URL = &url.URL{Scheme: target.scheme, Host: target.host, Path: strings.TrimPrefix(p.In.URL.Path, base),
 				RawPath: strings.TrimPrefix(p.In.URL.RawPath, base), RawQuery: p.In.URL.RawQuery}
-			p.Out.Host = "localhost"
+			p.Out.Host = target.host
 			for name := range p.Out.Header { // credentials and network details stay with IAUT
 				if strings.HasPrefix(name, "Cf-") {
 					p.Out.Header.Del(name)
@@ -243,7 +252,9 @@ func relayDriverPage(w http.ResponseWriter, r *http.Request, socket, base string
 			for _, name := range []string{"Authorization", "Cookie", DeviceHeader, "Origin", "Referer", "X-Real-Ip", "Cdn-Loop", "True-Client-Ip"} {
 				p.Out.Header.Del(name)
 			}
-			p.Out.Header.Set("X-Forwarded-Prefix", base)
+			if !device {
+				p.Out.Header.Set("X-Forwarded-Prefix", base)
+			}
 			if strings.Contains(p.In.Header.Get("Accept"), "text/html") {
 				p.Out.Header.Del("Accept-Encoding") // HTML is edited below
 			}
@@ -259,10 +270,21 @@ func relayDriverPage(w http.ResponseWriter, r *http.Request, socket, base string
 				"Cross-Origin-Resource-Policy", "Cross-Origin-Opener-Policy", "Cross-Origin-Embedder-Policy", "Alt-Svc"} {
 				resp.Header.Del(name)
 			}
+			if device {
+				if u, err := url.Parse(resp.Header.Get("Location")); err == nil && u.Scheme == target.scheme && u.Host == target.host {
+					u.Scheme, u.Host = "", ""
+					resp.Header.Set("Location", "/"+strings.TrimLeft(u.String(), "/"))
+				}
+			}
 			if location := resp.Header.Get("Location"); strings.HasPrefix(location, "/") && !strings.HasPrefix(location, "//") {
 				resp.Header.Set("Location", base+location)
 			}
-			return addDriverPageShim(resp)
+			if device {
+				return editPage(resp, func(body []byte) []byte {
+					return addToHead(ownLinks.ReplaceAll(body, []byte("${1}"+base+"/${2}")), driverPageShim+target.shim(base))
+				})
+			}
+			return editPage(resp, func(body []byte) []byte { return addToHead(body, driverPageShim) })
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
@@ -274,12 +296,25 @@ func relayDriverPage(w http.ResponseWriter, r *http.Request, socket, base string
 	proxy.ServeHTTP(w, r)
 }
 
-func addDriverPageShim(resp *http.Response) error {
+func editPage(resp *http.Response, edit func([]byte) []byte) error {
 	if resp.StatusCode == http.StatusSwitchingProtocols || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") ||
-		resp.Header.Get("Content-Encoding") != "" || resp.Request.Method == http.MethodHead {
+		resp.Request.Method == http.MethodHead {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDriverPageHTML+1))
+	source := io.Reader(resp.Body)
+	switch resp.Header.Get("Content-Encoding") {
+	case "":
+	case "gzip": // small devices often have only a compressed copy
+		z, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return err
+		}
+		source = z
+		resp.Header.Del("Content-Encoding")
+	default:
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(source, maxDriverPageHTML+1))
 	resp.Body.Close()
 	if err != nil {
 		return err
@@ -287,11 +322,7 @@ func addDriverPageShim(resp *http.Response) error {
 	if len(body) > maxDriverPageHTML {
 		return errors.New("driver page is too large")
 	}
-	at := 0
-	if head := headTag.FindIndex(body); head != nil {
-		at = head[1]
-	}
-	body = bytes.Join([][]byte{body[:at], []byte(driverPageShim), body[at:]}, nil)
+	body = edit(body)
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	resp.ContentLength = int64(len(body))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
@@ -299,4 +330,12 @@ func addDriverPageShim(resp *http.Response) error {
 	resp.Header.Del("Etag")
 	resp.Header.Del("Last-Modified")
 	return nil
+}
+
+func addToHead(body []byte, text string) []byte {
+	at := 0
+	if head := headTag.FindIndex(body); head != nil {
+		at = head[1]
+	}
+	return bytes.Join([][]byte{body[:at], []byte(text), body[at:]}, nil)
 }

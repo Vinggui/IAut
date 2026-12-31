@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -46,6 +47,7 @@ type Server struct {
 	houseMediaDir     string
 	houseRelays       houseRelays
 	driverPages       driverPages
+	pageAddress       func(context.Context, string) (netip.Addr, error)
 	botLinks          map[string]botLink
 	aiSlots           chan struct{}
 	bootstrapSetupMu  sync.Mutex
@@ -68,7 +70,7 @@ type Server struct {
 }
 
 func New(st *store.Store, au *auth.Service, drivers DriverLister) *Server {
-	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux(), done: make(chan struct{}), aiSlots: make(chan struct{}, 2)}
+	s := &Server{st: st, au: au, drivers: drivers, mux: http.NewServeMux(), done: make(chan struct{}), pageAddress: homeAddress, aiSlots: make(chan struct{}, 2)}
 	m := s.mux
 	m.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) {

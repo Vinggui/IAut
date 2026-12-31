@@ -5,6 +5,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,6 +13,7 @@ import { errorKey } from '../../core/api.interceptor';
 import { DeviceStore } from '../../core/device-store';
 import { Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
+import { openRelayedPage } from '../drivers/open-relayed-page';
 import { SkeletonComponent } from '../../ui/skeleton.component';
 import { CardCommand, DeviceCardComponent } from './device-card.component';
 import { InputAiSecurityDialogComponent } from './input-ai-security-dialog.component';
@@ -29,6 +31,7 @@ export class DevicesComponent implements OnDestroy {
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
   private readonly dialog = inject(MatDialog);
+  private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
   protected readonly store = inject(DeviceStore);
 
@@ -90,6 +93,10 @@ export class DevicesComponent implements OnDestroy {
     if (await firstValueFrom(ref.afterClosed())) {
       await this.store.load();
     }
+  }
+
+  protected openSettings(d: Device): void {
+    openRelayedPage(this.router, ['/devices', d.driverId, d.id, 'page'], d.name);
   }
 
   protected discover(): void {

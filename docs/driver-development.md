@@ -198,6 +198,22 @@ make build
 
 **This starts the executable and sends a real command.** Use a simulator or a
 test device that is safe to change. Select a value that causes a state event;
+### Device settings page
+
+Set `Device.configuration_url` to the HTTP(S) address of a device's own page. IAUT then
+relays that page to administrators from the device card, with the sandbox, sign-in check
+and header rules of a relayed page, and shows the device's address above it.
+
+- Only private home network addresses are opened, not IAUT itself, its containers or the
+  internet. The address is looked up once, when the page opens. In a container, `.local`
+  names usually can not be found; announce the IP address.
+- The page need not know that it is relayed: IAUT redirects its links, requests and
+  WebSockets, also absolute ones, as long as they use the port of the page. Other ports,
+  absolute paths inside CSS or in `import()`, and apps that route on the full
+  `location.pathname` do not work.
+- Pages with their own sign-in (HTTP passwords or cookies) and self-signed HTTPS
+  certificates are not supported.
+
 the checker does not restore the previous value. It uses temporary driver data
 and backup directories, and may run driver backup and shutdown hooks. Driver
 processes and their logs can expose or change data accessible to the current

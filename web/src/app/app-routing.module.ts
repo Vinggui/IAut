@@ -14,6 +14,12 @@ const routes: Routes = [
     loadComponent: () => import('./features/devices/devices.component').then(m => m.DevicesComponent)
   },
   {
+    path: 'devices/:id/:device/page',
+    title: 'devices.title',
+    canActivate: [adminGuard],
+    loadComponent: () => import('./features/drivers/driver-page.component').then(m => m.DriverPageComponent)
+  },
+  {
     path: 'services',
     title: 'services.title',
     canActivate: [authGuard],
