@@ -800,7 +800,7 @@ test('devices: each user chooses what a card shows', async ({ page }) => {
   await expect(card.locator('.io')).toHaveCount(3);
   // A choice that could not be saved does not stick.
   state.cardStatus = 500;
-  await show('lux').uncheck();
+  await show('lux').click(); // not uncheck(), which fails if the choice is already back
   await expect(show('lux')).toBeChecked();
 });
 
@@ -3508,6 +3508,7 @@ test('rule editor: a block drags from anywhere on it, a tap only selects, link d
   await page.mouse.down();
   await page.mouse.move(body.x + body.width / 2 + 60, body.y + body.height / 2 + 50, { steps: 5 });
   await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the last move is drawn
   const moved = await node.boundingBox();
   expect(Math.round(moved.x - before.x)).toBeGreaterThan(40);
   expect(Math.round(moved.y - before.y)).toBeGreaterThan(30);
@@ -3519,6 +3520,7 @@ test('rule editor: a block drags from anywhere on it, a tap only selects, link d
   await page.mouse.down();
   await page.mouse.move(out.x + 70, out.y + 90, { steps: 5 });
   await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the last move is drawn
   const still = await node.boundingBox();
   expect(Math.round(still.x)).toBe(Math.round(moved.x));
   expect(Math.round(still.y)).toBe(Math.round(moved.y));
@@ -3785,9 +3787,11 @@ test('App settings: theme and language live at the sidebar bottom on every scree
   const settings = page.getByTestId('app-settings');
   if (!await settings.isVisible()) await page.locator('button.show-xs-only').click();
   await expect(settings).toBeVisible();
-  const settingsBox = await settings.boundingBox();
-  const navBox = await page.locator('mat-sidenav').boundingBox();
-  expect(settingsBox.y).toBeGreaterThan(navBox.y + navBox.height / 2);
+  await expect(async () => { // the stylesheet may still be loading
+    const settingsBox = await settings.boundingBox();
+    const navBox = await page.locator('mat-sidenav').boundingBox();
+    expect(settingsBox.y).toBeGreaterThan(navBox.y + navBox.height / 2);
+  }).toPass({ timeout: 5000 });
   await settings.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('App settings');
