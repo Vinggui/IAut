@@ -2478,6 +2478,8 @@ test('house 3d: passthrough uploads the scan to an external agent only after its
   const pick = async (control, option) => {
     await page.getByTestId(control).click();
     await page.getByRole('option', { name: option }).click();
+    // A list that is still closing swallows the click that would open the next one.
+    await expect(page.getByRole('listbox')).toHaveCount(0);
   };
   await expect(page.getByTestId('house3d-method')).toHaveCount(0);
   await pick('house3d-model', /gemini/);
