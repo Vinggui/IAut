@@ -27,7 +27,7 @@ device commands, not persistent automations or AI-generated automation graphs.
 
 | Area | Remaining work |
 |---|---|
-| Real device integrations | Only the dummy driver exists in the new implementation. Add a Home Assistant bridge and MQTT, Zigbee2MQTT, and Matter integrations. |
+| Real device integrations | The bundled MQTT driver covers Zigbee2MQTT, Tasmota and other devices that use Home Assistant discovery. Add a Home Assistant bridge and Matter integrations. |
 | AI-generated automations | Expand supported block types and improve iterative editing, visualization in bot replies, and model reliability while preserving explicit review and guarded activation. |
 | Driver ecosystem | Add Python and TypeScript SDKs and templates, a Python driver host, a trusted registry, signature verification, and permission-enforced sandboxing. The initial local protocol checker is available. |
 | AI-generated drivers | Generate drivers in isolation, compile and test them against simulators, show requested permissions, and require admin approval before installation. |

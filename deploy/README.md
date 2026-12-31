@@ -236,6 +236,32 @@ This grants IAUT GPU device access; do not enable it unless needed and trusted.
 It does not install GPU tooling or expose unavailable Windows temperature sensors.
 Without supported GPU access, the driver continues to report other readings.
 
+## MQTT devices
+
+The IAUT image includes the [MQTT driver](../docs/driver-development.md#mqtt-driver) with
+its own broker. If the `mqtt` entry is absent from your IAUT JSON, copy it from
+`deploy/iaut.container.json`. Devices also need the port, which IAUT does not publish by
+default because another program may use it. Merge the following into your private
+`compose.override.yaml`, then recreate IAUT with the generated Compose helper:
+
+```yaml
+services:
+  iaut:
+    ports:
+      - "0.0.0.0:1883:1883"
+```
+
+Set a device password under **Drivers > MQTT > Configure** to start the broker. It has no
+TLS: keep port 1883 inside the home network. `0.0.0.0` keeps it off IPv6, where a router may
+not shield it. Skip the port if you use another broker.
+
+WSL with mirrored networking also blocks incoming connections in Windows. Allow the home
+network once, in PowerShell opened as administrator:
+
+```powershell
+New-NetFirewallHyperVRule -Name IAut-MQTT -DisplayName IAut-MQTT -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 1883 -RemoteAddresses LocalSubnet -Action Allow
+```
+
 ## Guided setup
 
 From the repository root:
@@ -530,7 +556,7 @@ To restore a backup into a new, empty volume with the matching checkout/config:
 
 ## Hardware and remote access boundaries
 
-The default image includes the dummy and optional system-info drivers, not third-party
+The default image includes the dummy, MQTT and optional system-info drivers, not third-party
 hardware drivers or the optional cloudflared executable. Select the cloudflared build
 target above for remote access, or build a reviewed derivative image for additional
 drivers and configure their executable paths. Device discovery,

@@ -41,7 +41,7 @@ delete `web/node_modules` and run `npm install` again.
 
 ```bash
 git clone <repo> iaut && cd iaut
-make build                # bin/iaut, bin/dummy and bin/systeminfo
+make build                # bin/iaut and the bundled drivers
 cd web && npm install     # frontend dependencies
 ```
 

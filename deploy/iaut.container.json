@@ -7,6 +7,7 @@
   "backup_on_shutdown": true,
   "drivers": [
     { "id": "dummy", "cmd": "/usr/local/bin/dummy", "enabled": true, "source": "local" },
-    { "id": "system-info", "cmd": "/usr/local/bin/systeminfo", "enabled": false, "source": "local" }
+    { "id": "system-info", "cmd": "/usr/local/bin/systeminfo", "enabled": false, "source": "local" },
+    { "id": "mqtt", "cmd": "/usr/local/bin/mqtt", "enabled": true, "source": "local" }
   ]
 }

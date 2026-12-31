@@ -38,6 +38,42 @@ the IAUT container needs no GPU access. Otherwise they require a working `nvidia
 and access to the GPU. Other GPU vendors are not supported.
 See the [container guide](../deploy/README.md#optional-system-info-driver).
 
+## MQTT driver
+
+The bundled `mqtt` driver contains its own MQTT broker and adds devices that announce
+themselves in [Home Assistant's MQTT discovery format](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery),
+such as Zigbee2MQTT (turn on its Home Assistant option), ESPHome with MQTT, and many
+others. It also reads Tasmota's own discovery messages. Home Assistant is not needed.
+
+1. In **Drivers**, open **Configure** for MQTT and set a device password. Until then
+   the broker does not run and its port stays closed.
+2. Point each device at the address of the IAUT computer, port 1883, with the user name
+   (`devices` unless changed) and that password.
+3. Approve the devices on the Devices page.
+
+To use a broker you already have, choose **Another broker** and enter its address.
+Containers must publish the port first; see the
+[container guide](../deploy/README.md#mqtt-devices). The optional driver setting
+`"config": { "listen": "127.0.0.1:1883" }` changes where the broker listens.
+
+Supported component types: `binary_sensor`, `button`, `climate`, `cover`,
+`device_automation`, `device_tracker`, `event`, `fan`, `humidifier`, `light`, `lock`,
+`number`, `scene`, `select`, `sensor`, `siren`, `switch`, `text` and `valve`. Others,
+such as `vacuum`, `alarm_control_panel`, `camera` and `update`, are ignored and named
+in the log. For Tasmota: relays, lights, shutters and sensors, not its separate button
+and switch events. Templates cannot read files, and Python's `%` text formatting is not
+supported. Device settings and diagnostic values other than battery are hidden unless
+**Show device settings and diagnostic values** is on.
+
+A device that announces `configuration_url` (`cu`) gets a **Configure** button on its
+card, which opens its [settings page](#device-settings-page). Such a device is offered
+for approval also when it has no components yet.
+
+All devices share one account, so any of them can read and send every message. The
+built-in broker has no TLS: keep its port inside the home network and never forward it.
+IAUT stores only a hash of the device password. The password for another broker is
+stored as text in the driver's database, and so in IAUT backups.
+
 ## Separate Python environments
 
 Python drivers can use their own project-local `.venv` and a checked-in
@@ -162,6 +198,22 @@ shows a button that opens the page in its own window.
   from requests, and the driver's cookies, CORS and security-policy headers from
   responses.
 
+### Device settings page
+
+Set `Device.configuration_url` to the HTTP(S) address of a device's own page. IAUT then
+relays that page to administrators from the device card, with the sandbox, sign-in check
+and header rules of a relayed page, and shows the device's address above it.
+
+- Only private home network addresses are opened, not IAUT itself, its containers or the
+  internet. The address is looked up once, when the page opens. In a container, `.local`
+  names usually can not be found; announce the IP address.
+- The page need not know that it is relayed: IAUT redirects its links, requests and
+  WebSockets, also absolute ones, as long as they use the port of the page. Other ports,
+  absolute paths inside CSS or in `import()`, and apps that route on the full
+  `location.pathname` do not work.
+- Pages with their own sign-in (HTTP passwords or cookies) and self-signed HTTPS
+  certificates are not supported.
+
 An optional `local_portal_port` on a configuration response adds a direct
 HTTP portal link alongside the configuration form. IAUT uses the host of the
 active local IAUT connection and the advertised port; zero disables the link.
@@ -198,22 +250,6 @@ make build
 
 **This starts the executable and sends a real command.** Use a simulator or a
 test device that is safe to change. Select a value that causes a state event;
-### Device settings page
-
-Set `Device.configuration_url` to the HTTP(S) address of a device's own page. IAUT then
-relays that page to administrators from the device card, with the sandbox, sign-in check
-and header rules of a relayed page, and shows the device's address above it.
-
-- Only private home network addresses are opened, not IAUT itself, its containers or the
-  internet. The address is looked up once, when the page opens. In a container, `.local`
-  names usually can not be found; announce the IP address.
-- The page need not know that it is relayed: IAUT redirects its links, requests and
-  WebSockets, also absolute ones, as long as they use the port of the page. Other ports,
-  absolute paths inside CSS or in `import()`, and apps that route on the full
-  `location.pathname` do not work.
-- Pages with their own sign-in (HTTP passwords or cookies) and self-signed HTTPS
-  certificates are not supported.
-
 the checker does not restore the previous value. It uses temporary driver data
 and backup directories, and may run driver backup and shutdown hooks. Driver
 processes and their logs can expose or change data accessible to the current
