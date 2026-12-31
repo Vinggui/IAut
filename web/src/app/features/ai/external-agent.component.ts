@@ -29,15 +29,16 @@ interface AgentConfig {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, MatButtonModule, MatCardModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatSlideToggleModule, TranslateModule],
   styles: `
-    mat-card-content { display: grid; gap: var(--iaut-space-2); padding-top: var(--iaut-space-2); }
+    mat-card-content { display: grid; gap: var(--iaut-space-3); }
+    .ok { color: var(--iaut-success); }
     p, ul { margin: 0; }
-    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--iaut-space-2) var(--iaut-space-3); }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--iaut-space-3); }
     .status { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
     .hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }
     .notice { padding: 0.75rem 1rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; font: var(--mat-sys-body-medium); }
     .notice ul { padding-left: 1.25rem; display: grid; gap: 0.375rem; }
     code { display: block; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--mat-sys-surface-container-high); overflow-wrap: anywhere; user-select: all; }
-    mat-card-actions { padding: 1rem; }
+    mat-card-actions { justify-content: flex-end; padding: 1rem; }
   `,
   template: `
     @if (failed()) {
@@ -75,7 +76,7 @@ interface AgentConfig {
             </div>
             <div class="status" role="status" data-testid="external-agent-status">
               @if (c.status; as status) {
-                <mat-icon aria-hidden="true">{{ status.signedIn ? 'check_circle' : 'login' }}</mat-icon>
+                <mat-icon aria-hidden="true" [class.ok]="status.signedIn">{{ status.signedIn ? 'check_circle' : 'login' }}</mat-icon>
                 <span>{{ 'agent.connected' | translate: { version: status.version } }} · {{ (status.signedIn ? 'agent.signedIn' : 'agent.signedOut') | translate }}</span>
               } @else {
                 <mat-icon aria-hidden="true">cloud_off</mat-icon>

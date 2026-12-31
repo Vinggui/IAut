@@ -8,6 +8,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 import { Service } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
+import { SkeletonComponent } from '../../ui/skeleton.component';
 import { ServiceChatDialogComponent } from './service-chat-dialog.component';
 
 type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
@@ -15,18 +16,26 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
 @Component({
   selector: 'app-services',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule],
+  imports: [MatButtonModule, MatCardModule, MatIconModule, SkeletonComponent, TranslateModule],
   template: `
     <section class="page">
       <header class="page-header">
         <h1 class="iaut-headline">{{ 'services.title' | translate }}</h1>
         <button mat-stroked-button (click)="load()" [disabled]="loading()"><mat-icon>refresh</mat-icon>{{ 'common.refresh' | translate }}</button>
       </header>
-      @if (loading()) { <p role="status">{{ 'common.loading' | translate }}</p> }
-      @if (error()) { <p role="alert">{{ 'error.generic' | translate }}</p> }
-      @if (auth.isAdmin()) {
+      @if (loading()) {
+        <div class="card-grid" role="status" [attr.aria-label]="'common.loading' | translate" data-testid="services-loading">
+          @for (i of [1, 2, 3]; track i) { <app-skeleton height="7rem" /> }
+        </div>
+      } @else if (error()) {
+        <div class="empty" role="alert">
+          <mat-icon>cloud_off</mat-icon>
+          <p>{{ 'error.generic' | translate }}</p>
+          <button mat-flat-button type="button" (click)="load()">{{ 'common.retry' | translate }}</button>
+        </div>
+      } @else {
+      @if (auth.isAdmin() && pending().length) {
         <h2>{{ 'services.pending' | translate }}</h2>
-        @if (!loading() && pending().length === 0) { <p>{{ 'services.noPending' | translate }}</p> }
         @for (candidate of pending(); track candidate.key) {
           <div class="candidate">
             <span>{{ candidate.name }} · {{ candidate.key }}</span>
@@ -34,7 +43,13 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
           </div>
         }
       }
-      @if (!loading() && services().length === 0) { <p>{{ 'services.empty' | translate }}</p> }
+      @if (services().length === 0) {
+        <div class="empty">
+          <mat-icon>extension</mat-icon>
+          <p>{{ 'services.empty' | translate }}</p>
+          @if (auth.isAdmin() && pending().length === 0) { <p>{{ 'services.noPending' | translate }}</p> }
+        </div>
+      }
       <div class="card-grid">
         @for (service of services(); track service.key) {
           <mat-card appearance="outlined">
@@ -43,24 +58,25 @@ type Candidate = Pick<Service, 'key' | 'name' | 'icon' | 'kind'>;
               <mat-card-title>{{ service.name }}</mat-card-title>
               <mat-card-subtitle>{{ service.online ? service.driverId : ('devices.offline' | translate) }}</mat-card-subtitle>
             </mat-card-header>
-            <mat-card-actions>
-              @if (service.kind === 'chat' && service.canControl) {
+            @if (service.kind === 'chat' && service.canControl) {
+              <mat-card-actions>
                 <button mat-button [disabled]="!service.online" (click)="chat(service)">
                   <mat-icon>chat</mat-icon>{{ 'deviceChat.open' | translate }}
                 </button>
-              }
-            </mat-card-actions>
+              </mat-card-actions>
+            }
           </mat-card>
         }
       </div>
+      }
     </section>
   `,
   styles: `.candidate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
       padding: 0.75rem 1rem; margin-bottom: 0.5rem; border: 1px solid var(--iaut-line);
       border-radius: var(--iaut-radius-m); background: var(--iaut-surface); }
     mat-card-header { align-items: center; }
-    mat-icon[mat-card-avatar] { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 0;
-      border-radius: 15px; background: var(--iaut-surface-soft); color: var(--iaut-accent); }`,
+    .candidate + .card-grid { margin-top: 1.5rem; }
+    mat-card-header { padding-bottom: 1rem; }`,
 })
 export class ServicesComponent {
   private readonly http = inject(HttpClient);

@@ -6,7 +6,7 @@ import { Routes, RouterModule } from '@angular/router';
 
 const routes: Routes = [
   {
-    path: 'pageNotFound404', loadChildren: () =>
+    path: 'pageNotFound404', title: 'notFound.title', loadChildren: () =>
       import('./not-found/not-found.module').then(m => m.NotFoundModule)
   },
 

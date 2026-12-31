@@ -239,10 +239,13 @@
 		"users": "Users",
 		"switch": "Switch environment",
 		"remote": "Connections",
-		"account": "My account"
+		"account": "My account",
+		"skip": "Skip to content"
 	},
 	"notFound": {
-		"text": "<div class=\"mat-display-2\">Error #404!</div>\n<div class=\"iaut-headline\">Page was not found.</div>\n<div class=\"iaut-headline\">Please, try another option.</div>"
+		"title": "Page not found",
+		"text": "The address may be wrong, or the page may have moved.",
+		"home": "Go to devices"
 	},
 	"setup": {
 		"title": "Welcome to IAUT",
@@ -337,7 +340,8 @@
 		"trigger_house_proposal": "House proposal",
 		"trigger_rule_editor": "Rule editor",
 		"trigger_connection_test": "Connection test",
-		"trigger_unknown": "Trigger not recorded"
+		"trigger_unknown": "Trigger not recorded",
+		"about": "About these measurements"
 	},
 	"house3d": {
 		"title": "Your home in 3D",
@@ -607,7 +611,6 @@
 	},
 	"devices": {
 		"title": "Devices",
-		"eyebrow": "Your space",
 		"description": "See and control your connected devices.",
 		"online": "Online",
 		"onlineSummary": "{{online}} / {{total}} devices online",

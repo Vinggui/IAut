@@ -79,6 +79,7 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
                       (pointercancel)="stopSliding(io, +$any($event.target).value)"
                       [attr.aria-label]="io.name || io.id" />
                   </mat-slider>
+                  <span class="value slider-value" aria-hidden="true">{{ sliderValues()[io.id] ?? (io.value || 0) }}</span>
                 }
                 @default {
                   <mat-form-field subscriptSizing="dynamic" class="text-field">
@@ -102,24 +103,24 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
           <p class="empty-ios">{{ 'devices.noControls' | translate }}</p>
         }
       </mat-card-content>
-      @if (admin() && device().aiEnabled && hasInputs()) {
-        <mat-card-actions>
-          <button mat-button type="button" (click)="aiSecurity.emit()" data-testid="device-ai-security">
-            <mat-icon>smart_toy</mat-icon>{{ 'inputAi.button' | translate }}
-          </button>
-        </mat-card-actions>
-      }
-      @if (admin() && zones().length) {
-        <mat-card-actions>
-          <label class="zone-label">
-            {{ 'devices.zone' | translate }}
-            <select class="zone-select" [value]="device().zoneId ?? ''" (change)="zone.emit($any($event.target).value)" data-testid="zone-select">
-              <option value="">{{ 'devices.noZone' | translate }}</option>
-              @for (z of zones(); track z.id) {
-                <option [value]="z.id">{{ z.name }}</option>
-              }
-            </select>
-          </label>
+      @if (admin() && (zones().length || (device().aiEnabled && hasInputs()))) {
+        <mat-card-actions class="footer">
+          @if (zones().length) {
+            <label class="zone-label">
+              {{ 'devices.zone' | translate }}
+              <select (change)="zone.emit($any($event.target).value)" data-testid="zone-select">
+                <option value="" [selected]="!device().zoneId">{{ 'devices.noZone' | translate }}</option>
+                @for (z of zones(); track z.id) {
+                  <option [value]="z.id" [selected]="z.id === device().zoneId">{{ z.name }}</option>
+                }
+              </select>
+            </label>
+          }
+          @if (device().aiEnabled && hasInputs()) {
+            <button mat-button type="button" (click)="aiSecurity.emit()" data-testid="device-ai-security">
+              <mat-icon>smart_toy</mat-icon>{{ 'inputAi.button' | translate }}
+            </button>
+          }
         </mat-card-actions>
       }
     </mat-card>
@@ -128,7 +129,6 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
     :host { display: block; min-width: 0; }
     mat-card { height: 100%; box-sizing: border-box; }
     mat-card-header { align-items: center; padding: 1.25rem 1.25rem 0; }
-    mat-icon[mat-card-avatar] { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 0; border-radius: 15px; background: var(--iaut-surface-soft); color: var(--iaut-accent); }
     mat-card-title { font-size: 1rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
     mat-card-subtitle { margin-top: 0.25rem; font-size: 0.75rem; }
     mat-card-content { padding: 1rem 1.25rem; }
@@ -139,11 +139,13 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
     .io-name { color: var(--mat-sys-on-surface-variant); }
     .value { font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
     .slider { flex: 1 1 8rem; max-width: 14rem; }
-    .text-field { max-width: 9rem; }
+    .slider-value { min-width: 2.25rem; }
+    .text-field { max-width: 9rem; --mat-form-field-container-height: 40px; --mat-form-field-container-vertical-padding: 8px; }
     .io-busy { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; }
     .empty-ios { margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--iaut-line); color: var(--mat-sys-on-surface-variant); }
-    .zone-label { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; padding: 0 0.5rem; }
-    .zone-select { background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 0.25rem; }
+    .footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: auto; padding: 0 1.25rem 1.25rem; }
+    .zone-label { display: flex; flex: 1 1 10rem; gap: 0.75rem; align-items: center; min-width: 0; color: var(--mat-sys-on-surface-variant); font-size: 0.875rem; }
+    .zone-label select { flex: 0 1 auto; min-width: 0; }
   `,
 })
 export class DeviceCardComponent {

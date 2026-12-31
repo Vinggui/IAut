@@ -1,3 +1,4 @@
+@use './scss/fonts';
 @use './scss/tokens';
 @use './scss/theme';
 
@@ -24,12 +25,11 @@ $bp-xs: 599.98px;
 .show-xs-only { display: none !important; }
 .welcome-row { display: flex; flex-flow: row wrap; justify-content: center; gap: 0.5%; }
 .welcome-col { flex: 1 1 0%; min-width: 0; }
-.not-found-row { display: flex; flex-flow: row wrap; justify-content: center; align-items: center; }
 
 @media (max-width: $bp-xs) {
   .show-xs-only { display: revert !important; }
   .hide-xs { display: none !important; }
-  .welcome-row, .not-found-row { flex-direction: column; }
+  .welcome-row { flex-direction: column; }
 }
 
 // Shared page layout
@@ -43,16 +43,16 @@ $bp-xs: 599.98px;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--iaut-space-3);
-  margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
+  margin-bottom: var(--iaut-space-4);
 
   h1 { margin: 0; }
 }
 
 .page h1, .iaut-headline {
   font-size: clamp(1.75rem, 3vw, 2.35rem);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.15;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
 }
 
 .page mat-card[appearance='outlined'] {
@@ -60,6 +60,83 @@ $bp-xs: 599.98px;
   border-radius: var(--iaut-radius-l);
   background: var(--iaut-surface);
   box-shadow: var(--iaut-shadow);
+}
+
+.page h2 { margin: var(--iaut-space-4) 0 var(--iaut-space-3); font: var(--mat-sys-title-medium); font-weight: 600; }
+
+// Pages made of settings cards: one column, kept to a readable width.
+.page-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--iaut-space-3);
+  max-width: 68rem;
+  box-sizing: border-box;
+
+  > .page-header { margin-bottom: var(--iaut-space-2); }
+}
+
+.page mat-card-header mat-card-subtitle { margin-top: var(--iaut-space-1); }
+.page mat-card-header + mat-card-content { padding-top: 0.75rem; }
+
+.page mat-icon[mat-card-avatar] {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 0;
+  border-radius: 14px;
+  background: var(--iaut-surface-soft);
+  color: var(--iaut-accent);
+}
+
+.page mat-card-content > p:first-child { margin-top: 0; }
+.page a:not([class*='mat-']) { color: var(--iaut-accent); }
+
+// A long label may be wider than its field; it must not widen the page.
+.page .mat-mdc-form-field { overflow-x: clip; }
+
+.mat-mdc-slide-toggle .mdc-label { padding-inline-start: 0.625rem; }
+
+// Native fields match the Material ones and stay easy to tap.
+.page, mat-dialog-container {
+  select,
+  input:not([matInput], [matSliderThumb], [type='checkbox'], [type='color'], [type='file'], [type='radio'], .mdc-checkbox__native-control) {
+    min-height: 2.5rem;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 8px;
+    background: var(--iaut-surface);
+    color: var(--mat-sys-on-surface);
+    font: inherit;
+
+    &:focus-visible { outline: 2px solid var(--iaut-accent); outline-offset: -1px; }
+    &:disabled { opacity: 0.6; }
+  }
+}
+
+// Leaves room for the focus ring of a field at the top of a dialog.
+mat-dialog-container .mat-mdc-dialog-content { padding-top: var(--iaut-space-1); }
+
+.danger-button.mat-mdc-unelevated-button {
+  --mat-button-filled-container-color: var(--mat-sys-error);
+  --mat-button-filled-label-text-color: var(--mat-sys-on-error);
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  border-radius: var(--iaut-radius-s);
+  background: var(--iaut-surface);
+  color: var(--iaut-accent);
+  transform: translateY(-200%);
+
+  &:focus { transform: none; }
 }
 
 .card-grid {
@@ -81,8 +158,8 @@ $bp-xs: 599.98px;
 }
 
 :focus-visible {
-  outline: 3px solid var(--iaut-accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--iaut-accent);
+  outline-offset: 2px;
 }
 
 @media (max-width: $bp-xs) {

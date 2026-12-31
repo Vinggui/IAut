@@ -969,6 +969,35 @@ test('layout does not overflow on any page', async ({ page }) => {
   }
 });
 
+test('devices: the zone field shows the zone each device is in', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('device-dummy/lamp').getByTestId('zone-select')).toHaveValue('z1');
+  await expect(page.getByTestId('device-dummy/fan').getByTestId('zone-select')).toHaveValue('');
+});
+
+test('account: signs out on every screen size', async ({ page }) => {
+  await mockKernel(page);
+  await login(page);
+  await page.goto('/account');
+  await expect(page).toHaveTitle('My account · IAut');
+  await page.getByTestId('account-sign-out').click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('iaut.systems'))[0].token)).toBeFalsy();
+});
+
+test('text and icons load without internet access', async ({ page }) => {
+  await mockKernel(page);
+  await seedSession(page);
+  const outside = [];
+  page.on('request', (request) => { if (!request.url().startsWith(APP_ORIGIN) && !/^(data|blob):/.test(request.url())) outside.push(request.url()); });
+  await page.goto('/devices');
+  await expect(page.getByTestId('devices-list').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.fonts.check('24px "Material Icons"') && document.fonts.check('16px Roboto'))).toBe(true);
+  expect(outside).toEqual([]);
+});
+
 /** Standalone app (dev server / future app) that already paired the home system. */
 async function seedStandalone(page, { token = true } = {}) {
   await page.addInitScript(({ url, token }) => {
@@ -3491,6 +3520,12 @@ test('GPU history: plots both GPUs and selects Whisper or Ollama requests', asyn
   await expect(page.getByTestId('gpu-history-marker')).toHaveAttribute('aria-label', /Web chat.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}/);
   await expect(page.getByTestId('gpu-history-peaks')).toContainText('RTX 3060');
   await expect(page.getByTestId('gpu-history-peaks')).toContainText('2,560');
+  const chart = page.getByTestId('gpu-history-chart');
+  await chart.scrollIntoViewIfNeeded();
+  const chartBox = await chart.boundingBox();
+  expect(chartBox.height).toBeLessThanOrEqual(160);
+  await chart.hover({ position: { x: chartBox.width / 2, y: chartBox.height / 2 } });
+  await expect(page.getByTestId('gpu-history-tooltip')).toContainText('4.0 GiB');
   await page.getByTestId('gpu-history-request').filter({ hasText: 'Whisper' }).click();
   await expect(page.getByTestId('gpu-history-detail')).toContainText('Failed');
   await expect(page.getByTestId('gpu-history-trigger')).toContainText('Trigger not recorded');

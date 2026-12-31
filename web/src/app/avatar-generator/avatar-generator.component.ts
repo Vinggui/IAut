@@ -44,7 +44,10 @@ export class AvatarGeneratorComponent implements OnInit {
 
   public avatarStyle() {
     var style = {};
-    style['background-color']= 'darkred';
+    style['background-color']= 'var(--iaut-avatar)';
+    style['color']= 'var(--iaut-on-avatar)';
+    style['font-size.px']= '16';
+    style['font-weight']= '500';
     style['width.px']= String(this.size);
     style['height.px']= String(this.size);
 

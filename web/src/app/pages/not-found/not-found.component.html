@@ -1,4 +1,8 @@
-<div class="container notFound not-found-row">
-    <mat-icon color="warn">sentiment_dissatisfied</mat-icon>
-    <p [innerHTML]="'notFound.text' | translate"></p>
-</div>
+<section class="page">
+  <div class="empty">
+    <mat-icon aria-hidden="true">search_off</mat-icon>
+    <h1>{{ 'notFound.title' | translate }}</h1>
+    <p>{{ 'notFound.text' | translate }}</p>
+    <a mat-flat-button routerLink="/">{{ 'notFound.home' | translate }}</a>
+  </div>
+</section>

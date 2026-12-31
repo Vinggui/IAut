@@ -106,7 +106,7 @@ interface FormField extends Field {
   `,
   styles: `
     .field { display: grid; gap: .3rem; margin: 1rem 0; }
-    input:not([type=checkbox]), select { box-sizing: border-box; width: 100%; padding: .6rem; }
+    input:not([type=checkbox]), select { width: 100%; }
     small { color: var(--mat-sys-on-surface-variant); }
     [role=alert] { color: var(--iaut-error); overflow-wrap: anywhere; }
     mat-spinner { display: inline-block; vertical-align: middle; }

@@ -38,6 +38,8 @@
   margin-bottom: 1rem;
 }
 
+.folder-form mat-form-field { flex: 1 1 10rem; max-width: 20rem; }
+
 .folder {
   position: relative;
   margin-top: 1.25rem;

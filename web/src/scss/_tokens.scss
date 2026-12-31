@@ -13,6 +13,8 @@
 
   --iaut-brand-bar: #15292b;
   --iaut-on-brand-bar: #f3faf7;
+  --iaut-avatar: #b7e5d2;
+  --iaut-on-avatar: #15292b;
   --iaut-canvas: light-dark(#f3f5f1, #111b1b);
   --iaut-surface: light-dark(#ffffff, #1a2828);
   --iaut-surface-soft: light-dark(#e9f1ed, #243633);
@@ -25,4 +27,12 @@
   --iaut-success: light-dark(#176859, #9bdac4);
   --iaut-warning: light-dark(#8a5300, #ffb951);
   --iaut-error: var(--mat-sys-error);
+  --iaut-warning-soft: light-dark(#fdf1dc, #3d2e12);
+  --iaut-on-warning-soft: light-dark(#553300, #ffddb0);
+
+  // Chart series, in fixed order (checked for colour blindness and contrast)
+  --iaut-series-1: light-dark(#257de0, #338ced);
+  --iaut-series-2: light-dark(#f47230, #e76624);
+  --iaut-series-3: light-dark(#00b894, #00a888);
+  --iaut-series-4: light-dark(#f2a600, #d28e05);
 }

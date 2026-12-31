@@ -76,6 +76,7 @@
           [matTooltipPosition]="'right'"
           matTooltip="{{ (iconsOnly ? 'mainSidenav.collapse' : 'mainSidenav.expand') | translate }}">
           <mat-icon [@rotatedState]='state' matListItemIcon> arrow_back </mat-icon>
+          @if (iconsOnly) { <span matListItemTitle>{{ 'mainSidenav.collapse' | translate }}</span> }
         </button>
       </div>
     </mat-nav-list>

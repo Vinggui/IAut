@@ -13,7 +13,8 @@
           "/*.css",
           "/*.js",
           "/assets/pdfjs/**/*",
-          "/assets/i18n/*.json"
+          "/assets/i18n/*.json",
+          "/media/*.woff2"
         ]
       }
     },
@@ -24,17 +25,6 @@
       "resources": {
         "files": [
           "/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)"
-        ]
-      }
-    },
-    {
-      "name": "fonts",
-      "installMode": "lazy",
-      "updateMode": "lazy",
-      "resources": {
-        "urls": [
-          "https://fonts.googleapis.com/**",
-          "https://fonts.gstatic.com/**"
         ]
       }
     }

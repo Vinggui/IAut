@@ -148,11 +148,11 @@ import { AiChatService } from '../core/ai-chat.service';
     .compose { display: flex; gap: 0.5rem; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
     .model-control { display: flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: 0.3rem;
       width: 14rem; max-width: 100%; height: 28px; box-sizing: border-box; padding: 0 0.4rem; font-size: 0.75rem;
-      border: 1px solid var(--model-color); border-radius: 8px; background: #dcfce7; color: var(--model-color);
-      --model-color: #14532d;
+      border: 1px solid var(--model-color); border-radius: 8px; background: light-dark(#dcfce7, #14392a); color: var(--model-color);
+      --model-color: light-dark(#14532d, #a7e8c3);
       --mat-select-enabled-trigger-text-color: var(--model-color);
       --mat-select-enabled-arrow-color: var(--model-color); }
-    .model-control.external { background: #f3e8ff; --model-color: #581c87; }
+    .model-control.external { background: light-dark(#f3e8ff, #3a2358); --model-color: light-dark(#581c87, #e2ccff); }
     .model-control mat-icon { width: 1rem; height: 1rem; font-size: 1rem; flex-shrink: 0; }
     .model-control mat-select { font-size: inherit; min-width: 0; }
     .message { flex: 1; min-width: 0; }

@@ -65,7 +65,6 @@ interface Discovery {
   `,
   styles: `
     .filter { display: grid; gap: .25rem; }
-    select { padding: .5rem; max-width: 100%; }
     .candidate { padding: .75rem 0; border-bottom: 1px solid var(--mat-sys-outline-variant); }
     .sources { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
     mat-spinner { display: inline-block; vertical-align: middle; }
@@ -110,6 +109,7 @@ export class DiscoveredDevicesDialogComponent {
           title: this.t.instant('discovery.confirmTitle'),
           message: this.t.instant('discovery.confirmMessage', { name: option.name, driver: option.driverId }),
           confirm: this.t.instant('discovery.confirm'),
+          danger: false,
         },
         maxWidth: '95vw',
       }).afterClosed());

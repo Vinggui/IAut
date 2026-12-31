@@ -239,10 +239,13 @@
 		"users": "Usuários",
 		"switch": "Trocar de ambiente",
 		"remote": "Conexões",
-		"account": "Minha conta"
+		"account": "Minha conta",
+		"skip": "Pular para o conteúdo"
 	},
 	"notFound": {
-		"text": "<div class=\"mat-display-2\">Erro #404!</div>\n<div class=\"iaut-headline\">A página não foi encontrada.</div>\n<div class=\"iaut-headline\">Por favor, tente outra opção.</div>"
+		"title": "Página não encontrada",
+		"text": "O endereço pode estar errado ou a página pode ter mudado.",
+		"home": "Ir para dispositivos"
 	},
 	"setup": {
 		"title": "Bem-vindo ao IAUT",
@@ -337,7 +340,8 @@
 		"trigger_house_proposal": "Proposta da casa",
 		"trigger_rule_editor": "Editor de regras",
 		"trigger_connection_test": "Teste de ligação",
-		"trigger_unknown": "Origem não registada"
+		"trigger_unknown": "Origem não registada",
+		"about": "Sobre estas medições"
 	},
 	"house3d": {
 		"upstreamFailure": "O serviço de processamento ou proxy retornou HTTP {{status}}.",
@@ -607,7 +611,6 @@
 	},
 	"devices": {
 		"title": "Dispositivos",
-		"eyebrow": "Seu espaço",
 		"description": "Veja e controle seus dispositivos conectados.",
 		"online": "Online",
 		"onlineSummary": "{{online}} / {{total}} dispositivos online",

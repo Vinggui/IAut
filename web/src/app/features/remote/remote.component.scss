@@ -1,12 +1,11 @@
 :host { display: block; }
 
-.remote { display: grid; gap: var(--iaut-space-3); }
 .skeletons { display: grid; gap: var(--iaut-space-2); }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: var(--iaut-space-2) var(--iaut-space-3);
+  gap: var(--iaut-space-3);
   align-items: start;
   padding-top: var(--iaut-space-2);
 }
@@ -21,16 +20,17 @@
   gap: 0.5rem;
   padding: 0.75rem;
   border-radius: 12px;
-  background: var(--mat-sys-tertiary-container);
-  color: var(--mat-sys-on-tertiary-container);
+  background: var(--iaut-warning-soft);
+  color: var(--iaut-on-warning-soft);
   font: var(--mat-sys-body-medium);
   overflow-wrap: anywhere;
   mat-icon { flex: none; }
+  &.info { background: var(--iaut-surface-soft); color: var(--mat-sys-on-surface); }
 }
 
 .error { margin: 0 1rem 1rem; color: var(--mat-sys-error); font: var(--mat-sys-body-small); overflow-wrap: anywhere; }
 
-mat-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--iaut-space-2); padding: 0 1rem 1rem; }
+mat-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--iaut-space-2); padding: 1rem; }
 .spacer { flex: 1; }
 
 .status {

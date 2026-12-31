@@ -14,6 +14,28 @@ html {
     density: 0,
   ));
 
+  // The generated cyan and green containers are neon; use the brand greens instead.
+  @include mat.theme-overrides((
+    primary: light-dark(#176859, #9bdac4),
+    on-primary: light-dark(#ffffff, #06352b),
+    primary-container: light-dark(#cfe9df, #22493f),
+    on-primary-container: light-dark(#0b3a30, #cfe9df),
+    secondary-container: light-dark(#dcebe4, #2c443e),
+    on-secondary-container: light-dark(#14312a, #d6e8e0),
+    tertiary-container: light-dark(#dcebe4, #2c443e),
+    on-tertiary-container: light-dark(#14312a, #d6e8e0),
+  ));
+
+  @include mat.card-overrides((
+    title-text-size: 1.125rem,
+    title-text-weight: 500,
+    title-text-line-height: 1.5rem,
+    subtitle-text-size: 0.875rem,
+    subtitle-text-weight: 400,
+    subtitle-text-line-height: 1.25rem,
+    subtitle-text-color: var(--mat-sys-on-surface-variant),
+  ));
+
   &.theme-light { color-scheme: light; }
   &.theme-dark { color-scheme: dark; }
 }

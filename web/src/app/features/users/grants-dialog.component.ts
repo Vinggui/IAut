@@ -111,7 +111,6 @@ type OverrideChoice = 'inherit' | Level | 'deny';
     .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
     .zone { font: var(--mat-sys-title-small); }
     .device-detail { color: var(--mat-sys-on-surface-variant); font-size: 0.875rem; overflow-wrap: anywhere; }
-    select { background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 0.5rem; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .error { color: var(--iaut-error); }
     mat-spinner { display: inline-block; margin-right: 0.5rem; }

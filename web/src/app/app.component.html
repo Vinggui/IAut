@@ -1,8 +1,14 @@
 <div class="app-body">
+  <a class="skip-link" href="#content" (click)="$event.preventDefault(); content.focus()">{{ 'mainSidenav.skip' | translate }}</a>
 
   <!-- Top menu bar -->
   <mat-toolbar class="app-toolbar">
     <mat-toolbar-row>
+
+      <button mat-icon-button class="show-xs-only menu-button"
+        (click)="toggleSideNav()" [attr.aria-label]="'mainSidenav.openMenu' | translate">
+        <mat-icon>menu</mat-icon>
+      </button>
 
       <img class="brand-logo" src="assets/iaut-logos/logo-IAUT-small-white.svg" alt="IAUT">
       <span class="toolbar-divider" aria-hidden="true"></span>
@@ -16,11 +22,6 @@
           <mat-icon>home</mat-icon><span class="house-label" aria-hidden="true">3D</span>
         </button>
       }
-
-      <button mat-icon-button class="show-xs-only"
-        (click)="toggleSideNav()" [attr.aria-label]="'mainSidenav.openMenu' | translate">
-        <mat-icon>menu</mat-icon>
-      </button>
 
       @if (chat.available() || chat.job() || chat.pending()) {
         <button mat-icon-button (click)="chat.toggle()" data-testid="ai-chat-toggle"
@@ -42,7 +43,7 @@
   </mat-toolbar>
 
   <app-main-sidenav class="grow">
-    <main>
+    <main #content id="content" tabindex="-1">
       @if (updates.pageLoadFailed()) {
         <div class="conn-banner connection-error" role="alert" data-testid="page-load-failed">
           <span>{{ 'update.pageLoadFailed' | translate }}</span>

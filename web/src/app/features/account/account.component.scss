@@ -1,13 +1,12 @@
 :host { display: block; }
 
-.account { display: grid; gap: var(--iaut-space-3); }
-
 .profile {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--iaut-space-2);
-  padding-top: 1rem;
-  div { display: grid; gap: 0.125rem; min-width: 0; }
+  padding-block: 1rem;
+  div { display: grid; flex: 1; gap: 0.125rem; min-width: 0; overflow-wrap: anywhere; }
 }
 .avatar { width: 48px; height: 48px; font-size: 48px; color: var(--mat-sys-primary); flex: none; }
 .meta, .hint { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }

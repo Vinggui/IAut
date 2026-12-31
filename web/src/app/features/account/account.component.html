@@ -1,4 +1,4 @@
-<section class="page account">
+<section class="page page-stack">
   <header class="page-header">
     <h1 class="iaut-headline">{{ 'account.title' | translate }}</h1>
   </header>
@@ -16,6 +16,9 @@
           }
         </span>
       </div>
+      <button mat-stroked-button type="button" class="sign-out" (click)="auth.signOut()" data-testid="account-sign-out">
+        <mat-icon>logout</mat-icon>{{ 'title.avatar.logout' | translate }}
+      </button>
     </mat-card-content>
   </mat-card>
 

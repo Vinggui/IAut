@@ -1,4 +1,6 @@
-import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+
+import { AuthService } from '../../service/auth.service';
 
 @Component({
     selector: 'app-not-found',
@@ -7,11 +9,9 @@ import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class NotFoundComponent implements OnInit {
-
-  constructor() { }
-
-  ngOnInit() {
+export class NotFoundComponent {
+  constructor() {
+    // This page has no guard, so it restores the session itself to show the right menu.
+    void inject(AuthService).init();
   }
-
 }

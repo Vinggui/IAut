@@ -4,6 +4,10 @@
   gap: var(--iaut-space-2) var(--iaut-space-3);
   align-items: start;
   margin-bottom: var(--iaut-space-4);
+  padding: var(--iaut-space-3);
+  border: 1px solid var(--iaut-line);
+  border-radius: var(--iaut-radius-l);
+  background: var(--iaut-surface);
 }
 
 .skeleton-card {
@@ -18,10 +22,12 @@
   margin-top: var(--iaut-space-2);
 }
 
-mat-card.disabled {
+mat-card.disabled mat-card-header {
   opacity: 0.65;
 }
 
 mat-card-actions {
   flex-wrap: wrap;
 }
+
+.add-form button { justify-self: start; align-self: center; }

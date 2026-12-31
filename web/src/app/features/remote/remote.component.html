@@ -1,4 +1,4 @@
-<section class="page remote">
+<section class="page page-stack">
   <header class="page-header">
     <h1 class="iaut-headline">{{ 'remote.title' | translate }}</h1>
   </header>
@@ -146,7 +146,7 @@
           {{ 'pairing.newCode' | translate }}
         </button>
         @if (invitationError(); as e) { <p class="error" role="alert">{{ e }}</p> }
-        <p class="warn wide" data-testid="remote-pair-hint"><mat-icon>verified_user</mat-icon>{{ 'connection.shareHint' | translate }}</p>
+        <p class="warn info wide" data-testid="remote-pair-hint"><mat-icon>verified_user</mat-icon>{{ 'connection.shareHint' | translate }}</p>
         @if (localUrl()) {
           <p class="hint wide">{{ 'connection.localFallback' | translate }} <span>{{ localUrl() }}</span></p>
         }

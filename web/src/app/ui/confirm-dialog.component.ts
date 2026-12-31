@@ -7,6 +7,8 @@ export interface ConfirmData {
   title: string;
   message: string;
   confirm: string;
+  /** Most confirmations remove something; set false for the ones that do not. */
+  danger?: boolean;
 }
 
 @Component({
@@ -18,7 +20,7 @@ export interface ConfirmData {
     <mat-dialog-content>{{ data.message }}</mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>{{ 'common.cancel' | translate }}</button>
-      <button mat-flat-button [mat-dialog-close]="true" data-testid="confirm-ok">{{ data.confirm }}</button>
+      <button mat-flat-button [class.danger-button]="data.danger !== false" [mat-dialog-close]="true" data-testid="confirm-ok">{{ data.confirm }}</button>
     </mat-dialog-actions>
   `,
 })

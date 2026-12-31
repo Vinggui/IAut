@@ -19,7 +19,7 @@ import { House3dService } from '../features/zones/house3d.service';
       <label class="row">
         <span>{{ 'appSettings.language' | translate }}</span>
         <select #language [value]="translate.currentLang" (change)="lang.use(language.value)" data-testid="settings-language">
-          @for (l of lang.languages(); track l.code) { <option [value]="l.code">{{ l.name }}</option> }
+          @for (l of lang.languages(); track l.code) { <option [value]="l.code" [selected]="l.code === translate.currentLang">{{ l.name }}</option> }
         </select>
       </label>
       <div class="row">
@@ -43,7 +43,6 @@ import { House3dService } from '../features/zones/house3d.service';
   `,
   styles: `
     .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-    select { padding: 0.6rem; border-radius: 8px; background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); border: 1px solid var(--mat-sys-outline); }
   `,
 })
 export class AppSettingsDialogComponent {

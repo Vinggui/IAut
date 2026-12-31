@@ -10,7 +10,8 @@
 .view-toggle [aria-pressed='true'] { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
 
 .add-form mat-form-field {
-  flex: 1 1 14rem;
+  flex: 1 1 10rem;
+  max-width: 20rem;
 }
 
 .skeleton-card {
@@ -43,13 +44,4 @@
 
 .assignment-hint {
   color: var(--mat-sys-on-surface-variant);
-}
-
-.assign-device select {
-  background: var(--mat-sys-surface-container);
-  color: var(--mat-sys-on-surface);
-  border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: 8px;
-  padding: 0.4rem;
-  max-width: 100%;
 }
