@@ -596,6 +596,12 @@ async function seedRemotePhone(page, publicUrl, { deviceKeys } = {}) {
   }, { url: HOME, publicUrl, deviceKeys });
 }
 
+/** Ends a drag and waits until its last move is drawn, so that positions can be measured. */
+async function drop(page) {
+  await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
 /** On phones the sidebar is a drawer behind the menu button. */
 async function openSidebar(page) {
   const menu = page.locator('button.show-xs-only');
@@ -1970,7 +1976,7 @@ test('desktop pages and rule canvas use the available drawer width', async ({ pa
   await page.mouse.move(initial.x + 20, initial.y + 10);
   await page.mouse.down();
   await page.mouse.move(canvas.x + 900, initial.y + 10, { steps: 8 });
-  await page.mouse.up();
+  await drop(page);
   const moved = await page.getByTestId('node-n2').boundingBox();
   expect(moved.x - canvas.x).toBeGreaterThan(640);
   const end = await page.getByTestId('edge').evaluate((edge) => {
@@ -2118,7 +2124,7 @@ test('slider stays interactive and sends the latest value while dragging', async
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 4 });
   await expect.poll(() => state.commandStarted.length).toBeGreaterThan(1);
   const selected = await slider.inputValue();
-  await page.mouse.up();
+  await drop(page);
   await expect.poll(() => state.commands.at(-1)?.value).toBe(selected);
   expect(state.commandMaxActive).toBe(1);
 });
@@ -2192,7 +2198,7 @@ test('slider keeps the dragged value when older device events arrive', async ({ 
   releaseEvents();
   await expect(card.getByTestId('io-lux')).toContainText('99');
   await expect(slider).toHaveValue(selected);
-  await page.mouse.up();
+  await drop(page);
   await expect.poll(() => state.commands.at(-1)?.value).toBe(selected);
 });
 
@@ -2867,7 +2873,7 @@ test('house 3d: canvas edits move, recolor, delete and undo before saving', asyn
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 25, box.y + box.height / 2 + 15, { steps: 5 });
-    await page.mouse.up();
+    await drop(page);
   }
   await expect(page.getByTestId('house3d-selected-object')).toBeVisible();
   await expect(page.getByTestId('house3d-undo')).toBeEnabled();
@@ -3474,7 +3480,7 @@ test('rule editor: loads an existing rule, drags a block and removes a link', as
   await page.mouse.move(hb.x + 20, hb.y + 10);
   await page.mouse.down();
   await page.mouse.move(hb.x + 20, hb.y + 70, { steps: 4 });
-  await page.mouse.up();
+  await drop(page);
   const after = await node.boundingBox();
   expect(Math.round(after.y - before.y)).toBeGreaterThan(40);
   await expect(page.getByTestId('unsaved')).toBeVisible();
@@ -3507,8 +3513,7 @@ test('rule editor: a block drags from anywhere on it, a tap only selects, link d
   await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
   await page.mouse.down();
   await page.mouse.move(body.x + body.width / 2 + 60, body.y + body.height / 2 + 50, { steps: 5 });
-  await page.mouse.up();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the last move is drawn
+  await drop(page);
   const moved = await node.boundingBox();
   expect(Math.round(moved.x - before.x)).toBeGreaterThan(40);
   expect(Math.round(moved.y - before.y)).toBeGreaterThan(30);
@@ -3519,8 +3524,7 @@ test('rule editor: a block drags from anywhere on it, a tap only selects, link d
   await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
   await page.mouse.down();
   await page.mouse.move(out.x + 70, out.y + 90, { steps: 5 });
-  await page.mouse.up();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the last move is drawn
+  await drop(page);
   const still = await node.boundingBox();
   expect(Math.round(still.x)).toBe(Math.round(moved.x));
   expect(Math.round(still.y)).toBe(Math.round(moved.y));
@@ -4540,7 +4544,7 @@ test('rule editor: dragging from an output dot to an input dot creates a link', 
   await page.mouse.move(out.x + 60, out.y + 30, { steps: 3 });
   await expect(page.locator('.edge.preview')).toHaveCount(1);
   await page.mouse.move(inn.x + inn.width / 2, inn.y + inn.height / 2, { steps: 5 });
-  await page.mouse.up();
+  await drop(page);
   await expect(page.getByTestId('edge')).toHaveCount(1);
   await expect(page.locator('.edge.preview')).toHaveCount(0);
   await expect(page.getByTestId('connect-hint')).toHaveCount(0);
@@ -4549,7 +4553,7 @@ test('rule editor: dragging from an output dot to an input dot creates a link', 
   await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
   await page.mouse.down();
   await page.mouse.move(out.x + 80, out.y + 150, { steps: 4 });
-  await page.mouse.up();
+  await drop(page);
   await expect(page.getByTestId('edge')).toHaveCount(1);
 });
 
