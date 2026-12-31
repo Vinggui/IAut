@@ -213,7 +213,9 @@ on the Devices page. See the [driver guide](../docs/driver-development.md) for
 reading scope and sensor limitations.
 
 GPU telemetry requires NVIDIA Container Toolkit or an equivalent supported GPU
-integration. To give IAUT GPU access, merge the following into your private
+integration. If the [GPU metrics collector](compose.gpu-history.yaml) is enabled, the
+driver reads the GPU through it and IAUT needs no GPU access. Without the collector,
+to give IAUT GPU access, merge the following into your private
 `compose.override.yaml`, then recreate IAUT with the generated Compose helper:
 
 ```yaml

@@ -3,6 +3,8 @@ package driver
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,22 +68,99 @@ func TestTemperatureLabelsAndPriority(t *testing.T) {
 	}
 }
 
+func gpuValues(t *testing.T, query func(context.Context) ([]gpu, error)) map[string]string {
+	t.Helper()
+	values, _ := collector{procRoot: t.TempDir(), sysRoot: t.TempDir(), diskPath: "/", cpu: &cpuSampler{}, queryGPU: query}.sample(context.Background())
+	return values
+}
+
 func TestGPUParsing(t *testing.T) {
-	usage, temp, err := parseGPU([]byte("RTX 3060, 6, 36\nGTX 1070, 0, N/A\n"))
-	if err != nil {
-		t.Fatal(err)
+	values := gpuValues(t, func(context.Context) ([]gpu, error) {
+		return parseGPU([]byte("RTX 3060, 1536, 12288, 6, 38.60, 15.58, 0\nGTX 1070, 512, 8192, 0, N/A, [N/A], NaN\n"))
+	})
+	for id, want := range map[string]string{
+		"gpu_usage":       "RTX 3060: 6%; GTX 1070: 0%",
+		"gpu_temperature": "RTX 3060: 38.6 C; GTX 1070: Unavailable",
+		"gpu_memory":      "RTX 3060: 1.5 / 12.0 GiB (12.5%); GTX 1070: 0.5 / 8.0 GiB (6.2%)",
+		"gpu_power":       "RTX 3060: 15.6 W; GTX 1070: Unavailable",
+		"gpu_fan":         "RTX 3060: 0%; GTX 1070: Unavailable",
+	} {
+		if values[id] != want {
+			t.Errorf("%s = %q, want %q", id, values[id], want)
+		}
 	}
-	if usage != "RTX 3060: 6%; GTX 1070: 0%" || temp != "RTX 3060: 36 C; GTX 1070: Unavailable" {
-		t.Fatalf("unexpected GPU readings: %q, %q", usage, temp)
-	}
-	for _, invalid := range []string{"", "GPU, 50\n", ", 50, 30\n"} {
-		if _, _, err := parseGPU([]byte(invalid)); err == nil {
+	for _, invalid := range []string{"", "GPU, 50\n", ", 1, 2, 50, 30, 10, 0\n"} {
+		if _, err := parseGPU([]byte(invalid)); err == nil {
 			t.Errorf("accepted invalid GPU output %q", invalid)
 		}
 	}
-	usage, _, err = parseGPU([]byte("GPU, NaN, 30\n"))
-	if err != nil || !strings.Contains(usage, unavailable) {
-		t.Fatalf("invalid GPU value should be unavailable: %q, %v", usage, err)
+}
+
+func TestGPUCollector(t *testing.T) {
+	status, body := http.StatusOK, `{"gpus":[{"gpuId":"a","name":"RTX 3060","usedMiB":1536,"totalMiB":12288,"usagePercent":7,"temperatureC":39,"powerW":15.5,"fanPercent":null}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	query := gpuSource(server.URL)
+	values := gpuValues(t, query)
+	if values["gpu_usage"] != "RTX 3060: 7%" || values["gpu_power"] != "RTX 3060: 15.5 W" || values["gpu_fan"] != "RTX 3060: Unavailable" {
+		t.Fatalf("unexpected collector readings: %v", values)
+	}
+	// A collector that predates the extra readings still supplies memory.
+	body = `{"gpus":[{"gpuId":"a","name":"RTX 3060","usedMiB":1536,"totalMiB":12288}]}`
+	values = gpuValues(t, query)
+	if values["gpu_memory"] != "RTX 3060: 1.5 / 12.0 GiB (12.5%)" || values["gpu_usage"] != "RTX 3060: Unavailable" {
+		t.Fatalf("unexpected readings from older collector: %v", values)
+	}
+	for _, body = range []string{"nope", `{"gpus":[]}`, `{"gpus":[{"name":""}]}`} {
+		if got := gpuValues(t, query)["gpu_usage"]; got != unavailable {
+			t.Errorf("collector body %q gave %q", body, got)
+		}
+	}
+	status = http.StatusServiceUnavailable
+	if _, err := query(context.Background()); err == nil {
+		t.Error("collector failure should be reported")
+	}
+}
+
+func TestCPUUsage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stat")
+	writeFixture(t, path, "cpu 100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1\n")
+	s := &cpuSampler{}
+	if _, err := s.usage(context.Background(), path); err == nil {
+		t.Fatal("unchanged counters should not give a usage")
+	}
+	writeFixture(t, path, "cpu 150 0 125 1000 125 0 0 0 90 0\n")
+	for range 2 { // the second read has no new ticks and keeps the last value
+		if got, err := s.usage(context.Background(), path); err != nil || got != "18.8%" {
+			t.Fatalf("usage = %q, %v", got, err)
+		}
+	}
+	writeFixture(t, path, "intr 5\n")
+	if _, err := s.usage(context.Background(), path); err == nil {
+		t.Fatal("accepted invalid CPU information")
+	}
+}
+
+func TestUptimeAndDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "uptime")
+	writeFixture(t, path, "93784.50 1014066.39\n")
+	if got, err := readUptime(path); err != nil || got != "1d 2h 3m" {
+		t.Fatalf("readUptime = %q, %v", got, err)
+	}
+	for _, invalid := range []string{"", "NaN 1", "-5 1"} {
+		writeFixture(t, path, invalid)
+		if _, err := readUptime(path); err == nil {
+			t.Errorf("accepted invalid uptime %q", invalid)
+		}
+	}
+	if got, err := readDisk(t.TempDir()); err != nil || !strings.Contains(got, "GiB (") {
+		t.Fatalf("readDisk = %q, %v", got, err)
+	}
+	if _, err := readDisk(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("missing disk path should be unavailable")
 	}
 }
 
@@ -90,13 +169,14 @@ func TestSampleMissingSensorsAndGPU(t *testing.T) {
 	writeFixture(t, filepath.Join(root, "proc", "meminfo"), "MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n")
 	c := collector{
 		procRoot: filepath.Join(root, "proc"), sysRoot: filepath.Join(root, "sys"),
-		runGPU: func(context.Context) ([]byte, error) { return nil, errors.New("GPU inaccessible") },
+		diskPath: "/", cpu: &cpuSampler{},
+		queryGPU: func(context.Context) ([]gpu, error) { return nil, errors.New("GPU inaccessible") },
 	}
 	values, problems := c.sample(context.Background())
 	if values["memory"] != "0.5 / 1.0 GiB (50.0%)" {
 		t.Fatalf("unexpected memory: %q", values["memory"])
 	}
-	for _, id := range []string{"cpu_temperature", "case_temperature", "gpu_usage", "gpu_temperature"} {
+	for _, id := range []string{"cpu_temperature", "case_temperature", "cpu_usage", "uptime", "gpu_usage", "gpu_temperature", "gpu_memory", "gpu_power", "gpu_fan"} {
 		if values[id] != unavailable || problems[id] == nil {
 			t.Errorf("%s should report unavailable with a reason", id)
 		}
@@ -125,12 +205,13 @@ func TestDiscoverAndSubscribeRefresh(t *testing.T) {
 	calls := 0
 	d := &driver{collector: collector{
 		procRoot: filepath.Join(root, "proc"), sysRoot: filepath.Join(root, "sys"),
-		runGPU: func(context.Context) ([]byte, error) {
+		diskPath: "/", cpu: &cpuSampler{},
+		queryGPU: func(context.Context) ([]gpu, error) {
 			calls++
 			if calls < 3 {
 				return nil, errors.New("GPU inaccessible")
 			}
-			return []byte("GPU, 12, 45\n"), nil
+			return parseGPU([]byte("GPU, 1, 2, 12, 45, 10, 0\n"))
 		},
 	}, interval: 10 * time.Millisecond}
 	discovered, err := d.Discover(context.Background(), &driverv1.DiscoverRequest{})

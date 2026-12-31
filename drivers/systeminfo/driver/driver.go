@@ -4,6 +4,7 @@ package driver
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
 	driverv1 "github.com/Vinggui/iaut/api/gen/iaut/driver/v1"
@@ -19,12 +20,13 @@ type driver struct {
 
 // New returns a system telemetry driver.
 func New() driverv1.DriverServer {
-	return &driver{collector: collector{procRoot: "/proc", sysRoot: "/sys", runGPU: queryNVIDIA}, interval: 5 * time.Second}
+	return &driver{collector: collector{procRoot: "/proc", sysRoot: "/sys", diskPath: "/",
+		cpu: &cpuSampler{}, queryGPU: gpuSource(os.Getenv("IAUT_GPU_METRICS_URL"))}, interval: 5 * time.Second}
 }
 
 func (d *driver) Init(context.Context, *driverv1.InitRequest) (*driverv1.InitResponse, error) {
 	return &driverv1.InitResponse{Ok: true, Manifest: &driverv1.Manifest{
-		Name: "System info", Version: "0.1.0", ApiVersion: "v1", Publisher: "IAUT",
+		Name: "System info", Version: "0.2.0", ApiVersion: "v1", Publisher: "IAUT",
 		Capabilities: []driverv1.Capability{driverv1.Capability_CAPABILITY_DISCOVERY},
 	}}, nil
 }
@@ -35,10 +37,16 @@ func (d *driver) Health(context.Context, *driverv1.HealthRequest) (*driverv1.Hea
 
 var fields = []struct{ id, name string }{
 	{"memory", "System memory (Linux/WSL)"},
+	{"cpu_usage", "CPU usage (Linux/WSL)"},
+	{"uptime", "Uptime (Linux/WSL)"},
+	{"disk", "Disk space (Linux/WSL)"},
 	{"cpu_temperature", "CPU temperature"},
 	{"case_temperature", "Case / ambient temperature"},
 	{"gpu_usage", "NVIDIA GPU usage"},
 	{"gpu_temperature", "NVIDIA GPU temperature"},
+	{"gpu_memory", "NVIDIA GPU memory"},
+	{"gpu_power", "NVIDIA GPU power"},
+	{"gpu_fan", "NVIDIA GPU fan speed"},
 }
 
 func (d *driver) Discover(ctx context.Context, _ *driverv1.DiscoverRequest) (*driverv1.DiscoverResponse, error) {
