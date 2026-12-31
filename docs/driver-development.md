@@ -65,8 +65,8 @@ and switch events. Templates cannot read files, and Python's `%` text formatting
 supported. Device settings and diagnostic values other than battery are hidden unless
 **Show device settings and diagnostic values** is on.
 
-A device that announces `configuration_url` (`cu`) gets a **Configure** button on its
-card, which opens its [settings page](#device-settings-page). Such a device is offered
+A device that announces `configuration_url` (`cu`) gets an **Open device page** button in
+its card's configuration, which opens its [settings page](#device-settings-page). Such a device is offered
 for approval also when it has no components yet.
 
 All devices share one account, so any of them can read and send every message. The
@@ -201,7 +201,7 @@ shows a button that opens the page in its own window.
 ### Device settings page
 
 Set `Device.configuration_url` to the HTTP(S) address of a device's own page. IAUT then
-relays that page to administrators from the device card, with the sandbox, sign-in check
+relays that page to administrators from the device card's configuration, with the sandbox, sign-in check
 and header rules of a relayed page, and shows the device's address above it.
 
 - Only private home network addresses are opened, not IAUT itself, its containers or the

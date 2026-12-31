@@ -102,7 +102,7 @@
               @if (zoneDevices.length === 0) {
                 <p>{{ 'zones.noDevices' | translate }}</p>
               } @else {
-                <div class="card-grid zone-devices">
+                <div class="card-grid zone-devices" appMasonry>
                   @for (device of zoneDevices; track device.key) {
                     <div>
                       <app-device-card [device]="device" [pending]="devices.pending()" (send)="send(device, $event)" />

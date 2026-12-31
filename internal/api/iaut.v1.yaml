@@ -172,6 +172,8 @@ paths:
     post: { summary: "Admin-only. Opens the settings page a device announced. Returns {path, address}: path works like that of /drivers/{id}/page, address is the device's host. Only private home network addresses are relayed, not IAUT itself or its containers", responses: { "201": { description: "{path, address}" }, "403": { description: admin only }, "404": { description: unknown device or no page }, "502": { description: "address not usable, code device_page_address" } } }
   /devices/{driver}/{device}/ai-security:
     put: { summary: "Admin-only shared input AI policy, requires enabled AI. Body {levels:{ioId:1|2|3}} atomically replaces overrides for writable inputs. Omit an input to follow the driver; empty levels resets all. 1 direct AI control; 2 whole-action confirmation; 3 no AI control. Does not grant user permissions or change manual commands", responses: { "204": { description: saved }, "400": { description: invalid input or level }, "403": { description: admin only }, "404": { description: unknown device }, "409": { description: AI disabled } } }
+  /devices/{driver}/{device}/card:
+    patch: { summary: "Choose what the signed-in user sees on the device's main card, body {show:{ioId:bool}}. Merges with earlier choices, needs only read access and changes neither permissions nor other users. GET /devices returns the hidden ones as hiddenIos", responses: { "204": { description: saved }, "400": { description: empty or unknown io }, "404": { description: unknown or not visible device } } }
   /devices/{driver}/{device}/zone:
     put: { summary: "Place a device in a zone, body {zoneId} (admin; empty removes)", responses: { "204": { description: ok } } }
   /devices/{driver}/{device}/commands:

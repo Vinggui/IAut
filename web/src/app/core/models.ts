@@ -66,6 +66,8 @@ export interface Device {
   aiEnabled?: boolean;
   /** The device has its own settings page; only sent to administrators. */
   settingsPage?: boolean;
+  /** Inputs and outputs the signed-in user keeps off the main card. */
+  hiddenIos?: string[];
   ios: DeviceIO[];
 }
 

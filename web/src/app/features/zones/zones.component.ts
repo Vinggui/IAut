@@ -16,8 +16,10 @@ import { DeviceStore } from '../../core/device-store';
 import { Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
+import { MasonryDirective } from '../../ui/masonry.directive';
 import { SkeletonComponent } from '../../ui/skeleton.component';
-import { CardCommand, DeviceCardComponent } from '../devices/device-card.component';
+import { DeviceCardComponent } from '../devices/device-card.component';
+import { CardCommand } from '../devices/device-controls.component';
 import { House3dComponent } from './house3d.component';
 import { House3dService } from './house3d.service';
 
@@ -25,6 +27,7 @@ import { House3dService } from './house3d.service';
   selector: 'app-zones',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    MasonryDirective,
     FormsModule,
     ReactiveFormsModule,
     MatButtonModule,

@@ -395,6 +395,9 @@ the whole action; otherwise any Medium input holds **all** commands for confirma
 all-Low actions execute directly. Unspecified/invalid suggestions from old drivers default to
 Medium. The dummy lamp suggests Low for its power switch.
 
+The gear on a device card lists all of the device's inputs and outputs. Each account chooses there
+which ones its card shows; this hides them from view only and changes no permission.
+
 When AI is enabled, administrators see **AI security** on device cards with writable inputs.
 The modal changes the shared per-input policy, or resets it to **Use driver suggestion**.
 Overrides persist in SQLite across restarts/re-discovery and are independent of driver defaults.

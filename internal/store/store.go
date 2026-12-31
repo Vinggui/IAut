@@ -219,6 +219,12 @@ var migrations = []string{
 		PRIMARY KEY(request_id, ts, gpu_id)
 	);`,
 	`ALTER TABLE gpu_requests ADD COLUMN trigger TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE hidden_ios (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		device_key TEXT NOT NULL,
+		io_id TEXT NOT NULL,
+		PRIMARY KEY(user_id, device_key, io_id)
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

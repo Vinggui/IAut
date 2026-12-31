@@ -24,7 +24,7 @@ h2, h3 { margin: 0; }
 .snapshot-open:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 3px; }
 .fit-view { position: absolute; left: 1rem; top: 1rem; background: var(--mat-sys-surface); }
 .close-view { position: absolute; left: 1rem; bottom: 1rem; background: var(--mat-sys-surface); }
-.device-panel { position: absolute; top: 1rem; right: 1rem; width: min(22rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; z-index: 1; transform: perspective(900px) rotateY(-2deg); transform-origin: top right; filter: drop-shadow(0 1rem 1.5rem rgb(0 0 0 / 18%)); }
+.device-panel { --device-card-header-end: 3.25rem; position: absolute; top: 1rem; right: 1rem; width: min(22rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; z-index: 1; transform: perspective(900px) rotateY(-2deg); transform-origin: top right; filter: drop-shadow(0 1rem 1.5rem rgb(0 0 0 / 18%)); }
 .device-panel > button { position: absolute; right: 0.25rem; top: 0.25rem; z-index: 2; }
 .device-list { margin: 1rem 0; }
 .device-list button { margin: 0.5rem 0.5rem 0 0; }

@@ -37,6 +37,7 @@ export class DeviceStore {
 
   private abort?: AbortController;
   private watching = false;
+  private cardSaves: Promise<void> = Promise.resolve();
   private readonly sliderCommands = new Map<string, SliderCommand>();
 
   async load(): Promise<void> {
@@ -120,6 +121,22 @@ export class DeviceStore {
   async setZone(device: Device, zoneId: string): Promise<void> {
     await firstValueFrom(this.http.put(`/api/v1/devices/${device.key}/zone`, { zoneId }));
     this.devices.update((l) => l.map((d) => (d.key === device.key ? { ...d, zoneId: zoneId || undefined } : d)));
+  }
+
+  /** Chooses what the signed-in user sees on the device's card. Changes show at once and are saved in order. */
+  showIOs(key: string, show: Record<string, boolean>): Promise<void> {
+    this.devices.update((l) =>
+      l.map((d) => {
+        if (d.key !== key) return d;
+        const kept = (d.hiddenIos ?? []).filter((id) => !(id in show));
+        return { ...d, hiddenIos: [...kept, ...Object.keys(show).filter((id) => !show[id])] };
+      }),
+    );
+    const save = this.cardSaves.then(async () => {
+      await firstValueFrom(this.http.patch(`/api/v1/devices/${key}/card`, { show }));
+    });
+    this.cardSaves = save.catch(() => undefined);
+    return save;
   }
 
   private apply(e: StreamEvent): void {

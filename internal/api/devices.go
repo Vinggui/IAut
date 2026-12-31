@@ -32,6 +32,7 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	m.HandleFunc("GET /api/v1/discoveries", s.admin(s.listDiscoveries))
 	m.HandleFunc("POST /api/v1/discoveries/{driver}/{device}", s.admin(s.acceptDiscovery))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/page", s.admin(s.openDevicePage))
+	m.HandleFunc("PATCH /api/v1/devices/{driver}/{device}/card", s.authed(s.setDeviceCard))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
 	m.HandleFunc("GET /api/v1/services", s.authed(s.listServices))
@@ -88,6 +89,8 @@ type deviceView struct {
 	AIEnabled  bool `json:"aiEnabled"`
 	// SettingsPage tells administrators that the device has its own page to open.
 	SettingsPage bool `json:"settingsPage,omitempty"`
+	// HiddenIOs are the inputs and outputs this user keeps off the main card; only the device list sets it.
+	HiddenIOs []string `json:"hiddenIos,omitempty"`
 }
 
 func (s *Server) visibleDevices(ctx context.Context, p *auth.Principal) ([]deviceView, error) {
@@ -180,6 +183,14 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, p *auth.Pri
 	if err != nil {
 		fail(w, 500, "internal error")
 		return
+	}
+	hidden, err := s.st.HiddenIOs(r.Context(), p.User.ID)
+	if err != nil {
+		fail(w, 500, "internal error")
+		return
+	}
+	for i := range v {
+		v[i].HiddenIOs = hidden[v[i].Key]
 	}
 	write(w, 200, v)
 }

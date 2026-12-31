@@ -50,8 +50,8 @@
       } @else if (g.name === null) {
         <h2 class="group-title" data-testid="zone-group">{{ 'devices.noZone' | translate }}</h2>
       }
-      <div class="card-grid" data-testid="devices-list">
-        @for (d of g.devices; track d.key) {
+      <div class="card-grid" data-testid="devices-list" appMasonry #grid="appMasonry">
+        @for (d of grid.columns() > 1 ? packed(g.devices) : g.devices; track d.key) {
           <app-device-card
             [device]="d"
             [pending]="store.pending()"
@@ -60,7 +60,6 @@
             (send)="send(d, $event)"
             (zone)="place(d, $event)"
             (aiSecurity)="configureAI(d)"
-            (configure)="openSettings(d)"
           />
         }
       </div>

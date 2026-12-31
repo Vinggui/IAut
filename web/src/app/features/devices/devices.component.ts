@@ -5,7 +5,6 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -13,16 +12,17 @@ import { errorKey } from '../../core/api.interceptor';
 import { DeviceStore } from '../../core/device-store';
 import { Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
-import { openRelayedPage } from '../drivers/open-relayed-page';
+import { MasonryDirective } from '../../ui/masonry.directive';
 import { SkeletonComponent } from '../../ui/skeleton.component';
-import { CardCommand, DeviceCardComponent } from './device-card.component';
+import { DeviceCardComponent } from './device-card.component';
+import { CardCommand } from './device-controls.component';
 import { InputAiSecurityDialogComponent } from './input-ai-security-dialog.component';
 import { DiscoveredDevicesDialogComponent } from './discovered-devices-dialog.component';
 
 @Component({
   selector: 'app-devices',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule, SkeletonComponent, DeviceCardComponent],
+  imports: [MatButtonModule, MatCardModule, MatIconModule, TranslateModule, SkeletonComponent, MasonryDirective, DeviceCardComponent],
   templateUrl: './devices.component.html',
   styleUrl: './devices.component.scss',
 })
@@ -31,7 +31,6 @@ export class DevicesComponent implements OnDestroy {
   private readonly snack = inject(MatSnackBar);
   private readonly t = inject(TranslateService);
   private readonly dialog = inject(MatDialog);
-  private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
   protected readonly store = inject(DeviceStore);
 
@@ -95,8 +94,10 @@ export class DevicesComponent implements OnDestroy {
     }
   }
 
-  protected openSettings(d: Device): void {
-    openRelayedPage(this.router, ['/devices', d.driverId, d.id, 'page'], d.name);
+  /** Tallest cards first, so that the short ones fill the gaps beside them; the order only changes with what they show. */
+  protected packed(devices: Device[]): Device[] {
+    const rows = (d: Device) => d.ios.filter((io) => !d.hiddenIos?.includes(io.id)).length;
+    return [...devices].sort((a, b) => rows(b) - rows(a));
   }
 
   protected discover(): void {

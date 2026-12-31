@@ -1,3 +1,4 @@
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { HttpClient } from '@angular/common/http';
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
@@ -14,7 +15,8 @@ import { firstValueFrom } from 'rxjs';
 import { DeviceStore } from '../../core/device-store';
 import { AiConfig, Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
-import { CardCommand, DeviceCardComponent } from '../devices/device-card.component';
+import { DeviceCardComponent } from '../devices/device-card.component';
+import { CardCommand } from '../devices/device-controls.component';
 import { HouseAgentNote, HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseRelayStatus, HouseNarration, HouseObject, HouseRoom, HouseScanRef, HouseScanScope, HouseSelection, HouseTask, House3dService } from './house3d.service';
 import { HouseSceneComponent } from './house-scene.component';
 import { bundleHouseScans, disposeHouseScan, loadHouseScan } from './house-scan';
@@ -53,7 +55,7 @@ interface VideoFrameChoice {
     TranslateModule, DeviceCardComponent, HouseSceneComponent],
   templateUrl: './house3d.component.html',
   styleUrl: './house3d.component.scss',
-  host: { '(document:fullscreenchange)': 'fullscreenChanged()', '(document:keydown.escape)': 'closeOverlay()' },
+  host: { '(document:fullscreenchange)': 'fullscreenChanged()', '(document:keydown.escape)': '$event.defaultPrevented || closeOverlay()' },
 })
 export class House3dComponent implements OnDestroy {
   readonly zones = input.required<Zone[]>();
@@ -184,6 +186,14 @@ export class House3dComponent implements OnDestroy {
 
   constructor() {
     effect(() => { if (!this.viewer()) this.fullscreen.set(false); });
+    const overlays = inject(OverlayContainer);
+    effect((onCleanup) => {
+      const viewer = this.viewer()?.nativeElement;
+      if (!viewer || !this.fullscreen()) return;
+      // In full screen only the viewer's own content shows, so dialogs have to open inside it.
+      viewer.append(overlays.getContainerElement());
+      onCleanup(() => document.body.append(overlays.getContainerElement()));
+    });
     effect(() => {
       const layout = this.house.layout();
       const revision = this.house.revision();

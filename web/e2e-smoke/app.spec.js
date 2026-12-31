@@ -59,7 +59,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], ruleFolders: [], ruleMoveStatus: 204, saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
-    commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
+    cardSaved: [], cardStatus: 204, commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
     discoveries: [], discoveryAdds: [], discoveryStatus: 200,
     drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
     driverConfigs: {}, driverConfigSaved: [] };
@@ -205,6 +205,14 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       state.commands.push({ path, ...body });
       state.commandActive--;
       return send(route, state.commandStatus, state.commandStatus === 200 ? { status: 'ok' } : { error: 'driver said no' });
+    }
+    if (path.startsWith('/devices/') && path.endsWith('/card') && m === 'PATCH') {
+      state.cardSaved.push({ path, ...body });
+      if (state.cardStatus !== 204) return send(route, state.cardStatus, { error: 'no' });
+      const key = path.slice('/devices/'.length, -'/card'.length);
+      state.devices = state.devices.map((d) => d.key !== key ? d : { ...d, hiddenIos: d.ios.map((io) => io.id)
+        .filter((id) => !(body.show[id] ?? !(d.hiddenIos ?? []).includes(id))) });
+      return send(route, 204, null);
     }
     if (path.startsWith('/devices/') && path.endsWith('/zone') && m === 'PUT') {
       state.zonePut = { path, ...body };
@@ -673,7 +681,7 @@ test('drivers: the relayed driver page opens in its own sandboxed window', async
   }
 });
 
-test('devices: a device with its own page opens it from its card', async ({ page }, info) => {
+test('devices: a device with its own page opens it from its configuration', async ({ page }, info) => {
   const state = await mockKernel(page.context());
   state.devices[0].settingsPage = true;
   const start = '/api/driver-page/' + 'b'.repeat(64) + '/setup?tab=1#zones';
@@ -684,10 +692,15 @@ test('devices: a device with its own page opens it from its card', async ({ page
     body: `<p id="p"></p><script>document.getElementById('p').textContent = origin + ' ' + location.pathname.slice(-6) + location.search + location.hash</script>` }));
   await login(page);
   await page.goto('/devices');
-  await expect(page.getByTestId('device-dummy/fan').getByTestId('device-configure')).toHaveCount(0);
+  await page.getByTestId('device-dummy/fan').getByTestId('device-configure').click();
+  await expect(page.getByTestId('device-config')).toBeVisible();
+  await expect(page.getByTestId('device-open-page')).toHaveCount(0);
+  await page.getByTestId('device-config-close').click();
+  await expect(page.getByTestId('device-config')).toHaveCount(0);
+  await page.getByTestId('device-dummy/lamp').getByTestId('device-configure').click();
   const phone = info.project.name === 'phone';
   const popupPromise = phone ? null : page.waitForEvent('popup');
-  await page.getByTestId('device-dummy/lamp').getByTestId('device-configure').click();
+  await page.getByTestId('device-open-page').click();
   const view = phone ? page : await popupPromise;
   await expect(view.frameLocator('iframe').locator('#p')).toHaveText('null /setup?tab=1#zones');
   await expect(view.getByTestId('driver-page-address')).toHaveText('192.168.1.9');
@@ -700,6 +713,122 @@ test('devices: a device with its own page opens it from its card', async ({ page
     await view.getByTestId('driver-page-close').click();
     await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
   }
+});
+
+test('devices: a typed value is sent on Enter or when its field loses focus', async ({ page }) => {
+  const state = await mockKernel(page);
+  state.devices[0].ios.push({ id: 'minutes', name: 'Minutes', type: 'double', value: '10', ranges: ['0', '5000', '1'], writable: true });
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const field = card.getByTestId('io-minutes').getByRole('textbox');
+  const away = page.getByRole('heading', { name: 'Devices', exact: true });
+  const sent = () => state.commandStarted.map((c) => c.value);
+  await field.fill('25');
+  expect(sent()).toEqual([]);
+  await away.click();
+  await expect.poll(sent).toEqual(['25']);
+  await expect(field).toHaveValue('25');
+
+  // Enter sends once, not again when the focus leaves.
+  await field.fill('30');
+  await field.press('Enter');
+  await expect.poll(sent).toEqual(['25', '30']);
+  await expect(field).toBeEnabled();
+  await field.focus();
+  await away.click();
+  // Nothing changed, an emptied number and a cancelled edit are not sent.
+  await field.fill('');
+  await away.click();
+  await expect(field).toHaveValue('10');
+  await field.fill('99');
+  await field.press('Escape');
+  await expect(field).toHaveValue('10');
+  await away.click();
+  await page.waitForTimeout(200);
+  expect(sent()).toEqual(['25', '30']);
+});
+
+test('devices: each user chooses what a card shows', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const dialog = page.getByTestId('device-config');
+  await card.getByTestId('device-configure').click();
+  await expect(dialog.locator('.io')).toHaveCount(3);
+  const show = (id) => dialog.getByTestId('show-' + id).getByRole('checkbox');
+  await show('level').uncheck();
+  await show('lux').uncheck();
+  await expect.poll(() => state.cardSaved).toEqual([
+    { path: '/devices/dummy/lamp/card', show: { level: false } }, { path: '/devices/dummy/lamp/card', show: { lux: false } }]);
+  // Everything stays usable from the dialog.
+  await dialog.getByRole('switch').click();
+  await expect.poll(() => state.commands.at(-1)).toMatchObject({ io: 'switch', value: 'on' });
+  state.commandStatus = 502;
+  await expect(dialog.getByRole('switch')).toBeEnabled();
+  await dialog.getByRole('switch').click();
+  await expect(page.locator('.mat-mdc-snack-bar-label').first()).toBeVisible();
+
+  await page.getByTestId('device-config-close').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(card.locator('.io')).toHaveCount(1);
+  await page.reload();
+  await expect(card.getByTestId('io-switch')).toBeVisible();
+  await expect(card.locator('.io')).toHaveCount(1);
+
+  await card.getByTestId('device-configure').click();
+  await dialog.getByTestId('show-all').getByRole('checkbox').check();
+  await expect(card.locator('.io')).toHaveCount(3);
+  // A choice that could not be saved does not stick.
+  state.cardStatus = 500;
+  await show('lux').uncheck();
+  await expect(show('lux')).toBeChecked();
+});
+
+test('devices: cards keep their height and fill the space beside tall ones', async ({ page }, info) => {
+  const state = await mockKernel(page);
+  const ios = (n) => Array.from({ length: n }, (_, i) => ({ id: 'io' + i, name: 'Value ' + i, type: 'int', value: '1', writable: false }));
+  state.devices = [1, 2, 12, 1, 3, 2, 4, 1].map((n, i) => ({ key: 'dummy/d' + i, driverId: 'dummy', id: 'd' + i, name: 'Device ' + i, online: true, canControl: true, ios: ios(n) }));
+  await seedSession(page);
+  await page.goto('/devices');
+  await expect(page.getByTestId('device-dummy/d0')).toBeVisible();
+  const boxes = () => page.locator('app-device-card').evaluateAll((all) => all.map((e) => {
+    const { x, y, width, height } = e.getBoundingClientRect();
+    return { x, y, width, height, inner: e.firstElementChild.getBoundingClientRect().height, name: e.querySelector('mat-card-title').textContent };
+  }));
+  if (info.project.name === 'phone') {
+    expect((await boxes()).map((b) => b.name)).toEqual(state.devices.map((d) => d.name));
+    return;
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect.poll(async () => (await boxes())[0].name).toBe('Device 2');
+  const check = async () => {
+    const all = await boxes();
+    for (const b of all) expect(Math.abs(b.height - b.inner)).toBeLessThan(1);
+    for (const a of all) for (const b of all) {
+      if (a !== b) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, a.name + ' over ' + b.name).toBe(true);
+    }
+    const columns = new Map();
+    for (const b of all) columns.set(b.x, [...(columns.get(b.x) ?? []), b].sort((a, c) => a.y - c.y));
+    expect(columns.size).toBeGreaterThan(1);
+    for (const column of columns.values()) for (let i = 1; i < column.length; i++) {
+      const gap = column[i].y - column[i - 1].y - column[i - 1].height;
+      expect(gap).toBeGreaterThan(8);
+      expect(gap).toBeLessThan(26);
+    }
+  };
+  await check();
+  await page.screenshot({ path: info.outputPath('cards.png'), fullPage: true });
+  // Narrower columns and a smaller selection are packed again.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.getByTestId('device-dummy/d2').getByTestId('device-configure').click();
+  await page.getByTestId('show-all').getByRole('checkbox').uncheck();
+  await page.screenshot({ path: info.outputPath('dialog.png') });
+  await page.getByTestId('device-config-close').click();
+  await expect.poll(async () => (await boxes()).at(-1).name).toBe('Device 2');
+  await page.waitForTimeout(200);
+  await check();
 });
 
 test('drivers: configuration is hidden from non-admins', async ({ page }) => {
@@ -2114,6 +2243,9 @@ test('house 3d: linked objects are controls in both views, also in full screen',
     const box = await canvas.boundingBox();
     await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+    await panel.getByTestId('device-configure').click();
+    await page.getByTestId('device-config').getByTestId('io-lux').click(); // on top, also in full screen
+    await page.getByTestId('device-config-close').click();
     await panel.getByRole('button', { name: 'Close' }).click();
   };
   await useObject();
@@ -2140,6 +2272,14 @@ test('house 3d: linked objects are controls in both views, also in full screen',
   await toggle.click();
   await expect.poll(covers).toBe(true);
   await useObject();
+  // Escape closes an open dialog before it leaves full screen.
+  const middle = await canvas.boundingBox();
+  await canvas.click({ position: { x: middle.width / 2, y: middle.height / 2 } });
+  await panel.getByTestId('device-configure').click();
+  await expect(page.getByTestId('device-config')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('device-config')).toHaveCount(0);
+  await expect.poll(covers).toBe(true);
   await page.keyboard.press('Escape');
   await expect(toggle).toHaveText(/Full screen/);
   await expect.poll(covers).toBe(false);
