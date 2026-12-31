@@ -4,6 +4,8 @@ services:
     image: iaut/updater:local
     build:
       context: ./updater
+      args:
+        UPDATER_USER: "${IAUT_UPDATER_USER}"
     restart: unless-stopped
     user: "${IAUT_UPDATER_USER:?run deploy/setup-updater.sh}"
     environment:
