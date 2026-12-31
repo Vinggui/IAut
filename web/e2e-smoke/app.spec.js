@@ -59,7 +59,7 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       { id: 'pd1', userId: 'u1', userName: 'root', name: 'iPhone · Safari', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' },
       { id: 'pd3', userId: 'u2', userName: 'kid', name: 'Kid tablet', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-07-01T00:00:00Z' }],
     rules: [], ruleFolders: [], ruleMoveStatus: 204, saved: [], dry: null, ruleDraft: null, ruleDraftError: '', draftRequests: [],
-    cardSaved: [], cardStatus: 204, commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
+    nameSaved: [], nameStatus: 204, cardSaved: [], cardStatus: 204, commands: [], commandStarted: [], commandActive: 0, commandMaxActive: 0, commandStatus: 200, commandDelay: 0, devicesStatus: 200, renameStatus: 200, events: '', eventsGate: null,
     discoveries: [], discoveryAdds: [], discoveryStatus: 200,
     drivers: [{ id: 'dummy', state: 'ready', restarts: 0, name: 'Dummy', version: '1.0.0' }, { id: 'cam', state: 'broken', restarts: 3, lastError: 'boom' }],
     driverConfigs: {}, driverConfigSaved: [] };
@@ -212,6 +212,16 @@ async function mockKernel(page, { setup = false, delay = 0, user = admin, standa
       const key = path.slice('/devices/'.length, -'/card'.length);
       state.devices = state.devices.map((d) => d.key !== key ? d : { ...d, hiddenIos: d.ios.map((io) => io.id)
         .filter((id) => !(body.show[id] ?? !(d.hiddenIos ?? []).includes(id))) });
+      return send(route, 204, null);
+    }
+    if (path.startsWith('/devices/') && path.endsWith('/name') && m === 'PUT') {
+      state.nameSaved.push({ path, ...body });
+      if (state.nameStatus !== 204) return send(route, state.nameStatus, { error: 'no' });
+      const key = path.slice('/devices/'.length, -'/name'.length);
+      state.devices = state.devices.map((d) => {
+        const original = d.driverName ?? d.name;
+        return d.key !== key ? d : { ...d, name: body.name || original, driverName: body.name && body.name !== original ? original : undefined };
+      });
       return send(route, 204, null);
     }
     if (path.startsWith('/devices/') && path.endsWith('/zone') && m === 'PUT') {
@@ -784,6 +794,62 @@ test('devices: each user chooses what a card shows', async ({ page }) => {
   state.cardStatus = 500;
   await show('lux').uncheck();
   await expect(show('lux')).toBeChecked();
+});
+
+test('devices: clicking the name in the configuration renames the device for everyone', async ({ page }) => {
+  const state = await mockKernel(page, { user: kid });
+  await seedSession(page);
+  await page.goto('/devices');
+  const card = page.getByTestId('device-dummy/lamp');
+  const button = page.getByTestId('device-name');
+  const field = page.getByTestId('device-name-field');
+  const names = () => state.nameSaved.map((n) => n.name);
+  await card.getByTestId('device-configure').click();
+
+  await button.click();
+  await expect(field).toBeFocused();
+  await expect(page.getByTestId('device-name-hint')).toContainText('Desk lamp');
+  await page.keyboard.type('Reading lamp'); // replaces the selected name
+  await field.press('Enter');
+  await expect(button).toHaveText(/Reading lamp/);
+  await expect(button).toBeFocused();
+  await expect(card.locator('mat-card-title')).toHaveText('Reading lamp');
+  await expect(page.getByTestId('device-driver-name')).toContainText('Desk lamp');
+  expect(state.nameSaved).toEqual([{ path: '/devices/dummy/lamp/name', name: 'Reading lamp' }]);
+
+  // Escape keeps the name and the window; leaving the field saves.
+  await button.click();
+  await field.fill('Nope');
+  await field.press('Escape');
+  await expect(button).toHaveText(/Reading lamp/);
+  await button.click();
+  await field.fill('Bed lamp');
+  await page.getByTestId('device-driver-name').or(page.getByTestId('device-name-hint')).click();
+  await expect(button).toHaveText(/Bed lamp/);
+  expect(names()).toEqual(['Reading lamp', 'Bed lamp']);
+
+  // A name that could not be saved does not stick; an empty one restores the original.
+  state.nameStatus = 500;
+  await button.click();
+  await field.fill('Broken');
+  await field.press('Enter');
+  await expect(page.locator('.mat-mdc-snack-bar-label').first()).toBeVisible();
+  await expect(button).toHaveText(/Bed lamp/);
+  state.nameStatus = 204;
+  await button.click();
+  await field.fill('');
+  await field.press('Enter');
+  await expect(button).toHaveText(/Desk lamp/);
+  await expect(page.getByTestId('device-driver-name')).toHaveCount(0);
+  await page.getByTestId('device-config-close').click();
+  await expect(card.locator('mat-card-title')).toHaveText('Desk lamp');
+
+  // Read-only users see the name as plain text.
+  state.devices[0].canControl = false;
+  await page.reload();
+  await card.getByTestId('device-configure').click();
+  await expect(page.getByTestId('device-config')).toBeVisible();
+  await expect(button).toHaveCount(0);
 });
 
 test('devices: cards keep their height and fill the space beside tall ones', async ({ page }, info) => {

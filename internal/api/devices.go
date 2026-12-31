@@ -21,6 +21,7 @@ type DeviceHub interface {
 	List() []devices.Device
 	Get(key string) (devices.Device, bool)
 	Command(ctx context.Context, key, ioID, value, user string) (string, error)
+	Rename(ctx context.Context, key, name string) error
 	Subscribe() (<-chan devices.Event, func())
 }
 
@@ -33,6 +34,7 @@ func (s *Server) SetDevices(h DeviceHub) *Server {
 	m.HandleFunc("POST /api/v1/discoveries/{driver}/{device}", s.admin(s.acceptDiscovery))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/page", s.admin(s.openDevicePage))
 	m.HandleFunc("PATCH /api/v1/devices/{driver}/{device}/card", s.authed(s.setDeviceCard))
+	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/name", s.authed(s.setDeviceName))
 	m.HandleFunc("PUT /api/v1/devices/{driver}/{device}/zone", s.admin(s.setDeviceZone))
 	m.HandleFunc("POST /api/v1/devices/{driver}/{device}/commands", s.authed(s.sendCommand))
 	m.HandleFunc("GET /api/v1/services", s.authed(s.listServices))

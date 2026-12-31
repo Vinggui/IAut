@@ -225,6 +225,10 @@ var migrations = []string{
 		io_id TEXT NOT NULL,
 		PRIMARY KEY(user_id, device_key, io_id)
 	);`,
+	`CREATE TABLE device_names (
+		device_key TEXT PRIMARY KEY,
+		name TEXT NOT NULL
+	);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -87,6 +87,14 @@ func (f *fakeHub) Command(_ context.Context, key, io, value, user string) (strin
 	f.sent = append(f.sent, key+"|"+io+"="+value+"|"+user)
 	return "done", nil
 }
+func (f *fakeHub) Rename(_ context.Context, key, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := f.devs[key]
+	d.Name = name
+	f.devs[key] = d
+	return f.err
+}
 func (f *fakeHub) Subscribe() (<-chan devices.Event, func()) {
 	ch := make(chan devices.Event, 8)
 	f.mu.Lock()

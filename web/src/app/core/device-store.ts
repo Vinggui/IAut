@@ -123,6 +123,16 @@ export class DeviceStore {
     this.devices.update((l) => l.map((d) => (d.key === device.key ? { ...d, zoneId: zoneId || undefined } : d)));
   }
 
+  /** Renames a device for all users; an empty name goes back to the driver's. */
+  async rename(device: Device, name: string): Promise<void> {
+    await firstValueFrom(this.http.put(`/api/v1/devices/${device.key}/name`, { name }));
+    const original = device.driverName ?? device.name;
+    const next = name || original;
+    this.devices.update((l) =>
+      l.map((d) => (d.key === device.key ? { ...d, name: next, driverName: next === original ? undefined : original } : d)),
+    );
+  }
+
   /** Chooses what the signed-in user sees on the device's card. Changes show at once and are saved in order. */
   showIOs(key: string, show: Record<string, boolean>): Promise<void> {
     this.devices.update((l) =>

@@ -49,7 +49,8 @@ type Device struct {
 	Key         string   `json:"key"` // "<driver>/<device>", stable and unique across drivers
 	DriverID    string   `json:"driverId"`
 	ID          string   `json:"id"`
-	Name        string   `json:"name"`
+	Name        string   `json:"name"`                 // the shared name if someone set one
+	DriverName  string   `json:"driverName,omitempty"` // the driver's name, only set when Name replaces it
 	Icon        string   `json:"icon,omitempty"`
 	Domain      string   `json:"domain,omitempty"`
 	IOs         []IO     `json:"ios"`
@@ -80,6 +81,7 @@ type Hub struct {
 	registry *store.Store
 	accepted map[string][]string
 	legacy   map[string]bool
+	names    map[string]string // shared names by device key
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
@@ -98,7 +100,12 @@ func NewManaged(src Source, log *slog.Logger, st *store.Store, driverIDs []strin
 	if err != nil {
 		return nil, err
 	}
+	names, err := st.DeviceNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	h := New(src, log)
+	h.names = names
 	h.registry, h.accepted, h.legacy = st, accepted, legacy
 	return h, nil
 }
@@ -120,7 +127,7 @@ func New(src Source, log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hub{src: src, log: log, interval: time.Second, devices: map[string]*Device{}, conns: map[string]*conn{}, subs: map[chan Event]struct{}{}}
+	return &Hub{src: src, log: log, interval: time.Second, devices: map[string]*Device{}, conns: map[string]*conn{}, names: map[string]string{}, subs: map[chan Event]struct{}{}}
 }
 
 // Run keeps the catalogue in sync with driver availability until ctx ends.
@@ -323,8 +330,12 @@ func (h *Hub) setValue(key, io, value string) bool {
 	return false
 }
 
-func clone(d *Device) Device {
+// viewLocked copies a device for callers, under its shared name.
+func (h *Hub) viewLocked(d *Device) Device {
 	cp := *d
+	if name := h.names[d.Key]; name != "" && name != d.Name {
+		cp.Name, cp.DriverName = name, d.Name
+	}
 	cp.IOs = append([]IO(nil), d.IOs...)
 	cp.Identifiers = append([]string(nil), d.Identifiers...)
 	return cp
@@ -341,7 +352,7 @@ func (h *Hub) List() []Device {
 				continue
 			}
 		}
-		out = append(out, clone(d))
+		out = append(out, h.viewLocked(d))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {
@@ -359,7 +370,32 @@ func (h *Hub) Get(key string) (Device, bool) {
 	if !ok || (h.registry != nil && !h.isAcceptedLocked(key)) {
 		return Device{}, false
 	}
-	return clone(d), true
+	return h.viewLocked(d), true
+}
+
+// Rename gives a device a name that all users see. An empty name, or the driver's own, removes it.
+func (h *Hub) Rename(ctx context.Context, key, name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d, ok := h.devices[key]
+	if !ok || (h.registry != nil && !h.isAcceptedLocked(key)) {
+		return ErrNotFound
+	}
+	if name == d.Name {
+		name = ""
+	}
+	if h.registry != nil {
+		if err := h.registry.SetDeviceName(ctx, key, name); err != nil {
+			return err
+		}
+	}
+	if name == "" {
+		delete(h.names, key)
+	} else {
+		h.names[key] = name
+	}
+	h.publish(Event{Kind: "catalog"})
+	return nil
 }
 
 // Command sends a value to a writable IO and waits for the driver's answer ("done" or "accepted").
