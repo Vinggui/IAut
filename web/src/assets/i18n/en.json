@@ -394,6 +394,8 @@
 		"sceneLabel": "Interactive 3D house. Use the device list below for keyboard access.",
 		"navigationHint": "Drag to rotate, use two fingers or the mouse wheel to zoom, and pan to move around.",
 		"fit": "Fit house",
+		"fullscreen": "Full screen",
+		"exitFullscreen": "Exit full screen",
 		"setup": "Set up or edit",
 		"editMode": "Edit mode",
 		"exitEditMode": "Exit edit mode",

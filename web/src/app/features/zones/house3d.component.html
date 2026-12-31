@@ -30,7 +30,7 @@
       </button>
     </div>
   } @else {
-    <div class="viewer">
+    <div #viewer class="viewer" [class.fullscreen]="fullscreen()" data-testid="house3d-viewer">
       <div class="viewer-toolbar" role="group" [attr.aria-label]="'house3d.viewerOptions' | translate">
         <button mat-stroked-button type="button" (click)="showScan.set(false)" [attr.aria-pressed]="!showScan()">{{ 'house3d.illustration' | translate }}</button>
         @if (auth.isAdmin() && placedScans().length) {
@@ -38,14 +38,20 @@
         }
         <button mat-stroked-button type="button" (click)="planView.set(false)" [attr.aria-pressed]="!planView()">{{ 'house3d.view3d' | translate }}</button>
         <button mat-stroked-button type="button" (click)="planView.set(true)" [attr.aria-pressed]="planView()">{{ 'house3d.view2d' | translate }}</button>
+        <button mat-stroked-button type="button" (click)="toggleFullscreen()" data-testid="house3d-fullscreen">
+          <mat-icon>{{ fullscreen() ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>{{ (fullscreen() ? 'house3d.exitFullscreen' : 'house3d.fullscreen') | translate }}
+        </button>
       </div>
+      @if (fullscreen() && error()) { <p class="error" role="alert">{{ error() }}</p> }
+      <div class="stage">
       <app-house-scene #scene [layout]="draft()" [editMode]="editing() && canvasEditing() && !generating()"
-        [scans]="placedScans()" [showScan]="showScan()" [planView]="planView()"
+        [scans]="placedScans()" [showScan]="showScan()" [linkedDevices]="linkedDevices()" [planView]="planView()"
         [activeObject]="selection()?.id || ''" (objectSelected)="selection.set($event)" (moved)="moveObject($event)" (selected)="selectedKey.set($event)" />
       <button mat-stroked-button type="button" class="fit-view" (click)="scene.fit()">{{ 'house3d.fit' | translate }}</button>
       @if (!editing()) {
         <button mat-stroked-button type="button" class="close-view" (click)="house.sceneOpen.set(false); selectedKey.set('')">{{ 'house3d.closeScene' | translate }}</button>
       }
+      </div>
       @if (editing()) {
         <div class="scene-editor" data-testid="house3d-scene-editor">
           <button mat-stroked-button type="button" (click)="showScan.set(false); canvasEditing.set(!canvasEditing()); selection.set(null); selectedKey.set('')" [disabled]="generating()" data-testid="house3d-edit-mode">

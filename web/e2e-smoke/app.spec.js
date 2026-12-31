@@ -2096,6 +2096,55 @@ test('house 3d: renders simple primitives without online assets', async ({ page 
   const options = await page.evaluate(() => window.__houseFetchOptions);
   expect(options).toHaveLength(0);
   await expect(page.getByText('Some furniture assets could not be loaded', { exact: false })).toHaveCount(0);
+test('house 3d: linked objects are controls in both views, also in full screen', async ({ page }) => {
+  const state = await mockKernel(page);
+  const scan = sampleHouseGLB();
+  state.houseMedia = [{ id: '1', name: 'kitchen.glb', kind: 'scan', contentType: 'model/gltf-binary', size: scan.length, createdAt: '2026-01-01T00:00:00Z' }];
+  state.houseMediaBytes.set('1', scan);
+  state.houseLayout = { scans: [{ id: '1', x: 0, z: 0, rotation: 0 }], rooms: [{ id: 'room1', scanId: '1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, height: 1, objects: [
+    { id: 'lamp1', kind: 'other', deviceKey: 'dummy/lamp', x: 0, z: 0, elevation: 0.25, rotation: 0 },
+  ] }] };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-open-scene').click();
+  const canvas = page.getByTestId('house3d-scene').locator('canvas');
+  const panel = page.locator('.device-panel');
+  const useObject = async () => {
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
+    await panel.getByRole('button', { name: 'Close' }).click();
+  };
+  await useObject();
+  await page.getByRole('button', { name: 'Original scan' }).click();
+  await useObject();
+
+  const viewer = page.getByTestId('house3d-viewer');
+  const covers = () => viewer.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.width - innerWidth) < 2 && Math.abs(box.height - innerHeight) < 2 && box.x === 0 && box.y === 0;
+  });
+  const toggle = page.getByTestId('house3d-fullscreen');
+  await toggle.click();
+  await expect(toggle).toContainText('Exit full screen');
+  expect(await page.evaluate(() => document.fullscreenElement?.dataset.testid)).toBe('house3d-viewer');
+  await expect.poll(covers).toBe(true);
+  await useObject();
+  await toggle.click();
+  await expect(toggle).toHaveText(/Full screen/);
+  await expect.poll(covers).toBe(false);
+
+  // Browsers without full screen for page elements, such as those on iPhones.
+  await viewer.evaluate((element) => { element.requestFullscreen = undefined; });
+  await toggle.click();
+  await expect.poll(covers).toBe(true);
+  await useObject();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveText(/Full screen/);
+  await expect.poll(covers).toBe(false);
+});
+
   await expect(page.getByText('3D assets from Poly Haven, loaded online as needed.')).toHaveCount(0);
 });
 

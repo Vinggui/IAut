@@ -412,6 +412,8 @@
 		"sceneLabel": "Casa 3D interativa. Use a lista de dispositivos abaixo para acesso pelo teclado.",
 		"navigationHint": "Arraste para girar, use dois dedos ou a roda do mouse para ampliar e desloque para se mover.",
 		"fit": "Enquadrar casa",
+		"fullscreen": "Tela cheia",
+		"exitFullscreen": "Sair da tela cheia",
 		"setup": "Configurar ou editar",
 		"accessibleDevices": "Dispositivos nesta casa",
 		"approximate": "O modelo é aproximado. Revise os cômodos e dispositivos antes de salvar.",

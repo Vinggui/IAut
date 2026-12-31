@@ -18,7 +18,7 @@ import type { PlacedScan } from './house-scan';
   `,
   styles: `
     :host { display: block; min-width: 0; }
-    .viewport { width: 100%; height: clamp(24rem, 60vh, 48rem); border-radius: 1rem; overflow: hidden;
+    .viewport { width: 100%; height: var(--house-scene-height, clamp(24rem, 60vh, 48rem)); border-radius: 1rem; overflow: hidden;
       background: var(--iaut-surface-soft); touch-action: none; }
     .viewport canvas { display: block; width: 100%; height: 100%; }
     p { color: var(--mat-sys-error); }
@@ -28,6 +28,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly layout = input.required<HouseLayout>();
   readonly editMode = input(false);
   readonly activeObject = input('');
+  /** Keys of the devices whose objects can be used as controls. */
+  readonly linkedDevices = input<ReadonlySet<string>>(new Set());
   readonly scans = input<PlacedScan[]>([]);
   readonly showScan = input(false);
   readonly planView = input(false);
@@ -60,7 +62,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   ngAfterViewInit(): void {
     try {
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     } catch {
       this.error.set(this.t.instant('house3d.webglUnavailable'));
       return;
@@ -96,18 +98,18 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.resize = new ResizeObserver(() => this.resizeScene());
     this.resize.observe(element);
     this.resizeScene();
+    this.rebuild();
     this.updateView();
     void this.updateScan();
-    this.rebuild();
     this.animate();
   }
 
   ngOnChanges(): void {
     if (this.renderer) {
       this.pointerCancel();
+      this.rebuild();
       this.updateView();
       void this.updateScan();
-      this.rebuild();
     }
   }
 
@@ -136,10 +138,12 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   private hit(): THREE.Object3D | undefined {
-    for (const hit of this.raycaster.intersectObject(this.building, true)) {
+    // Badges are drawn over everything, so they also come first here.
+    for (const hit of [...this.raycaster.intersectObjects(this.model.badges, false), ...this.raycaster.intersectObject(this.building, true)]) {
       let node: THREE.Object3D | null = hit.object;
       while (node && node !== this.building) {
-        if (typeof node.userData['id'] === 'string') return node;
+        // Highlights stay visible behind other objects; only editing needs the objects without a device.
+        if (typeof node.userData['id'] === 'string' && (this.editMode() || this.linkedDevices().has(node.userData['deviceKey']))) return node;
         node = node.parent;
       }
     }
@@ -147,9 +151,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   private readonly pointerDown = (event: PointerEvent): void => {
-    if (!this.renderer || this.showScan() || event.button !== 0 || this.drag) return;
+    if (!this.renderer || event.button !== 0 || this.drag) return;
     this.down = { x: event.clientX, y: event.clientY };
-    if (!this.editMode()) return;
+    if (!this.editMode() || this.showScan()) return;
     this.aim(event);
     const node = this.hit();
     if (!node) return;
@@ -162,7 +166,12 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   };
 
   private readonly pointerMove = (event: PointerEvent): void => {
-    if (!this.drag || this.drag.pointer !== event.pointerId || !this.renderer) return;
+    if (!this.renderer) return;
+    if (!this.drag && !event.buttons && event.pointerType === 'mouse') {
+      this.aim(event);
+      this.renderer.domElement.style.cursor = this.hit() ? 'pointer' : '';
+    }
+    if (!this.drag || this.drag.pointer !== event.pointerId) return;
     this.aim(event);
     const point = this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
     const room = this.layout().rooms.find((room) => room.id === this.drag!.selection.roomId);
@@ -207,9 +216,13 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.renderer) return;
     const { clientWidth, clientHeight } = this.viewport().nativeElement;
     if (!clientWidth || !clientHeight) return;
-    this.camera.aspect = clientWidth / clientHeight;
-    this.camera.updateProjectionMatrix();
     const aspect = clientWidth / clientHeight;
+    // Keep the same width in view when the viewport becomes narrower, as when a phone goes full screen.
+    const narrowing = Math.min(1, this.camera.aspect) / Math.min(1, aspect);
+    if (this.controls) this.camera.position.sub(this.controls.target).multiplyScalar(narrowing).add(this.controls.target);
+    this.planCamera.zoom /= narrowing;
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
     this.planCamera.left = -10 * aspect;
     this.planCamera.right = 10 * aspect;
     this.planCamera.top = 10;
@@ -221,7 +234,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private animate(): void {
     if (this.destroyed || !this.renderer) return;
     this.controls?.update();
-    this.renderer.render(this.scene, this.planView() ? this.planCamera : this.camera);
+    const camera = this.planView() ? this.planCamera : this.camera;
+    this.model.updateHighlights(camera, this.renderer.domElement.clientHeight);
+    this.renderer.render(this.scene, camera);
     this.frame = requestAnimationFrame(() => this.animate());
   }
 
@@ -250,7 +265,6 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private updateView(): void {
     if (!this.controls) return;
-    this.building.visible = !this.showScan();
     this.scanGroup.visible = this.showScan();
     this.controls.object = this.planView() ? this.planCamera : this.camera;
     this.controls.enableRotate = !this.planView();
@@ -292,8 +306,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   private rebuild(): void {
-    this.model.build(this.layout(), this.activeObject());
-    if (this.planView()) this.model.label(this.layout());
+    // The original view shows the linked objects at their places in the scan.
+    this.model.build(this.layout(), { active: this.activeObject(), linked: this.linkedDevices(), linkedOnly: this.showScan() });
+    if (this.planView() && !this.showScan()) this.model.label(this.layout());
     if (!this.fitted && this.layout().rooms.length) this.fit();
   }
 }

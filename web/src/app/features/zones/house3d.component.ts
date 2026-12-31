@@ -53,6 +53,7 @@ interface VideoFrameChoice {
     TranslateModule, DeviceCardComponent, HouseSceneComponent],
   templateUrl: './house3d.component.html',
   styleUrl: './house3d.component.scss',
+  host: { '(document:fullscreenchange)': 'fullscreenChanged()', '(document:keydown.escape)': 'closeOverlay()' },
 })
 export class House3dComponent implements OnDestroy {
   readonly zones = input.required<Zone[]>();
@@ -97,6 +98,13 @@ export class House3dComponent implements OnDestroy {
     const selection = this.selection();
     return this.draft().rooms.find((room) => room.id === selection?.roomId)?.objects.find((item) => item.id === selection?.id);
   });
+  /** Devices this person can use; their objects are highlighted. Device updates must not rebuild the scene. */
+  protected readonly linkedDevices = computed<ReadonlySet<string>>(() => {
+    const available = new Set(this.devices.devices().map((device) => device.key));
+    return new Set(this.draft().rooms.flatMap((room) => room.objects.flatMap(({ deviceKey }) => deviceKey && available.has(deviceKey) ? [deviceKey] : [])));
+  }, { equal: (a, b) => a.size === b.size && [...a].every((key) => b.has(key)) });
+  private readonly viewer = viewChild<ElementRef<HTMLElement>>('viewer');
+  protected readonly fullscreen = signal(false);
   protected readonly history = signal<HouseLayout[]>([]);
   private readonly scanBlobs = signal<Record<string, Blob>>({});
   protected readonly scans = computed(() => this.draft().scans ?? []);
@@ -175,6 +183,7 @@ export class House3dComponent implements OnDestroy {
   private identity = '';
 
   constructor() {
+    effect(() => { if (!this.viewer()) this.fullscreen.set(false); });
     effect(() => {
       const layout = this.house.layout();
       const revision = this.house.revision();
@@ -239,6 +248,33 @@ export class House3dComponent implements OnDestroy {
     this.stopMedia();
     this.house.editing.set(false);
     this.frames.set([]);
+  }
+
+  protected async toggleFullscreen(): Promise<void> {
+    const viewer = this.viewer()?.nativeElement;
+    if (!viewer) return;
+    if (document.fullscreenElement === viewer) return document.exitFullscreen();
+    if (this.fullscreen()) return this.closeOverlay();
+    try {
+      await viewer.requestFullscreen();
+    } catch {
+      // iPhones only allow videos in full screen; cover the page instead.
+      viewer.setAttribute('popover', 'manual');
+      viewer.showPopover?.();
+      this.fullscreen.set(true);
+    }
+  }
+
+  protected fullscreenChanged(): void {
+    const viewer = this.viewer()?.nativeElement;
+    this.fullscreen.set(!!viewer && document.fullscreenElement === viewer);
+  }
+
+  protected closeOverlay(): void {
+    const viewer = this.viewer()?.nativeElement;
+    if (!viewer?.hasAttribute('popover')) return;
+    viewer.removeAttribute('popover');
+    this.fullscreen.set(false);
   }
 
   protected selectedDevice(): Device | undefined {
