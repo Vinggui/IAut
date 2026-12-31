@@ -5,7 +5,7 @@ RUN npm ci --force
 COPY web/ ./
 RUN npm run test:i18n && npx ng build --configuration production
 
-FROM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS kernel
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS kernel
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

@@ -12,8 +12,9 @@
   NVIDIA Container Toolkit, or Docker Desktop's supported WSL GPU integration. The
   wizard configures GPU access; it does not install drivers. Voice defaults to CPU.
 
-IAUT is built locally from this checkout; a published IAUT registry image/release
-pipeline is not provided yet. The multi-stage image includes the compiled UI,
+IAUT is built locally from this checkout. After every check passes on `main`, GitHub
+also publishes the image (with `cloudflared`) to the repository's private registry, tagged
+`main` and with the commit id. Installations do not use it or update by themselves. The multi-stage image includes the compiled UI,
 kernel, and dummy gRPC driver, and runs as UID/GID 10001, not root. The Go, Node,
 runtime, Ollama, Speaches, and optional cloudflared images are pinned by digest. Their manifests include
 Linux amd64 and arm64; actual Pi/GPU execution must be verified on the target.
@@ -360,6 +361,7 @@ and access. Keep secrets in appropriate private storage, not in this file.
 Minimal install:
 
 ```bash
+export IAUT_LITELLM_KEY="sk-$(openssl rand -hex 32)" # keep it in a private .env to reuse it
 docker compose config --quiet
 docker compose up -d --build --wait --wait-timeout 240
 ```

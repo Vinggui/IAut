@@ -244,18 +244,17 @@ func (l *link) subscribe(ctx context.Context, client paho.Client, active map[str
 			active[filter] = true
 		}
 		token := client.SubscribeMultiple(filters, nil)
-		err := wait(ctx, token, publishTimeout)
+		// The results are only safe to read once the broker has answered: until then paho may still be writing them.
+		if err := wait(ctx, token, publishTimeout); err != nil {
+			return err
+		}
 		if t, ok := token.(*paho.SubscribeToken); ok {
 			for filter, code := range t.Result() {
 				if code == 0x80 {
 					*refused = errors.New("the broker does not allow reading some topics")
 					slog.Warn("the MQTT broker refused a subscription", "topic", filter)
-					err = nil
 				}
 			}
-		}
-		if err != nil {
-			return err
 		}
 	}
 	return nil

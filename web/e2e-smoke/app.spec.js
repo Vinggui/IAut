@@ -1152,6 +1152,7 @@ test('additional admins can access automation but cannot delete the primary acco
   const state = await mockKernel(page, { user: secondAdmin });
   state.users = [admin, secondAdmin];
   await login(page, 'kid');
+  await openSidebar(page);
   await expect(page.locator('a[href="/rules"]')).toBeVisible();
   await page.goto('/rules');
   await expect(page.getByTestId('rule-new')).toBeVisible();
@@ -1173,6 +1174,7 @@ test('an open session refreshes changed admin permissions', async ({ page }) => 
   state.currentUser = { ...kid, role: 'admin' };
   await page.clock.fastForward(31000);
   await expect(page.getByTestId('permissions-refresh-error')).toHaveCount(0);
+  await openSidebar(page);
   await expect(page.locator('a[href="/rules"]')).toBeVisible();
   await page.goto('/rules');
   await expect(page.getByTestId('rule-new')).toBeVisible();
@@ -1413,12 +1415,20 @@ async function hostApp(page, origin) {
   });
 }
 
+/** The production build gives lazy pages anonymous names (chunk-<hash>.js), so find one by a test id in its template. */
+function chunkWith(testId) {
+  const fs = require('fs');
+  const found = fs.readdirSync(DIST).filter((f) => /^chunk-.*\.js$/.test(f) && fs.readFileSync(require('path').join(DIST, f), 'utf8').match(new RegExp(`["'\`]${testId}["'\`]`)));
+  expect(found, `the chunk with ${testId}`).toHaveLength(1);
+  return found[0];
+}
+
 for (const status of [200, 404]) {
   test(`direct access: login module failure (${status}) offers reload and recovers`, async ({ page }) => {
     const origin = 'http://remote.test';
     await hostApp(page, origin);
     await mockKernel(page);
-    const pattern = `${origin}/login.component-*.js`;
+    const pattern = `${origin}/${chunkWith('login-form')}`;
     await page.route(pattern, (route) => route.fulfill({ status, contentType: 'text/html', body: '<html>stale fallback</html>' }));
     await page.goto(`${origin}/login`);
     await expect(page.getByTestId('page-load-failed')).toContainText('could not load');
@@ -1643,7 +1653,7 @@ test('direct access: a failed devices module after login does not report a login
   await hostApp(page, remote);
   const state = await mockKernel(page, { gated: true });
   await page.route(`${HOME}/**`, (route) => route.abort());
-  const pattern = `${remote}/devices.component-*.js`;
+  const pattern = `${remote}/${chunkWith('devices-list')}`;
   await page.route(pattern, (route) => route.fulfill({ status: 404, body: 'not found' }));
   await page.goto(directConnection(remote, { local: HOME, publicUrl: remote }));
   await expect(page.getByTestId('login-form')).toBeVisible();
@@ -4586,10 +4596,17 @@ test('remote access: warns before cutting the tunnel you are using', async ({ pa
   await expect(page.getByTestId('remote-cut-warning')).toBeVisible();
 });
 
-test('remote access tab is admin only', async ({ page }) => {
+test('remote access: regular users can pair their own phone but not see the tunnel settings', async ({ page }) => {
   await mockKernel(page, { user: kid });
+  const adminCalls = [];
+  page.on('request', (r) => { if (/\/api\/v1\/(remote|connections\/invitation|users)$/.test(r.url())) adminCalls.push(r.url()); });
   await login(page, 'kid');
-  await expect(page.locator('a[href="/remote"]')).toHaveCount(0);
-  await page.goto('/remote');
-  await expect(page).toHaveURL(/\/devices$/);
+  await openSidebar(page);
+  await page.locator('a[href="/remote"]').click();
+  await expect(page).toHaveURL(/\/remote$/);
+  await expect(page.getByTestId('connection-generate')).toBeVisible();
+  await expect(page.getByTestId('remote-provider')).toHaveCount(0);
+  await expect(page.getByTestId('connection-user')).toHaveCount(0);
+  await expect(page.getByTestId('remote-devices')).toHaveCount(0);
+  expect(adminCalls).toEqual([]);
 });
