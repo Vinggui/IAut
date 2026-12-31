@@ -556,6 +556,25 @@ To restore a backup into a new, empty volume with the matching checkout/config:
 ./deploy/generated/compose.sh up -d --wait
 ```
 
+## Deploy button
+
+GitHub's **Actions -> deploy -> Run workflow** updates the live installation to the latest
+version that passed every check on `main`, or to the commit id you give. A runner on the
+home server does the work with `deploy/update-live.sh`: it stops IAUT, copies its data to
+`deploy/generated/backups/update-*.tar.gz`, starts the new version and checks it. If the new
+version is not healthy, the previous one returns together with that copy of the data. The last
+three copies and `iaut/local:before-update-*` images are kept.
+
+Only the `iaut` container is updated; LiteLLM, Whisper, sidecar drivers and the Claude agent are
+not. If the installation's Compose settings changed since IAUT started, the update stops before
+touching anything; review them and tick the option to apply them.
+
+The runner lives outside this checkout, in `~/actions-runner`, as its own Compose project. It
+has access to Docker, which means full control of the server, so it refuses every job other
+than this workflow started by hand on `main`. Anyone who can push to `main` and start workflows
+can therefore change the server. To remove it, run `docker compose down` in that folder and
+delete the runner under the repository's Settings -> Actions -> Runners.
+
 ## Hardware and remote access boundaries
 
 The default image includes the dummy, MQTT and optional system-info drivers, not third-party
