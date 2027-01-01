@@ -49,7 +49,7 @@ export function createHome() {
       device('mqtt/leak', 'Sink leak sensor', 'water_drop', 'kitchen', [io('leak', 'Leak', 'text', 'dry'), io('battery', 'Battery (%)', 'int', '93')]),
       device('mqtt/bedside-lamp', 'Bedside lamp', 'nightlight', 'bedroom', [power('off'), brightness('20')]),
       device('mqtt/bedroom-fan', 'Ceiling fan', 'air', 'bedroom', [power('off'), input('speed', 'Speed', 'slider', '2', 1, { ranges: ['1', '4'] })]),
-      device('mqtt/bedroom-ac', 'Air conditioner', 'ac_unit', 'bedroom', [power('off'), input('target', 'Target (°C)', 'slider', '23', 1, { ranges: ['16', '30', '1'] })]),
+      device('mqtt/bedroom-ac', 'Air conditioner', 'ac_unit', 'bedroom', [power('off'), input('mode', 'Mode (cool or heat)', 'text', 'cool'), input('target', 'Target (°C)', 'slider', '23', 1, { ranges: ['16', '30', '1'] })]),
       device('kasa/desk-light', 'Desk light', 'desk', 'office', [power('on')]),
       device('systeminfo/server', 'IAut server', 'monitor_heart', 'office', [io('cpu', 'CPU (%)', 'int', '6'), io('memory', 'Memory', 'text', '1.9 of 8 GB'),
         io('disk', 'Disk', 'text', '41 of 234 GB'), io('uptime', 'Uptime', 'text', '18 days')]),
