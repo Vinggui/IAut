@@ -2377,7 +2377,9 @@ test('house 3d: linked objects are controls in both views, also in full screen',
   await expect.poll(covers).toBe(false);
 });
 
-test('house 3d: objects show what their devices are doing', async ({ page }) => {
+/** A house with one object at a time, and a look at the colors of its picture. */
+async function houseWithDevices(page) {
+  test.slow(); // drawing without a graphics card takes long on a slow machine
   const state = await mockKernel(page);
   const device = (id, domain, ios) => ({ key: `mqtt/${id}`, driverId: 'mqtt', id, name: id, domain, online: true, zoneId: 'z1', canControl: true, ios });
   const power = (id) => ({ id, type: 'toggle', value: 'off', writable: true });
@@ -2425,44 +2427,58 @@ test('house 3d: objects show what their devices are doing', async ({ page }) => 
     state.events = `data: ${JSON.stringify({ kind: 'state', device: `mqtt/${id}`, io, value })}\n\n`;
   };
 
-  await open('switch', 'plug');
-  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
-  expect((await colors()).green).toBeLessThan(20);
-  set('plug', 'switch_plug', 'on'); // arrives while the house is open
-  await expect.poll(async () => (await colors()).green, { timeout: 15000 }).toBeGreaterThan(100);
-  expect((await colors()).blue).toBeLessThan(20);
-
-  await open('lamp', 'lamp');
-  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
-  expect((await colors()).warm).toBeLessThan(20);
-  set('lamp', 'light_lamp', 'on');
-  await open('lamp', 'lamp');
-  await expect.poll(async () => (await colors()).warm).toBeGreaterThan(100);
-
-  await open('ac', 'ac');
-  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
-  const off = await colors();
-  expect(off.warm).toBeLessThan(20);
-  set('ac', 'climate_ac_mode', 'cool');
-  await open('ac', 'ac');
-  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(off.blue + 200);
-  expect((await colors()).warm).toBeLessThan(20);
-  set('ac', 'climate_ac_mode', 'heat');
-  await open('ac', 'ac');
-  await expect.poll(async () => (await colors()).warm).toBeGreaterThan(200);
-
   const moves = async () => {
     const canvas = page.getByTestId('house3d-scene').locator('canvas');
     const before = await canvas.screenshot();
     await page.waitForTimeout(700);
     return !before.equals(await canvas.screenshot());
   };
+  return { open, colors, set, moves };
+}
+
+test('house 3d: a switch turns green while on', async ({ page }) => {
+  const { open, colors, set } = await houseWithDevices(page);
+  await open('switch', 'plug');
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
+  expect((await colors()).green).toBeLessThan(20);
+  set('plug', 'switch_plug', 'on'); // arrives while the house is open
+  await expect.poll(async () => (await colors()).green, { timeout: 15000 }).toBeGreaterThan(100);
+  expect((await colors()).blue).toBeLessThan(20);
+});
+
+test('house 3d: a light glows while on', async ({ page }) => {
+  const { open, colors, set } = await houseWithDevices(page);
+  await open('lamp', 'lamp');
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
+  expect((await colors()).warm).toBeLessThan(20);
+  set('lamp', 'light_lamp', 'on');
+  await open('lamp', 'lamp');
+  await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(100);
+});
+
+test('house 3d: an air conditioner blows cold or hot air', async ({ page }) => {
+  const { open, colors, set } = await houseWithDevices(page);
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
+  const off = await colors();
+  expect(off.warm).toBeLessThan(20);
+  set('ac', 'climate_ac_mode', 'cool');
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(off.blue + 200);
+  expect((await colors()).warm).toBeLessThan(20);
+  set('ac', 'climate_ac_mode', 'heat');
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(200);
+});
+
+test('house 3d: a fan turns while on', async ({ page }) => {
+  const { open, set, moves } = await houseWithDevices(page);
   await open('fan', 'fan');
   await page.waitForTimeout(700);
   expect(await moves()).toBe(false); // oscillation alone does not run the fan
   set('fan', 'fan_fan', 'on');
   await open('fan', 'fan');
-  await expect.poll(moves).toBe(true);
+  await expect.poll(moves, { timeout: 20000 }).toBe(true);
 });
 
 test('house 3d: renders simple primitives without online assets', async ({ page }) => {
