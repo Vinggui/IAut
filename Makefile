@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: all build proto lint test legacy-note
+.PHONY: all build proto lint test
 all: build
 
 build:
