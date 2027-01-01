@@ -2474,6 +2474,29 @@ test('house 3d: an air conditioner blows cold or hot air', async ({ page }) => {
   await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(200);
 });
 
+test('house 3d: a fan that is changed into a light stops turning', async ({ page }) => {
+  const { open, set, moves } = await houseWithDevices(page);
+  set('plug', 'switch_plug', 'on');
+  await open('fan', 'plug');
+  await expect.poll(moves, { timeout: 20000 }).toBe(true);
+  await page.getByTestId('house3d-setup').click();
+  await page.getByTestId('house3d-edit-mode').click();
+  await page.getByTestId('house3d-select-next').click();
+  const tools = page.getByTestId('house3d-selected-object');
+  await expect(tools.getByLabel('Item')).toHaveValue('fan');
+  await expect(tools.getByLabel('Linked device')).toHaveValue('mqtt/plug');
+  await tools.getByLabel('Item').selectOption('lamp');
+  await expect.poll(moves, { timeout: 20000 }).toBe(false);
+});
+
+test('house 3d: a light linked to a fan does not turn it', async ({ page }) => {
+  const { open, colors, set, moves } = await houseWithDevices(page);
+  set('lamp', 'light_lamp', 'on');
+  await open('fan', 'lamp');
+  await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(100);
+  expect(await moves()).toBe(false);
+});
+
 test('house 3d: an unlocked door is translucent', async ({ page }) => {
   const { open, colors, set } = await houseWithDevices(page);
   await open('door', 'lock');

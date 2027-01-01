@@ -83,9 +83,10 @@ export function houseEffects(kind: HouseKind, state?: HouseDeviceState): HouseEf
   const control = kind === 'switch' || kind === 'outlet';
   const is = (type: DeviceType, ...kinds: HouseKind[]) => kinds.includes(kind) ||
     state.type === type && !control && !['fan', 'ac', 'lamp', 'bulb'].includes(kind);
-  effects.spin = is('fan', 'fan');
+  // A light that hangs on a fan does not turn it.
+  effects.spin = is('fan', 'fan') && state.type !== 'light';
   if (is('climate', 'ac')) effects.air = state.hot ? 'hot' : 'cold';
-  effects.glow = is('light', 'lamp', 'bulb');
+  effects.glow = is('light', 'lamp', 'bulb') || kind === 'fan' && state.type === 'light';
   effects.green = state.type === 'switch' || control && state.type !== 'climate';
   return effects;
 }

@@ -67,11 +67,11 @@
                 <strong>{{ item.label || ('house3d.kind_' + item.kind | translate) }}</strong>
                 <label>{{ 'house3d.color' | translate }}<input type="color" [value]="item.color || '#b7c4b8'" (change)="editObject('color', $any($event.target).value)" data-testid="house3d-color" /></label>
                 <label>{{ 'house3d.kind' | translate }}<select [value]="item.kind" (change)="editObject('kind', $any($event.target).value)">
-                  @for (kind of kinds; track kind) { <option [value]="kind">{{ 'house3d.kind_' + kind | translate }}</option> }
+                  @for (kind of kinds; track kind) { <option [value]="kind" [selected]="kind === item.kind">{{ 'house3d.kind_' + kind | translate }}</option> }
                 </select></label>
                 <label>{{ 'house3d.device' | translate }}<select [value]="item.deviceKey || ''" (change)="editObject('deviceKey', $any($event.target).value)">
                   <option value="">{{ 'house3d.noDevice' | translate }}</option>
-                  @for (device of devices.devices(); track device.key) { <option [value]="device.key">{{ device.name }}</option> }
+                  @for (device of devices.devices(); track device.key) { <option [value]="device.key" [selected]="device.key === item.deviceKey">{{ device.name }}</option> }
                 </select></label>
                 <div class="move-tools" role="group" [attr.aria-label]="'house3d.moveObject' | translate">
                   <button mat-icon-button type="button" (click)="nudge(-0.1, 0)" [attr.aria-label]="'house3d.moveLeft' | translate"><mat-icon>arrow_back</mat-icon></button>

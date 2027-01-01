@@ -187,9 +187,10 @@ export class HouseModel {
   /** Moves fans and air. Call before each frame. */
   animate(seconds: number): void {
     for (const { item, object, spinning } of this.linked) {
-      let spin = this.spins.get(item.id);
+      const key = `${item.id} ${item.kind}`; // what stops being a fan stops turning at once
+      let spin = this.spins.get(key);
       if (!spin && !spinning) continue;
-      if (!spin) this.spins.set(item.id, spin = { angle: 0, speed: 0 });
+      if (!spin) this.spins.set(key, spin = { angle: 0, speed: 0 });
       // Fans gain and lose speed gradually.
       spin.speed += ((spinning ? fanSpeed : 0) - spin.speed) * Math.min(1, seconds * 2);
       spin.angle = (spin.angle + spin.speed * seconds) % (Math.PI * 2);
