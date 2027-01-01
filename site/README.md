@@ -27,6 +27,7 @@ A repository has one Pages site. The hosted web app (`pages.yml`, off unless the
 | Links to this repository and the install steps | `repositoryPublic` in `content/site.json` |
 | Donation section | `donations` in `content/site.json`; it is left out of the page until `enabled` is true |
 | The demo's devices, people, automations and history | `demo/home.js` |
+| What the web app switches off in the demo: signing out, the login page, adding and deleting users | `isDemo` in `../web/src/app/core/demo.ts` |
 | The demo assistant's prepared answers | `demo/assistant.js` |
 
 After a visible change, renew the pictures with `node test/capture.mjs` and build again.
@@ -37,7 +38,7 @@ The house on the front page and in the demo is one GLB file, described by `house
 
 1. Put the scan in `house/`, for example `house/scan.glb`, in metres with Y up. Anyone can download it, so remove what should not be public.
 2. In `house/house.json`, set `model` to its file name and `modelName` to the name the demo shows. Line it up with `placement` (`x` and `z` in metres, `rotation` in degrees).
-3. Change `rooms` to match the scan. The `deviceKey` of an object is the device from `demo/home.js` that it controls, and lamps get their light on the front page from it.
+3. Change `rooms` to match the scan. The `deviceKey` of an object is the device from `demo/home.js` that it controls, and lamps get their light on the front page from it. The fan, air conditioner and front door on the front page are found by their `id`, and only turn if the GLB has a separate node with that name. Put `sprinklers` where the lawn is.
 
 `npm run house` draws the stand-in, `house/house.glb`, again from `house.json`.
 

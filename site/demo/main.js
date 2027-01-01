@@ -2,6 +2,9 @@
 // instead of the network, and the visitor is already signed in as the administrator.
 import { createKernel } from './kernel.js';
 
+// Tells the web app to switch off signing out and adding or deleting users (web/src/app/core/demo.ts).
+document.documentElement.dataset.iautDemo = '';
+
 const baseUrl = new URL('.', document.baseURI);
 const kernel = createKernel({ baseUrl });
 /** The web app loads its texts from /assets/, but here it lives in a folder. */

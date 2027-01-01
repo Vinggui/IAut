@@ -14,6 +14,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { errorKey } from '../../core/api.interceptor';
+import { isDemo } from '../../core/demo';
 import { Role, User } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
 import { ConfirmDialogComponent } from '../../ui/confirm-dialog.component';
@@ -46,6 +47,8 @@ export class UsersComponent {
   private readonly fb = inject(FormBuilder).nonNullable;
   protected readonly me = inject(AuthService).user;
 
+  /** The website's demo keeps the people it came with. */
+  protected readonly isDemo = isDemo;
   protected readonly roles: Role[] = ['admin', 'user', 'guest'];
   protected readonly users = signal<User[]>([]);
   protected readonly loading = signal(true);

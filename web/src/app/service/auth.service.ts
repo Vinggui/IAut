@@ -6,6 +6,7 @@ import { BehaviorSubject, EMPTY, catchError, exhaustMap, filter, firstValueFrom,
 import { isDeviceRequired } from '../core/api.interceptor';
 import { LoginResponse, PairResponse, SystemInfo, User } from '../core/models';
 import { session } from '../core/session';
+import { isDemo } from '../core/demo';
 import {
   DEVICE_HEADER,
   SystemEntry,
@@ -87,6 +88,8 @@ export class AuthService {
   /** True once the initial session check finished, so the UI can show skeletons until then. */
   readonly ready = signal(false);
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
+  /** The website's demo keeps its visitor signed in. */
+  readonly canSignOut = !isDemo;
   readonly permissionsRefreshFailed = signal(false);
 
   /** Kept for the shell components that subscribe to the current user. */
@@ -524,7 +527,7 @@ export class AuthService {
 
   /** Back to the system picker ("switch environment"). Tokens stay stored for each system. */
   async switchEnvironment(): Promise<void> {
-    if (this.embedded()) {
+    if (isDemo || this.embedded()) {
       return;
     }
     this.setUser(null);
@@ -586,6 +589,7 @@ export class AuthService {
   }
 
   async signOut(): Promise<void> {
+    if (isDemo) return;
     try {
       await firstValueFrom(this.http.post('/api/v1/auth/logout', {}));
     } catch {
@@ -598,6 +602,7 @@ export class AuthService {
   /** Called by the HTTP interceptor when the server rejects our token. */
   /** The kernel refused the device locally or remotely (not enrolled, expired or revoked). */
   deviceLocked(): void {
+    if (isDemo) return;
     this.deviceRequired.set(true);
     if (this.user()) {
       // Retain the separate session credential, but require device authorization again.
@@ -607,7 +612,7 @@ export class AuthService {
   }
 
   expire(): void {
-    if (!this.user()) {
+    if (isDemo || !this.user()) {
       return;
     }
     this.clear();

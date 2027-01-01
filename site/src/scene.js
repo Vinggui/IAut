@@ -1,18 +1,19 @@
 // The house behind the story. Scrolling sets the time of day, which sets the light, the camera and
-// which lamps are on; visitors can also tap the lamps themselves.
+// which devices are on; visitors can also tap the devices themselves.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import house from '../house/house.json';
+import { createAir, createWater } from './effects.js';
 
 const color = (hex) => new THREE.Color(hex);
 /** One entry per chapter. Angles in degrees; reach is the height of the view in meters. */
 const moments = [
-  { sky: '#1b3538', sun: '#ffb27a', sunLight: 1.5, sunAt: [-9, 3.5, 7], ambient: 0.75, turn: 38, tilt: 30, reach: 11.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'desk-light'] },
-  { sky: '#172d31', sun: '#e48a62', sunLight: 0.7, sunAt: [-10, 1.8, 6], ambient: 0.5, turn: 52, tilt: 38, reach: 10.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'bedside-lamp', 'desk-light', 'garage-light'] },
-  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights'] },
-  { sky: '#0e1e22', sun: '#9db8d8', sunLight: 0.4, sunAt: [7, 9, 5], ambient: 0.32, turn: 46, tilt: 44, reach: 10.5, look: [0.4, 0.4, 0], on: ['bedside-lamp'] },
-  { sky: '#0a171b', sun: '#8fb0dc', sunLight: 0.4, sunAt: [5, 9, 6], ambient: 0.26, turn: 24, tilt: 36, reach: 6, look: [-0.5, 0.4, 1.2], on: ['server'] },
-  { sky: '#f3f5f1', sun: '#ffe3b8', sunLight: 3, sunAt: [10, 6, 7], ambient: 1.9, turn: 62, tilt: 34, reach: 11.5, look: [0.6, 0.2, 0], on: [] },
+  { sky: '#1b3538', sun: '#ffb27a', sunLight: 1.5, sunAt: [-9, 3.5, 7], ambient: 0.75, turn: 38, tilt: 30, reach: 11.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'desk-light', 'bedroom-fan', 'irrigation', 'front-door'] },
+  { sky: '#172d31', sun: '#e48a62', sunLight: 0.7, sunAt: [-10, 1.8, 6], ambient: 0.5, turn: 52, tilt: 38, reach: 10.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'bedside-lamp', 'desk-light', 'garage-light', 'bedroom-ac', 'front-door'] },
+  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'front-door'] },
+  { sky: '#0e1e22', sun: '#9db8d8', sunLight: 0.4, sunAt: [7, 9, 5], ambient: 0.32, turn: 46, tilt: 44, reach: 10.5, look: [0.4, 0.4, 0], on: ['bedside-lamp', 'bedroom-fan', 'front-door'] },
+  { sky: '#0a171b', sun: '#8fb0dc', sunLight: 0.4, sunAt: [5, 9, 6], ambient: 0.26, turn: 24, tilt: 36, reach: 6, look: [-0.5, 0.4, 1.2], on: ['server', 'front-door'] },
+  { sky: '#f3f5f1', sun: '#ffe3b8', sunLight: 3, sunAt: [10, 6, 7], ambient: 1.9, turn: 62, tilt: 34, reach: 11.5, look: [0.6, 0.2, 0], on: ['irrigation'] },
 ];
 const mix = THREE.MathUtils.lerp, smooth = (t) => t * t * (3 - 2 * t);
 
@@ -57,29 +58,66 @@ export async function createScene(stage, { still, onChange }) {
     halo.scale.setScalar(server ? 1.1 : 1.5);
     scene.add(light, halo);
     const power = server ? 5 : item.kind === 'bulb' ? 15 : 7;
-    const lamp = { id: item.id, name: item.label, position, light, halo, power, level: 0, on: false };
-    if (!server) {
-      lamp.button = document.createElement('button');
-      lamp.button.type = 'button';
-      lamp.button.className = 'spot';
-      lamp.button.onclick = () => { lamp.on = !lamp.on; show(lamp); onChange?.(); request(); };
-      spots.append(lamp.button);
-    }
-    return lamp;
+    return {
+      id: item.id, name: item.label, position, button: !server && addButton(),
+      update(level, { dawn }) {
+        light.intensity = level * power;
+        halo.material.opacity = level * (1 - dawn * 0.6) * 0.85;
+      },
+    };
   }));
-  const show = (lamp) => {
-    if (!lamp.button) return;
-    lamp.button.setAttribute('aria-pressed', lamp.on);
-    lamp.button.setAttribute('aria-label', `${lamp.name} in the picture`);
-  };
+  const devices = [...lamps, ...others()].map((item) => Object.assign(item, { level: 0, on: false }));
+  for (const item of devices) if (item.button) item.button.onclick = () => { item.on = !item.on; show(item); onChange?.(); request(); };
 
-  let wanted = 0, at = 0, chapter = -1, width = 0, heightPx = 0, queued = false, visible = true;
+  function addButton(icon) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'spot';
+    if (icon) button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    return spots.appendChild(button);
+  }
+  function show({ name, on, button }) {
+    if (!button) return;
+    button.setAttribute('aria-pressed', on);
+    button.setAttribute('aria-label', `${name} in the picture`);
+  }
+
+  /** The devices that are not lamps. "flows" marks those that keep moving while they are on. */
+  function others() {
+    const placed = (id) => {
+      const room = house.rooms.find(({ objects }) => objects.some((item) => item.id === id)), item = room.objects.find((object) => object.id === id);
+      return { item, part: model.getObjectByName(id), at: (up) => new THREE.Vector3(room.x + item.x, (item.elevation ?? 0) + up, room.z + item.z) };
+    };
+    const fan = placed('bedroom-fan'), unit = placed('bedroom-ac'), door = placed('front-door');
+
+    const air = createAir(unit.item.width);
+    air.object.position.copy(unit.at(0.04));
+    air.object.rotation.y = unit.item.rotation * Math.PI / 180;
+    air.object.translateZ(unit.item.depth / 2);
+    const water = createWater(house.sprinklers, dropImage());
+    scene.add(air.object, water.object);
+
+    const closed = door.part?.rotation.y;
+    return [
+      { id: 'bedroom-fan', name: 'Ceiling fan', position: fan.at(-0.6), flows: true, button: addButton(icons.fan),
+        update(level, { step }) { if (fan.part) fan.part.rotation.y -= level * step * 7; } },
+      { id: 'bedroom-ac', name: 'Air conditioner', position: unit.at(0.62), flows: true, button: addButton(icons.cold),
+        update: (level, { time }) => air.update(level, time) },
+      { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(icons.drop),
+        update: (level, { time }) => water.update(level, time) },
+      // On is locked. Unlocked, the door also stands ajar, so that the change can be seen from here.
+      { id: 'front-door', name: 'Front door lock', position: door.at(1.05), button: addButton(icons.lock),
+        update(level) { if (door.part) door.part.rotation.y = closed - (1 - level) * 0.6; } },
+    ];
+  }
+
+  let wanted = 0, at = 0, chapter = -1, width = 0, heightPx = 0, queued = false, visible = true, last = 0, time = 0, slow = 0;
   const sky = color(moments[0].sky), vector = new THREE.Vector3(), look = new THREE.Vector3();
 
   function resize() {
     width = stage.clientWidth;
     heightPx = stage.clientHeight;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, width < 720 ? 1.75 : 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, slow > 20 ? 1 : width < 720 ? 1.75 : 2));
     renderer.setSize(width, heightPx, false);
     camera.aspect = width / heightPx;
     // The text covers the left of a wide screen and the bottom of a narrow one; the house takes the rest.
@@ -95,7 +133,7 @@ export async function createScene(stage, { still, onChange }) {
     requestAnimationFrame(draw);
   }
 
-  function draw() {
+  function draw(clock) {
     queued = false;
     at = still ? Math.round(wanted) : Math.abs(wanted - at) < 0.0008 ? wanted : mix(at, wanted, 0.11);
     const index = Math.min(moments.length - 1, Math.floor(at)), t = smooth(at - index);
@@ -103,7 +141,7 @@ export async function createScene(stage, { still, onChange }) {
     const now = Math.round(at);
     if (now !== chapter) {
       chapter = now;
-      for (const lamp of lamps) { lamp.on = moments[now].on.includes(lamp.id); show(lamp); }
+      for (const item of devices) { item.on = moments[now].on.includes(item.id); show(item); }
     }
 
     sky.copy(color(from.sky)).lerp(color(to.sky), t);
@@ -121,27 +159,57 @@ export async function createScene(stage, { still, onChange }) {
     camera.lookAt(look);
     camera.updateMatrixWorld();
 
-    let moving = at !== wanted;
-    for (const lamp of lamps) {
-      const target = lamp.on ? 1 : 0;
-      lamp.level = still || Math.abs(target - lamp.level) < 0.01 ? target : mix(lamp.level, target, 0.14);
-      moving ||= lamp.level !== target;
-      lamp.light.intensity = lamp.level * lamp.power;
-      lamp.halo.material.opacity = lamp.level * (1 - mix(from === moments.at(-1) ? 1 : 0, to === moments.at(-1) ? 1 : 0, t) * 0.6) * 0.85;
-      if (!lamp.button) continue;
-      vector.copy(lamp.position).project(camera);
+    // A long pause, such as a hidden tab, counts as one short step.
+    const step = still ? 0 : Math.min(0.05, (clock - last) / 1000);
+    // Moving parts draw all the time, so a device that cannot keep up gets a coarser picture.
+    if (slow < 21 && clock - last < 500) {
+      slow = step === 0.05 ? slow + 1 : Math.max(0, slow - 1);
+      if (slow === 21) resize();
+    }
+    last = clock;
+    time += step;
+    const dawn = mix(from === moments.at(-1) ? 1 : 0, to === moments.at(-1) ? 1 : 0, t);
+    let moving = !still && at !== wanted;
+    for (const item of devices) {
+      const target = item.on ? 1 : 0;
+      item.level = still || Math.abs(target - item.level) < 0.01 ? target : mix(item.level, target, item.flows ? 0.05 : 0.14);
+      moving ||= item.level !== target || (item.flows && item.on && !still);
+      item.update(item.level, { dawn, step, time });
+      if (!item.button) continue;
+      vector.copy(item.position).project(camera);
       const x = (vector.x + 1) / 2 * width, y = (1 - vector.y) / 2 * heightPx;
-      lamp.button.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-      lamp.button.hidden = x < 24 || x > width - 24 || y < 80 || y > heightPx - 24;
+      item.button.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      item.button.hidden = x < 24 || x > width - 24 || y < 80 || y > heightPx - 24;
     }
     renderer.render(scene, camera);
-    if (moving && !(still && at === Math.round(wanted) && lamps.every((lamp) => lamp.level === (lamp.on ? 1 : 0)))) request();
+    if (moving) request();
   }
 
   new ResizeObserver(resize).observe(stage);
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; request(); }).observe(stage);
   resize();
   return { moveTo(progress) { wanted = progress; request(); } };
+}
+
+/** Shapes for the buttons of devices that do not light up, on a 24 by 24 grid. */
+const icons = {
+  fan: '<path d="M12 10.5c-3-1.5-3.5-7 .5-7.5 3 0 2.5 4.5 1 6.3M13.5 12c1.5-3 7-3.5 7.5.5 0 3-4.5 2.5-6.3 1M12 13.5c3 1.5 3.5 7-.5 7.5-3 0-2.5-4.5-1-6.3M10.5 12c-1.5 3-7 3.5-7.5-.5 0-3 4.5-2.5 6.3-1"/><circle cx="12" cy="12" r="1.5"/>',
+  cold: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>',
+  drop: '<path d="M12 3.5c3.5 4.2 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2-5.8 5.5-10z"/>',
+  lock: '<rect x="5.5" y="11" width="13" height="9" rx="2"/><path class="shackle" d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+};
+
+/** One drop: solid in the middle, so that it also shows against a bright lawn. */
+function dropImage() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext('2d'), gradient = context.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gradient.addColorStop(0, '#fff');
+  gradient.addColorStop(0.3, '#fff');
+  gradient.addColorStop(0.55, '#fff0');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(canvas);
 }
 
 function glowImage() {
