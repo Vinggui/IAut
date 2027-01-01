@@ -1,0 +1,54 @@
+{
+  "model": "house.glb",
+  "modelName": "demo-house.glb",
+  "placement": { "x": 0, "z": 0, "rotation": 0 },
+  "rooms": [
+    { "id": "living", "zoneId": "living", "name": "Living room", "x": -2.5, "z": -2, "width": 6.5, "depth": 4.5, "height": 2.3, "floorColor": "#b98d63", "wallColor": "#e9e2d2", "objects": [
+      { "id": "sofa", "label": "Sofa", "kind": "sofa", "x": -0.6, "z": 0.9, "rotation": 180, "width": 2.3, "depth": 0.95, "height": 0.75, "color": "#4d7c74" },
+      { "id": "coffee-table", "label": "Coffee table", "kind": "table", "x": -0.6, "z": -0.4, "rotation": 0, "width": 1.1, "height": 0.4, "depth": 0.6, "color": "#8a6242" },
+      { "id": "tv", "label": "TV", "kind": "cabinet", "x": -0.6, "z": -1.9, "rotation": 0, "width": 1.9, "height": 0.5, "depth": 0.42, "color": "#6d4e36", "deviceKey": "kasa/tv" },
+      { "id": "floor-lamp", "label": "Floor lamp", "kind": "lamp", "x": -2.6, "z": 1.0, "rotation": 0, "width": 0.42, "height": 1.6, "depth": 0.42, "color": "#e7c27a", "deviceKey": "mqtt/floor-lamp" },
+      { "id": "ceiling-light", "label": "Ceiling light", "kind": "bulb", "x": 0.9, "z": 0, "rotation": 0, "elevation": 2.05, "width": 0.34, "height": 0.24, "depth": 0.34, "color": "#ffe2a8", "deviceKey": "mqtt/living-light" },
+      { "id": "shelf", "label": "Bookshelf", "kind": "bookshelf", "x": 1.55, "z": -1.95, "rotation": 0, "width": 1.1, "height": 1.85, "depth": 0.34, "color": "#7b5a40" },
+      { "id": "plant", "label": "Plant", "kind": "plant", "x": -2.8, "z": -1.7, "rotation": 0, "height": 1.1, "width": 0.55, "depth": 0.55, "color": "#4f8a5b" },
+      { "id": "thermostat", "label": "Thermostat", "kind": "switch", "x": 2.55, "z": -2.17, "rotation": 0, "elevation": 1.35, "width": 0.24, "height": 0.24, "color": "#f4f1ea", "deviceKey": "mqtt/thermostat" },
+      { "id": "front-door", "label": "Front door", "kind": "door", "x": -3.2, "z": -0.3, "rotation": 90, "width": 1, "height": 2.05, "color": "#a3492f", "deviceKey": "zwave/front-door" }
+    ] },
+    { "id": "kitchen", "zoneId": "kitchen", "name": "Kitchen", "x": 3.25, "z": -2, "width": 5, "depth": 4.5, "height": 2.3, "floorColor": "#cfd3cb", "wallColor": "#dfe7df", "objects": [
+      { "id": "counter", "label": "Counter", "kind": "cabinet", "x": 0.2, "z": -1.9, "rotation": 0, "width": 4.2, "height": 0.92, "depth": 0.62, "color": "#36544f" },
+      { "id": "fridge", "label": "Fridge", "kind": "cabinet", "x": -2.1, "z": -1.85, "rotation": 0, "width": 0.75, "height": 1.9, "depth": 0.7, "color": "#d8dcda" },
+      { "id": "island", "label": "Dining table", "kind": "table", "x": 0.3, "z": 0.5, "rotation": 0, "width": 1.7, "height": 0.75, "depth": 0.9, "color": "#a9794f" },
+      { "id": "chair-1", "label": "Chair", "kind": "chair", "x": -0.2, "z": 1.25, "rotation": 180, "color": "#d9a441" },
+      { "id": "chair-2", "label": "Chair", "kind": "chair", "x": 0.8, "z": 1.25, "rotation": 180, "color": "#d9a441" },
+      { "id": "chair-3", "label": "Chair", "kind": "chair", "x": 0.3, "z": -0.25, "rotation": 0, "color": "#d9a441" },
+      { "id": "kitchen-lights", "label": "Kitchen lights", "kind": "bulb", "x": 0.3, "z": 0.5, "rotation": 0, "elevation": 1.75, "width": 0.4, "height": 0.28, "depth": 0.4, "color": "#ffe2a8", "deviceKey": "kasa/kitchen-lights" },
+      { "id": "coffee", "label": "Coffee maker", "kind": "outlet", "x": 1.3, "z": -1.95, "rotation": 0, "elevation": 0.94, "width": 0.3, "height": 0.38, "depth": 0.3, "color": "#8d2f2a", "deviceKey": "mqtt/coffee" }
+    ] },
+    { "id": "bedroom", "zoneId": "bedroom", "name": "Bedroom", "x": -3.65, "z": 2.25, "width": 4.2, "depth": 4, "height": 2.3, "floorColor": "#a67f5b", "wallColor": "#d9dfe4", "objects": [
+      { "id": "bed", "label": "Bed", "kind": "bed", "x": -0.2, "z": -0.85, "rotation": 0, "width": 1.7, "height": 0.55, "depth": 2.05, "color": "#33607a" },
+      { "id": "bedside", "label": "Bedside table", "kind": "cabinet", "x": 1.0, "z": -1.65, "rotation": 0, "width": 0.45, "height": 0.5, "depth": 0.4, "color": "#7b5a40" },
+      { "id": "bedside-lamp", "label": "Bedside lamp", "kind": "lamp", "x": 1.0, "z": -1.65, "rotation": 0, "elevation": 0.5, "width": 0.26, "height": 0.45, "depth": 0.26, "color": "#e7c27a", "deviceKey": "mqtt/bedside-lamp" },
+      { "id": "bedroom-fan", "label": "Ceiling fan", "kind": "fan", "x": -0.2, "z": 0.6, "rotation": 0, "elevation": 2.1, "width": 1.15, "height": 0.16, "depth": 1.15, "color": "#efe9dc", "deviceKey": "mqtt/bedroom-fan" },
+      { "id": "wardrobe", "label": "Wardrobe", "kind": "cabinet", "x": -1.75, "z": 1.0, "rotation": 90, "width": 1.5, "height": 1.9, "depth": 0.55, "color": "#8b6a4c" }
+    ] },
+    { "id": "office", "zoneId": "office", "name": "Office", "x": -0.05, "z": 2.25, "width": 3, "depth": 4, "height": 2.3, "floorColor": "#8f6d4e", "wallColor": "#e6dccb", "objects": [
+      { "id": "desk", "label": "Desk", "kind": "table", "x": 0.1, "z": -1.55, "rotation": 0, "width": 1.7, "height": 0.74, "depth": 0.7, "color": "#b0845a" },
+      { "id": "desk-chair", "label": "Desk chair", "kind": "chair", "x": 0.1, "z": -0.75, "rotation": 180, "color": "#2f4a47" },
+      { "id": "desk-light", "label": "Desk light", "kind": "lamp", "x": 0.75, "z": -1.6, "rotation": 0, "elevation": 0.74, "width": 0.24, "height": 0.5, "depth": 0.24, "color": "#e7c27a", "deviceKey": "kasa/desk-light" },
+      { "id": "server", "label": "IAut server", "kind": "other", "x": -1.15, "z": -0.9, "rotation": 90, "width": 0.5, "height": 0.62, "depth": 0.4, "color": "#1d2b2b", "deviceKey": "systeminfo/server" },
+      { "id": "office-shelf", "label": "Bookshelf", "kind": "bookshelf", "x": -1.3, "z": 0.9, "rotation": 90, "width": 1.2, "height": 1.7, "depth": 0.32, "color": "#7b5a40" }
+    ] },
+    { "id": "garage", "zoneId": "garage", "name": "Garage", "x": 3.6, "z": 2.25, "width": 4.3, "depth": 4, "height": 2.3, "floorColor": "#9aa09c", "wallColor": "#cfd2cc", "objects": [
+      { "id": "car", "label": "Car", "kind": "other", "x": 0.25, "z": 0.3, "rotation": 0, "width": 1.75, "height": 1.35, "depth": 3.2, "color": "#b5533a", "parts": [
+        { "x": 0, "y": 0.28, "z": 0, "width": 1.7, "height": 0.55, "depth": 3.2, "color": "#b5533a" },
+        { "x": 0, "y": 0.8, "z": -0.2, "width": 1.44, "height": 0.42, "depth": 1.6, "color": "#31474a" },
+        { "x": 0, "y": 1.17, "z": -0.2, "width": 1.4, "height": 0.1, "depth": 1.35, "color": "#b5533a" },
+        { "x": 0, "y": 0, "z": -1.0, "width": 1.75, "height": 0.56, "depth": 0.56, "color": "#1e2424" },
+        { "x": 0, "y": 0, "z": 1.0, "width": 1.75, "height": 0.56, "depth": 0.56, "color": "#1e2424" }
+      ] },
+      { "id": "garage-door", "label": "Garage door", "kind": "garage-door", "x": 0.25, "z": 1.95, "rotation": 0, "width": 2.9, "height": 2.05, "color": "#e4e1d6", "deviceKey": "mqtt/garage-door" },
+      { "id": "garage-light", "label": "Garage light", "kind": "bulb", "x": 0.25, "z": -0.9, "rotation": 0, "elevation": 2.05, "width": 0.34, "height": 0.24, "depth": 0.34, "color": "#ffe2a8", "deviceKey": "zwave/garage-light" },
+      { "id": "tools", "label": "Workbench", "kind": "cabinet", "x": -1.0, "z": -1.7, "rotation": 0, "width": 1.7, "height": 0.9, "depth": 0.5, "color": "#6d4e36" }
+    ] }
+  ]
+}

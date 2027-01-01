@@ -1,0 +1,8 @@
+[
+  { "title": "Devices", "items": ["Live cards for lights, locks, sensors, covers and switches", "Choose what each card shows, per account", "Rename a device once, everywhere", "Review and approve what drivers discover"] },
+  { "title": "Automations", "items": ["Visual editor with triggers, conditions, actions and waits", "Sunrise and sunset, worked out offline", "Try a rule against the current state before saving it", "Folders to keep them tidy"] },
+  { "title": "3D house", "items": ["Upload a room or whole-house scan as GLB, glTF or FBX", "A model you choose turns it into an editable house", "Tap an object to control the device behind it", "3D, floor plan and original scan views"] },
+  { "title": "Assistant", "items": ["Chat in the app or through Telegram, voice messages included", "Local models through Ollama or LiteLLM, or your own API key", "Three safety levels for every input", "Drafts automations for you to review"] },
+  { "title": "People and access", "items": ["Admin, user and guest accounts", "Permissions per zone and per device", "Every new phone or browser needs an invitation", "Optional remote access through a Cloudflare tunnel"] },
+  { "title": "Running it", "items": ["Raspberry Pi, Ubuntu or Windows with WSL", "Guided installation with Docker", "Installs on a phone's home screen", "Updates only when an administrator accepts, unless you choose automatic"] }
+]

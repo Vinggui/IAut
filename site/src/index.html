@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>IAut: home automation that stays home</title>
+  <meta name="description" content="A self-hosted home automation system. Devices, automations, a 3D view of your house and an AI assistant, on a computer you own.">
+  <meta property="og:title" content="IAut: home automation that stays home">
+  <meta property="og:description" content="Devices, automations, a 3D view of your house and an AI assistant, on a computer you own.">
+  <meta name="theme-color" content="#15292b">
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="site.css">
+  <script>document.documentElement.classList.add('js')</script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#features">Skip to the features</a>
+  <header class="bar" id="top">
+    <a class="logo" href="#top" aria-label="IAut, top of the page">{{logo}}</a>
+    <nav aria-label="Page">
+      <a href="#app">The app</a>
+      <a href="#features">Features</a>
+      <a href="#drivers">Drivers</a>
+      <a href="#registry">Registry</a>
+      {{#repositoryPublic}}<a href="{{repository}}">GitHub</a>{{/repositoryPublic}}
+    </nav>
+    <a class="button" href="demo/">Demo</a>
+  </header>
+
+  <main>
+    <section class="story" aria-label="A night with IAut">
+      <div class="stage">
+        <canvas aria-hidden="true"></canvas>
+        <div class="spots"></div>
+        <p class="clock" aria-hidden="true"><span>18:40</span></p>
+      </div>
+
+      <div class="chapter hero" data-time="18:40">
+        <div class="copy">
+          <h1>Home automation that stays home</h1>
+          <p>IAut runs your lights, locks and sensors from a computer you own. No cloud account, no subscription.</p>
+          <p class="actions"><a class="button large" href="demo/">Try the demo</a><span class="tip">or tap a lamp in the house</span></p>
+        </div>
+      </div>
+      <div class="chapter" data-time="19:05">
+        <div class="copy">
+          <h2>Every device on one page</h2>
+          <p>Bulbs over MQTT, a Z-Wave lock, a Kasa plug: each gets a live card with the controls it has. Everyone at home sees only what you let them.</p>
+          <p><a href="demo/?route=devices">Open the devices</a></p>
+        </div>
+      </div>
+      <div class="chapter" data-time="21:30">
+        <div class="copy">
+          <h2>Your house, as a house</h2>
+          <p>Scan it with a phone or a headset. IAut turns the scan into rooms you can look into, and the lamp you tap is the lamp that turns on.</p>
+          <p><a href="demo/?route=zones">Walk through the demo house</a></p>
+        </div>
+      </div>
+      <div class="chapter" data-time="23:00">
+        <div class="copy">
+          <h2>Automations you can read</h2>
+          <ol class="graph" aria-label="Example automation: Good night">
+            <li><b>At 23:00</b> every day</li>
+            <li><b>Turn off</b> living room and kitchen</li>
+            <li><b>Close</b> the garage door</li>
+            <li><b>Wait</b> 10 minutes, then the bedside lamp</li>
+          </ol>
+          <p>Link blocks by hand, or describe what you want and check the draft. <a href="demo/?route=rules/r-night">Open this one</a></p>
+        </div>
+      </div>
+      <div class="chapter" data-time="02:14">
+        <div class="copy">
+          <h2>An assistant that knows its limits</h2>
+          <p>Run the language model on your own hardware and your questions never leave the house. Every input has a safety level, whatever model you pick.</p>
+          <dl class="levels">
+            <div><dt>Low</dt><dd>It may switch the lamp</dd></div>
+            <div><dt>Medium</dt><dd>It asks you before the garage</dd></div>
+            <div><dt>High</dt><dd>It can never touch the lock</dd></div>
+          </dl>
+        </div>
+      </div>
+      <div class="chapter last" data-time="06:30">
+        <div class="copy">
+          <h2>Good morning. Nothing left the building.</h2>
+          <p>Your data is stored on your own machine. Remote access and outside AI services exist, and stay off until you turn them on.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="app wide" id="app">
+      <h2>This is the app</h2>
+      <p class="lead">The demo is the real interface with a made-up home behind it. You are its administrator, and nothing you do leaves your browser.</p>
+      <div class="viewer">
+        <div class="tabs" role="tablist" aria-label="Parts of the app">
+          {{#each screens}}<button role="tab" id="tab-{{id}}" aria-controls="screen-{{id}}" aria-selected="{{selected}}" tabindex="{{tabindex}}"><b>{{title}}</b><span>{{text}}</span></button>{{/each}}
+        </div>
+        <div class="screens">
+          {{#each screens}}<div role="tabpanel" id="screen-{{id}}" aria-labelledby="tab-{{id}}"{{hidden}}>
+            <a href="demo/?route={{route}}" aria-label="Open {{title}} in the demo"><picture><source media="(max-width: 720px)" srcset="screens/{{id}}-phone.webp"><img src="screens/{{id}}.webp" width="1440" height="900" alt="{{alt}}" loading="lazy"></picture></a>
+          </div>{{/each}}
+        </div>
+      </div>
+    </section>
+
+    <section class="wide" id="features">
+      <h2>What it does today</h2>
+      <div class="features">
+        {{#each features}}<div><h3>{{title}}</h3><ul>{{items}}</ul></div>{{/each}}
+      </div>
+    </section>
+
+    <section class="drivers" id="drivers">
+      <div class="wide">
+        <h2>Drivers that are ready</h2>
+        <p class="lead">A driver connects one kind of device. Each runs as its own program, so one that crashes is restarted without taking the house down.</p>
+        <ul class="driver-cards">
+          {{#each ready}}<li><h3>{{name}}</h3><p>{{summary}}</p><p class="devices">{{devices}}</p></li>{{/each}}
+        </ul>
+      </div>
+    </section>
+
+    <section class="wide" id="registry">
+      <h2>Driver registry</h2>
+      <p class="lead">Where each driver lives, and how it has been checked.</p>
+      <div class="filters" role="group" aria-label="Show drivers">
+        <button aria-pressed="true" data-group="">All</button><button aria-pressed="false" data-group="bundled">Built in</button><button aria-pressed="false" data-group="official">By IAut</button><button aria-pressed="false" data-group="experimental">Experimental</button><button aria-pressed="false" data-group="community">Community</button>
+      </div>
+      <ul class="registry">
+        {{#each registry}}<li data-group="{{group}}"><div><h3>{{name}}</h3><p class="group">{{groupName}}{{licenseText}}</p></div><div><p>{{summary}}</p><p class="checked"><b>Checked with:</b> {{checked}}</p></div><p class="repo">{{link}}</p></li>{{/each}}
+      </ul>
+      <p class="none" role="status"{{communityHidden}} data-empty="community">No community drivers yet. Yours could be the first.</p>
+      <div class="write">
+        <h3>Write a driver</h3>
+        <p>A driver is a small gRPC program in the language you like. The existing ones are in Go and Python. Describe your device's inputs and outputs, and IAut adds the cards, permissions, automations and safety levels.</p>
+        {{#repositoryPublic}}<p><a href="{{repository}}/blob/main/docs/driver-development.md">Read the driver guide</a>, check your driver with the included tool, then add it to <a href="{{repository}}/blob/main/site/content/registry.json">the registry file</a> in a pull request.</p>{{/repositoryPublic}}
+      </div>
+    </section>
+
+    {{#repositoryPublic}}<section class="wide" id="install">
+      <h2>Install it</h2>
+      <p class="lead">With Docker on a Raspberry Pi, Ubuntu or WSL. The guide asks what you want and checks the result.</p>
+      <pre tabindex="0">git clone {{repository}} iaut && cd iaut
+./setup.sh</pre>
+    </section>{{/repositoryPublic}}
+
+    {{#donations}}<section class="wide" id="donate">
+      <h2>Support IAut</h2>
+      <p class="lead">IAut is free. If it is useful to you, you can help pay for test devices.</p>
+      <p><a class="button large" href="{{donationUrl}}">Donate</a></p>
+    </section>{{/donations}}
+
+    <section class="closing">
+      <h2>Have a look around</h2>
+      <p>Switch the lamps, break an automation, lock the door. It resets when you reload.</p>
+      <a class="button large" href="demo/">Open the demo</a>
+    </section>
+  </main>
+
+  <footer>
+    <span>{{logo}}</span>
+    <p>IAut is licensed under Apache 2.0. Names of other products belong to their owners.</p>
+  </footer>
+</body>
+</html>
