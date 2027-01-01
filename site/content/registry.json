@@ -1,28 +1,24 @@
 {
   "drivers": [
-    { "name": "MQTT", "group": "bundled", "public": false, "repository": "Vinggui/IAut", "path": "drivers/mqtt", "license": "Apache-2.0", "ready": true,
+    { "name": "MQTT", "group": "bundled", "public": true, "repository": "Vinggui/IAut", "path": "drivers/mqtt", "license": "Apache-2.0", "ready": true,
       "summary": "Brings its own broker. Devices that announce themselves the Home Assistant way, and Tasmota devices, show up on their own.",
       "devices": "Lights, switches, sensors, covers and more over MQTT",
       "checked": "Automated tests, and a real ESP32 controller signing in" },
-    { "name": "System info", "group": "bundled", "public": false, "repository": "Vinggui/IAut", "path": "drivers/systeminfo", "license": "Apache-2.0", "ready": true,
+    { "name": "System info", "group": "bundled", "public": true, "repository": "Vinggui/IAut", "path": "drivers/systeminfo", "license": "Apache-2.0", "ready": true,
       "summary": "Shows how the computer that runs IAut is doing.",
       "devices": "Processor, memory, disk, uptime and, with an optional helper, the graphics card",
       "checked": "Running on a Windows PC with WSL and Docker" },
-    { "name": "Dummy lamp", "group": "bundled", "public": false, "repository": "Vinggui/IAut", "path": "drivers/dummy", "license": "Apache-2.0", "ready": false,
+    { "name": "Dummy lamp", "group": "bundled", "public": true, "repository": "Vinggui/IAut", "path": "drivers/dummy", "license": "Apache-2.0", "ready": false,
       "summary": "A pretend lamp for a first try, and the smallest example to start a driver from.",
       "devices": "One simulated lamp",
       "checked": "Automated tests" },
-    { "name": "Z-Wave", "group": "official", "public": false, "repository": "Vinggui/iaut-driver-zwave", "license": "", "ready": true,
-      "summary": "Works with any USB controller that Z-Wave JS supports, and includes its keys in IAut's backups.",
+    { "name": "Z-Wave", "group": "official", "public": true, "repository": "Vinggui/iaut-driver-zwave", "license": "", "ready": true,
+      "summary": "Works with any USB controller that Z-Wave JS supports. Locks need a secure connection before IAut will control them.",
       "devices": "Door locks, on/off switches, battery and sensor values",
       "checked": "A real USB controller. Locks, switches and sensors only in simulation" },
-    { "name": "Kasa switches", "group": "official", "public": false, "repository": "Vinggui/iaut-driver-kasa-switch", "license": "", "ready": true,
+    { "name": "Kasa switches", "group": "official", "public": true, "repository": "Vinggui/iaut-driver-kasa-switch", "license": "", "ready": true,
       "summary": "Finds TP-Link Kasa devices on the home network and controls them without the cloud app.",
       "devices": "Plugs, wall switches, dimmers and power strips",
-      "checked": "Simulated devices" },
-    { "name": "BlueStacks simulator", "group": "experimental", "public": false, "repository": "Vinggui/iaut-driver-bluestacks", "license": "", "ready": false,
-      "summary": "An experiment with drivers that offer a chat instead of a device. It simulates an Android emulator and controls nothing real.",
-      "devices": "None, simulation only",
-      "checked": "Automated tests" }
+      "checked": "Simulated devices" }
   ]
 }

@@ -44,6 +44,62 @@ test('front page: story, app views, registry and demo button', async ({ page }) 
   await expect(page.locator('#demo-note')).toBeVisible();
 });
 
+test('architecture page: examples, languages and links', async ({ page }) => {
+  await page.goto('');
+  await page.getByRole('link', { name: 'Architecture' }).last().click();
+  await expect(page.locator('[data-part=supervisor]')).not.toHaveClass(/on/);
+  await page.getByRole('tab', { name: 'A driver crashes' }).click();
+  await expect(page.locator('[data-part=supervisor]')).toHaveAttribute('data-steps', '2, 4');
+  await expect(page.getByRole('tabpanel', { name: 'A driver crashes' }).getByRole('listitem')).toHaveCount(6);
+  await page.getByRole('tab', { name: 'Python' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Python' })).toContainText('class Fan');
+  await expect(page.getByRole('tabpanel', { name: 'A driver crashes' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.getByRole('link', { name: 'Driver registry' }).click();
+  await expect(page.locator('#registry')).toBeInViewport();
+});
+
+test('front page: readable without 3D', async ({ page }) => {
+  test.info().annotations.push({ type: 'expected', description: 'house.glb' }, { type: 'expected', description: '404' }, { type: 'expected', description: 'Failed to load resource' });
+  await page.route('**/house.glb', (route) => route.fulfill({ status: 404 }));
+  await page.goto('');
+  await page.locator('.chapter.last').scrollIntoViewIfNeeded();
+  await expect(page.locator('.chapter.last h2')).toHaveCSS('color', 'rgb(243, 250, 247)');
+});
+
+test('demo: keeps a hosted IAut on the same address signed in', async ({ page }) => {
+  await page.goto('');
+  await page.evaluate(() => localStorage.setItem('iaut.systems', 'mine'));
+  await page.goto('demo/');
+  await expect(device(page, 'Thermostat')).toBeVisible();
+  await page.goto('');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe('{"iaut.systems":"mine"}');
+});
+
+test('demo: AI settings are kept, and a question switches nothing', async ({ page }) => {
+  await page.goto('demo/');
+  const call = (method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch('/api/v1/' + p, { method: m, body: b && JSON.stringify(b) })).json().catch(() => null), [method, path, body]);
+  const chat = (body) => call('POST', 'ai/chat', body);
+  const power = async (key, io) => (await call('GET', 'devices')).find((item) => item.key === key).ios.find((item) => item.id === io).value;
+  const before = await power('kasa/kitchen-lights', 'power');
+  await chat({ message: 'Are the kitchen lights on?' });
+  expect(await power('kasa/kitchen-lights', 'power')).toBe(before);
+
+  // Raised to High after the question: the confirmation no longer counts.
+  const { confirmation } = await chat({ message: 'Open the garage door' });
+  await call('PUT', 'devices/mqtt/garage-door/ai-security', { levels: { open: 3 } });
+  expect((await chat({ confirmation })).reply).toContain('never control it');
+  expect(await power('mqtt/garage-door', 'open')).toBe('off');
+
+  const config = await call('GET', 'ai/config');
+  const saved = await call('PUT', 'ai/config', { ...config, mode: 'external', provider: { name: 'Example', endpoint: 'https://ai.example.com', model: 'm', apiKey: 'not-a-key' } });
+  expect(saved.provider).toEqual({ name: 'Example', endpoint: 'https://ai.example.com', model: 'm', hasKey: true });
+
+  // A lock button needs no value.
+  const graph = { nodes: [{ id: 'a', type: 'trigger.time', data: { time: '23:00' } }, { id: 'b', type: 'action.command', data: { device: 'zwave/front-door', io: 'lock', value: '' } }], edges: [{ from: 'a', to: 'b' }] };
+  expect(await call('POST', 'rules/dry-run', { graph })).toHaveLength(2);
+});
+
 test('demo: devices answer, and rules run', async ({ page }) => {
   await page.goto('demo/');
   const door = device(page, 'Garage door');

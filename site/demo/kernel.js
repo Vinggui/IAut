@@ -97,9 +97,11 @@ export function createKernel({ baseUrl }) {
     const nodes = graph?.nodes ?? [];
     if (!nodes.length) return 'a rule needs between 1 and 100 blocks';
     for (const node of nodes) {
-      const need = { 'action.command': ['device', 'io', 'value'], 'action.ai': ['prompt'] }[node.type]
+      const need = { 'action.command': ['device', 'io'], 'action.ai': ['prompt'] }[node.type]
         ?? (node.type === 'trigger.time' ? ['time'] : node.type === 'action.delay' ? ['seconds'] : ['device', 'io']);
       for (const key of need) if (!node.data[key]) return `block "${node.id}": "${key}" is required`;
+      // A button has nothing to send, so the value may be empty.
+      if (node.type === 'action.command' && !('value' in node.data)) return `block "${node.id}": "value" is required`;
     }
     if (!nodes.some((node) => node.type.startsWith('trigger.'))) return 'a rule needs at least one trigger';
     if (!nodes.some((node) => node.type.startsWith('action.'))) return 'a rule needs at least one action';
@@ -175,8 +177,16 @@ export function createKernel({ baseUrl }) {
     return ok({ reply: error ? `That did not work: ${error}.` : `Done.\n${sentence(list)}`, actions: list.map(shown) });
   }
 
+  /** Why the assistant may not send these commands, or nothing when it may. */
+  function refusal(list) {
+    if (home.ai.autonomy === 'query') return 'The assistant may only answer questions. An administrator can change this under AI assistant.';
+    const high = list.find(({ io }) => io.aiSecurityLevel === 3);
+    return high && `${high.device.name} has high AI security, so I can never control it, not even with your confirmation. Use its card instead.`;
+  }
+
   async function chat(body) {
     await wait(500);
+    if (home.ai.mode === 'disabled') return fail(422, 'AI is disabled');
     const decision = body.confirmation ?? body.saveConfirmation ?? body.denyConfirmation;
     if (decision) {
       const action = pending.get(decision);
@@ -198,14 +208,15 @@ export function createKernel({ baseUrl }) {
       });
       return ok({ reply: 'Here is a draft of that automation. Nothing is saved yet.', saveConfirmation: key, ruleDraft: { ...rule, preview: await trial(rule.graph) } });
     }
-    const list = /\b(what|which|is|how)\b/i.test(message.split(' ')[0]) ? [] : commands(home, message);
+    const asks = /^\W*(what|which|who|why|how|when|is|are|was|were|does|did|has|have)\b/i.test(message);
+    const list = asks ? [] : commands(home, message);
     if (list.length) {
-      if (home.ai.autonomy === 'query') return ok({ reply: 'The assistant may only answer questions. An administrator can change this under AI assistant.' });
-      const level = Math.max(...list.map(({ io }) => io.aiSecurityLevel ?? 2));
-      if (level === 3) return ok({ reply: `${list.find(({ io }) => io.aiSecurityLevel === 3).device.name} has high AI security, so I can never control it, not even with your confirmation. Use its card instead.` });
-      if (level === 1) return execute(list);
+      const refused = refusal(list);
+      if (refused) return ok({ reply: refused });
+      if (list.every(({ io }) => io.aiSecurityLevel === 1)) return execute(list);
       const key = id('confirm');
-      pending.set(key, () => execute(list));
+      // The settings may have changed since the question, so they are checked again.
+      pending.set(key, () => { const now = refusal(list); return now ? ok({ reply: now }) : execute(list); });
       return ok({ reply: 'This needs your confirmation first.', confirmation: key, actions: list.map(shown) });
     }
     return ok({ reply: question(home, message) || `This demo has no language model, only a few prepared answers. ${EXAMPLES}` });
@@ -376,7 +387,15 @@ export function createKernel({ baseUrl }) {
     'GET ai/models': () => ok(home.models),
     'GET ai/config': () => ok(home.ai),
     'PUT ai/config': (_, body) => {
-      Object.assign(home.ai, { mode: body.mode, autonomy: body.autonomy, routeModel: body.routeModel, localConfigured: body.mode === 'local' });
+      const old = home.ai;
+      // Keys are never kept, only whether there is one. An empty key means the saved one stays.
+      const hasKey = (clear, key, had) => !clear && (!!key || had);
+      const { apiKey: localKey, ...local } = body.local, { apiKey, ...provider } = body.provider, { telegramToken, ...messaging } = body.messaging;
+      home.ai = { ...old, mode: body.mode, autonomy: body.autonomy, routeModel: body.routeModel, localConfigured: body.mode === 'local' && !!local.endpoint,
+        local: { ...local, hasKey: hasKey(body.clearLocalKey, localKey, old.local.hasKey) },
+        provider: { ...provider, hasKey: hasKey(body.clearKey, apiKey, old.provider.hasKey) },
+        messaging: { ...old.messaging, ...messaging, hasTelegramToken: hasKey(body.clearTelegramToken, telegramToken, old.messaging.hasTelegramToken) } };
+      pending.clear();
       return ok(home.ai);
     },
     'GET ai/agent': () => fail(403, 'not part of the demo'),

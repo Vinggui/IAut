@@ -15,17 +15,7 @@
 </head>
 <body>
   <a class="skip" href="#features">Skip to the features</a>
-  <header class="bar" id="top">
-    <a class="logo" href="#top" aria-label="IAut, top of the page">{{logo}}</a>
-    <nav aria-label="Page">
-      <a href="#app">The app</a>
-      <a href="#features">Features</a>
-      <a href="#drivers">Drivers</a>
-      <a href="#registry">Registry</a>
-      {{#repositoryPublic}}<a href="{{repository}}">GitHub</a>{{/repositoryPublic}}
-    </nav>
-    <a class="button" href="demo/">Demo</a>
-  </header>
+{{header}}
 
   <main>
     <section class="story" aria-label="A night with IAut">
@@ -123,7 +113,7 @@
       <h2>Driver registry</h2>
       <p class="lead">Where each driver lives, and how it has been checked.</p>
       <div class="filters" role="group" aria-label="Show drivers">
-        <button aria-pressed="true" data-group="">All</button><button aria-pressed="false" data-group="bundled">Built in</button><button aria-pressed="false" data-group="official">By IAut</button><button aria-pressed="false" data-group="experimental">Experimental</button><button aria-pressed="false" data-group="community">Community</button>
+        <button aria-pressed="true" data-group="">All</button>{{#each groups}}<button aria-pressed="false" data-group="{{id}}">{{name}}</button>{{/each}}
       </div>
       <ul class="registry">
         {{#each registry}}<li data-group="{{group}}"><div><h3>{{name}}</h3><p class="group">{{groupName}}{{licenseText}}</p></div><div><p>{{summary}}</p><p class="checked"><b>Checked with:</b> {{checked}}</p></div><p class="repo">{{link}}</p></li>{{/each}}
@@ -132,6 +122,7 @@
       <div class="write">
         <h3>Write a driver</h3>
         <p>A driver is a small gRPC program in the language you like. The existing ones are in Go and Python. Describe your device's inputs and outputs, and IAut adds the cards, permissions, automations and safety levels.</p>
+        <p><a href="architecture.html#driver">See a whole driver</a>, and how it fits into IAut.</p>
         {{#repositoryPublic}}<p><a href="{{repository}}/blob/main/docs/driver-development.md">Read the driver guide</a>, check your driver with the included tool, then add it to <a href="{{repository}}/blob/main/site/content/registry.json">the registry file</a> in a pull request.</p>{{/repositoryPublic}}
       </div>
     </section>
@@ -156,9 +147,6 @@
     </section>
   </main>
 
-  <footer>
-    <span>{{logo}}</span>
-    <p>IAut is licensed under Apache 2.0. Names of other products belong to their owners.</p>
-  </footer>
+{{footer}}
 </body>
 </html>

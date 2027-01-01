@@ -1,0 +1,31 @@
+[
+  { "id": "lamp", "title": "You switch a lamp", "steps": [
+    ["app", "You tap the switch. The app sends one request to the kernel."],
+    ["api", "The kernel checks the browser's device key, your sign-in and your permission for that device."],
+    ["hub", "The device hub checks that the input exists and can be controlled, and finds its driver."],
+    ["drivers", "The driver turns the command into whatever the lamp speaks."],
+    ["devices", "The lamp turns on."],
+    ["hub", "The driver reports the new state, and the hub passes it on."],
+    ["app", "Every open app that may see the lamp updates, without asking again."] ] },
+  { "id": "rule", "title": "An automation runs", "steps": [
+    ["devices", "A motion sensor sees somebody."],
+    ["drivers", "Its driver sends an event to the kernel."],
+    ["hub", "The hub keeps the new value and hands the event to the automations."],
+    ["rules", "The rule's trigger matches. The kernel follows its blocks: conditions, actions and waits."],
+    ["hub", "Each action is an ordinary command, sent through the same hub."],
+    ["drivers", "The lamp's driver carries it out. No cloud and no AI was involved."] ] },
+  { "id": "ai", "title": "You ask the assistant", "steps": [
+    ["app", "You write “open the garage door”, in the app or through Telegram."],
+    ["api", "The kernel looks up what your account may see and control."],
+    ["assistant", "The language model gets your question and those devices. It can only propose commands."],
+    ["api", "The kernel checks every proposed command. Low runs, Medium asks you first, High is refused."],
+    ["hub", "Once you confirm, the kernel checks again and sends the command."],
+    ["drivers", "The driver opens the door."] ] },
+  { "id": "crash", "title": "A driver crashes", "steps": [
+    ["drivers", "One driver stops answering. The others are separate programs and keep running."],
+    ["supervisor", "The supervisor notices when the program ends, or after three failed health checks, five seconds apart."],
+    ["hub", "Its devices show as offline."],
+    ["supervisor", "The driver is started again, after one second at first and up to a minute later on."],
+    ["drivers", "It gets its settings and its own database back, and reports its devices."],
+    ["hub", "The devices are online again. After five failed starts in a row, IAut stops trying and shows the error."] ] }
+]

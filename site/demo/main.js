@@ -11,10 +11,20 @@ const isApi = (url) => url.origin === location.origin && url.pathname.startsWith
 // The demo must not install IAut's offline support on this site's address.
 delete Navigator.prototype.serviceWorker;
 
-const store = (key, value, always) => { if (always || localStorage.getItem(key) === null) localStorage.setItem(key, value); };
-store('iaut.systems', JSON.stringify([{ id: 'demo', name: 'Maple Street', url: '', token: 'demo', userName: 'demo' }]), true);
-store('iaut.activeSystem', JSON.stringify('demo'), true);
-store('iaut.embedded', '1', true);
+/** The demo's own browser storage, gone after a reload. The real one may hold a hosted IAut's sign-ins for this address. */
+function memoryStorage() {
+  const items = new Map();
+  return {
+    getItem: (key) => items.get(String(key)) ?? null, setItem: (key, value) => { items.set(String(key), String(value)); }, removeItem: (key) => { items.delete(String(key)); },
+    clear: () => items.clear(), key: (index) => [...items.keys()][index] ?? null, get length() { return items.size; },
+  };
+}
+for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { value: memoryStorage(), configurable: true });
+
+const store = (key, value) => localStorage.setItem(key, value);
+store('iaut.systems', JSON.stringify([{ id: 'demo', name: 'Maple Street', url: '', token: 'demo', userName: 'demo' }]));
+store('iaut.activeSystem', JSON.stringify('demo'));
+store('iaut.embedded', '1');
 store('iaut.house3d.view.demo', '3d');
 
 // 404.html sends deep links here, because a static host only knows the demo's first page.

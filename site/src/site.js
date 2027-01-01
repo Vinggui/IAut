@@ -1,3 +1,5 @@
+import { setUpTabs } from './tabs.js';
+
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const story = document.querySelector('.story'), stage = story.querySelector('.stage');
 const chapters = [...story.querySelectorAll('.chapter')], clock = story.querySelector('.clock span');
@@ -38,25 +40,7 @@ import('./scene.js').then(({ createScene }) => createScene(stage, { still })).th
   update();
 }).catch((error) => console.warn('IAut: showing a picture instead of the 3D house.', error));
 
-const tabs = [...document.querySelectorAll('[role=tab]')];
-function choose(tab, focus) {
-  for (const item of tabs) {
-    const chosen = item === tab;
-    item.setAttribute('aria-selected', chosen);
-    item.tabIndex = chosen ? 0 : -1;
-    document.getElementById(item.getAttribute('aria-controls')).hidden = !chosen;
-  }
-  if (focus) tab.focus();
-}
-for (const [i, tab] of tabs.entries()) {
-  tab.onclick = () => choose(tab);
-  tab.onkeydown = (event) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    choose(tabs[(i + step + tabs.length) % tabs.length], true);
-  };
-}
+setUpTabs();
 
 const filters = [...document.querySelectorAll('.filters button')], empty = document.querySelector('[data-empty]');
 const rows = [...document.querySelectorAll('.registry li')];

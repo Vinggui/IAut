@@ -89,6 +89,7 @@ export function createHome() {
         ['action.command', 40, 330, { device: 'mqtt/floor-lamp', io: 'power', value: 'on' }],
         ['action.command', 400, 330, { device: 'mqtt/floor-lamp', io: 'power', value: 'off' }],
       ], [['n1', 'n2'], ['n2', 'n3', 'true'], ['n2', 'n4', 'false']]),
+      // IAut finishes one branch before the next, so the one that waits comes last.
       rule('r-night', 'Good night', true, 'f-evening', [
         ['trigger.time', 220, 30, { time: '23:00', days: '' }],
         ['action.command', 30, 180, { device: 'mqtt/living-light', io: 'power', value: 'off' }],
@@ -96,7 +97,7 @@ export function createHome() {
         ['action.command', 490, 180, { device: 'mqtt/garage-door', io: 'open', value: 'off' }],
         ['action.delay', 260, 320, { seconds: '600', amount: '10', unit: 'minutes' }],
         ['action.command', 260, 460, { device: 'mqtt/bedside-lamp', io: 'power', value: 'off' }],
-      ], [['n1', 'n2'], ['n1', 'n3'], ['n1', 'n4'], ['n3', 'n5'], ['n5', 'n6']]),
+      ], [['n1', 'n2'], ['n1', 'n4'], ['n1', 'n3'], ['n3', 'n5'], ['n5', 'n6']]),
       rule('r-water', 'Water the beds when dry', true, 'f-garden', [
         ['trigger.time', 200, 30, { time: '06:30', days: 'mon,wed,fri' }],
         ['condition.state', 200, 170, { device: 'mqtt/irrigation', io: 'moisture', op: 'lt', value: '35' }],

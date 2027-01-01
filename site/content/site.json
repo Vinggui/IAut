@@ -1,5 +1,5 @@
 {
   "repository": "https://github.com/Vinggui/IAut",
-  "repositoryPublic": false,
+  "repositoryPublic": true,
   "donations": { "enabled": false, "url": "" }
 }

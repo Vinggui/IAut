@@ -31,19 +31,26 @@ const registry = drivers.map((driver) => {
     link: html(driver.public ? `<a href="${escape(url)}">${place}</a>` : `<span>${place}</span><small>Private repository</small>`) };
 });
 const screens = data('content/screens.json').map((screen, i) => ({ ...screen, selected: i === 0, tabindex: i ? -1 : 0, hidden: html(i ? ' hidden' : '') }));
-const lists = { screens, registry, ready: drivers.filter((driver) => driver.ready),
+const flows = data('content/flows.json').map((flow, i) => ({ ...flow, selected: i === 0, tabindex: i ? -1 : 0, hidden: html(i ? ' hidden' : ''),
+  steps: html(flow.steps.map(([at, text]) => `<li data-at="${at}">${escape(text)}</li>`).join('')) }));
+// Community always has its button, to invite the first one.
+const shownGroups = Object.entries(groups).filter(([id]) => id === 'community' || drivers.some((driver) => driver.group === id)).map(([id, name]) => ({ id, name }));
+const lists = { screens, registry, flows, groups: shownGroups, ready: drivers.filter((driver) => driver.ready),
   features: data('content/features.json').map((feature) => ({ ...feature, items: html(feature.items.map((item) => `<li>${escape(item)}</li>`).join('')) })) };
 const flags = { repositoryPublic: site.repositoryPublic, donations: site.donations.enabled };
 const values = { repository: site.repository, donationUrl: site.donations.url, logo: html(read('src/logo.svg')),
+  codeGo: read('content/examples/go/main.go').trim(), codePython: read('content/examples/python/driver.py').trim(),
   communityHidden: html(drivers.some((driver) => driver.group === 'community') ? ' hidden' : '') };
 const fill = (text, from) => text.replace(/{{(\w+)}}/g, (_, key) => {
-  if (!(key in from)) throw new Error(`index.html: nothing called "${key}"`);
+  if (!(key in from)) throw new Error(`page: nothing called "${key}"`);
   return from[key]?.html ?? escape(from[key]);
 });
-const page = fill(read('src/index.html')
-  .replace(/{{#each (\w+)}}([\s\S]*?){{\/each}}/g, (_, name, body) => lists[name].map((item) => fill(body, { ...values, ...item })).join('\n'))
-  .replace(/{{#(\w+)}}([\s\S]*?){{\/\1}}/g, (_, name, body) => (flags[name] ? body : '')), values);
-writeFileSync(out + 'index.html', page);
+for (const [name, own] of Object.entries({ 'index.html': { home: '', here: '' }, 'architecture.html': { home: './', here: html(' aria-current="page"') } })) {
+  const text = read('src/' + name).replace(/{{(header|footer)}}\n/g, (_, part) => read(`src/${part}.html`));
+  writeFileSync(out + name, fill(text
+    .replace(/{{#each (\w+)}}([\s\S]*?){{\/each}}/g, (_, list, body) => lists[list].map((item) => fill(body, { ...values, ...own, ...item })).join('\n'))
+    .replace(/{{#(\w+)}}([\s\S]*?){{\/\1}}/g, (_, flag, body) => (flags[flag] ? body : '')), { ...values, ...own }));
+}
 cpSync(here('src/404.html'), out + '404.html');
 cpSync(here('src/screens'), out + 'screens', { recursive: true });
 cpSync(here('../web/src/favicon.ico'), out + 'favicon.ico');
@@ -51,7 +58,7 @@ cpSync(here('house/' + house.model), out + house.model);
 writeFileSync(out + '.nojekyll', '');
 
 const options = { bundle: true, minify: true, target: 'es2022', logLevel: 'warning' };
-await build({ ...options, entryPoints: { site: here('src/site.js') }, outdir: out, format: 'esm', splitting: true, chunkNames: 'chunk-[hash]' });
+await build({ ...options, entryPoints: { site: here('src/site.js'), architecture: here('src/architecture.js') }, outdir: out, format: 'esm', splitting: true, chunkNames: 'chunk-[hash]' });
 await build({ ...options, entryPoints: { site: here('src/site.css') }, outdir: out, loader: { '.woff2': 'file' }, external: ['poster.webp'] });
 cpSync(here('src/poster.webp'), out + 'poster.webp');
 
