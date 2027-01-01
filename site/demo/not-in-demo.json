@@ -1,0 +1,14 @@
+{
+  "POST connections/probe": "The demo has one address",
+  "POST connections/handoff": "The demo has one address",
+  "POST pair": "The visitor's browser is already paired",
+  "POST me/pairing": "Only used by accounts that are not administrators",
+  "GET house3d/assets/*": "The demo uses the app's own models",
+  "POST ai/sequences/*": "The scripted assistant does not propose timed commands",
+  "PUT ai/agent": "Settings are hidden because the demo has no external agent",
+  "POST updates/install": "The demo is always up to date",
+  "POST devices/*/*/page": "No device in the demo has its own page",
+  "POST drivers/*/page": "No driver in the demo has its own page",
+  "POST services/*/chat": "The demo has no services",
+  "POST service-discoveries/*": "The demo has no services"
+}

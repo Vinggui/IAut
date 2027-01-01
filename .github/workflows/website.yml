@@ -1,18 +1,20 @@
-# Publishes the website and its demo on GitHub Pages. Only runs when somebody starts it, because the result is public.
-# A repository has one Pages site, so this stops when pages.yml already publishes the hosted web app there.
+# Publishes the website and its demo on GitHub Pages with every release, or when somebody starts it by hand.
+# Changes to the app, its API or the website are only checked: does the demo still work, and does it
+# answer everything the app asks for? A failure here does not hold back a release of IAut.
+# A repository has one Pages site, so nothing is published while pages.yml publishes the hosted web app there.
 name: website
 on:
   workflow_dispatch:
+  workflow_call: # from release.yml
+  push:
+    branches: ['**']
+    paths: ['site/**', 'web/**', 'internal/api/**', '.github/workflows/website.yml']
 
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-
 jobs:
   build:
-    if: vars.PAGES_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -34,14 +36,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'push'
         with:
           path: site/dist
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main' && vars.PAGES_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: pages
     permissions:
       pages: write
       id-token: write
