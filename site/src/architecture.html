@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>How IAut is built: architecture and drivers</title>
+  <meta name="description" content="The parts of IAut, how a command travels through them, and how to write a driver in Go, Python or any language with gRPC.">
+  <meta property="og:title" content="How IAut is built">
+  <meta property="og:description" content="The parts of IAut, how a command travels through them, and how to write a driver.">
+  <meta name="theme-color" content="#15292b">
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="site.css">
+  <script type="module" src="architecture.js"></script>
+</head>
+<body>
+  <a class="skip" href="#parts">Skip to the content</a>
+{{header}}
+  <main class="arch">
+    <section class="how">
+      <h1>One kernel, many small drivers</h1>
+      <p class="lead">IAut is one Go program that keeps the devices, people and rules. Everything that talks to hardware is a driver: a separate program behind one small interface.</p>
+      <div class="walk">
+        <div class="map" aria-hidden="true">
+          <div class="row two"><div data-part="app"><b>The app</b>Browser or phone</div><div><b>Telegram</b>Optional</div></div>
+          <p>REST and a live event stream</p>
+          <div class="kernel">
+            <h2>IAut kernel</h2>
+            <div data-part="api"><b>API and accounts</b>Who may do what</div>
+            <div data-part="rules"><b>Automations</b>Triggers and blocks</div>
+            <div data-part="assistant"><b>Assistant</b>Proposes, the kernel decides</div>
+            <div data-part="hub"><b>Device hub</b>Live state and commands</div>
+            <div><b>SQLite</b>One file, no database server</div>
+            <div data-part="supervisor"><b>Supervisor</b>Starts, checks and restarts drivers</div>
+          </div>
+          <p>gRPC over a private socket, one per driver</p>
+          <div class="group" data-part="drivers"><b>Drivers</b><div class="row four"><span>MQTT</span><span>Z-Wave</span><span>Kasa</span><span class="yours">Yours</span></div></div>
+          <p>Whatever the device speaks</p>
+          <div class="group" data-part="devices"><b>Devices</b>Lamps, locks, plugs, sensors</div>
+        </div>
+        <div class="follow">
+          <h2>Follow an example</h2>
+          <div class="pills" role="tablist" aria-label="Examples">
+            {{#each flows}}<button role="tab" id="tab-{{id}}" aria-controls="flow-{{id}}" aria-selected="{{selected}}" tabindex="{{tabindex}}">{{title}}</button>{{/each}}
+          </div>
+          {{#each flows}}<ol class="flow" role="tabpanel" id="flow-{{id}}" aria-labelledby="tab-{{id}}"{{hidden}}>{{steps}}</ol>{{/each}}
+        </div>
+      </div>
+    </section>
+
+    <section class="wide" id="parts">
+      <h2>What it is made of</h2>
+      <div class="facts">
+        <div><h3>Kernel</h3><p>Go, built as one file without C dependencies. It runs on a Raspberry Pi (arm64), Ubuntu and Windows with WSL.</p></div>
+        <div><h3>Web app</h3><p>Angular, with three.js for the 3D house. The kernel serves it, and it installs on a phone's home screen.</p></div>
+        <div><h3>Driver protocol</h3><p>gRPC and Protocol Buffers, version 1. One file describes all of it.</p></div>
+        <div><h3>AI, if you want it</h3><p>LiteLLM or Ollama for language models and a Whisper server for voice, each in its own container. IAut works without them.</p></div>
+        <div><h3>Installation</h3><p>Docker Compose with a guided setup, or the plain program.</p></div>
+        <div><h3>Remote access</h3><p>An outgoing Cloudflare tunnel, off until you turn it on. No router port is opened.</p></div>
+      </div>
+    </section>
+
+    <section class="wide" id="options">
+      <h2>Ways to build on it</h2>
+      <p class="lead">Start with the one that needs the least code.</p>
+      <ul class="options">
+        <li><h3>Announce over MQTT</h3><p>No driver at all. An ESP32, a Tasmota plug or Zigbee2MQTT that announces itself in Home Assistant's format appears in IAut for approval.</p></li>
+        <li><h3>Draw an automation</h3><p>Blocks for triggers, conditions, actions and waits. An AI prompt can be a block too, and it can only read.</p></li>
+        <li><h3>Call the API</h3><p>The app uses nothing else, and {{#repositoryPublic}}<a href="{{repository}}/blob/main/internal/api/iaut.v1.yaml">{{/repositoryPublic}}an OpenAPI file{{#repositoryPublic}}</a>{{/repositoryPublic}} describes it. A program needs a device key and an account, and gets that account's permissions.</p></li>
+        <li><h3>Write a driver</h3><p>For a device or service IAut does not know. Any language with gRPC works.</p></li>
+      </ul>
+    </section>
+
+    <section class="wide" id="driver">
+      <h2>A whole driver</h2>
+      <p class="lead">This is all it takes for a fan with a switch. Both versions pass IAut's driver check.</p>
+      <div class="code">
+        <div class="pills" role="tablist" aria-label="Language">
+          <button role="tab" id="tab-go" aria-controls="code-go" aria-selected="true" tabindex="0">Go</button><button role="tab" id="tab-python" aria-controls="code-python" aria-selected="false" tabindex="-1">Python</button><button role="tab" id="tab-other" aria-controls="code-other" aria-selected="false" tabindex="-1">Another language</button>
+        </div>
+        <div role="tabpanel" id="code-go" aria-labelledby="tab-go"><p>Go has a small helper package, <code>driversdk</code>, that opens the socket and handles shutdown.</p><pre tabindex="0"><code>{{codeGo}}</code></pre></div>
+        <div role="tabpanel" id="code-python" aria-labelledby="tab-python" hidden><p>There is no Python helper package yet. The Z-Wave and Kasa drivers use the generated protocol files directly, as here.</p><pre tabindex="0"><code>{{codePython}}</code></pre></div>
+        <div role="tabpanel" id="code-other" aria-labelledby="tab-other" hidden><p>Generate a gRPC server from <code>driver.proto</code>, listen on the Unix socket in <code>IAUT_DRIVER_SOCKET</code>, and answer the calls below.</p><pre tabindex="0"><code>protoc --proto_path=api/proto <i>your language's options</i> iaut/driver/v1/driver.proto</code></pre></div>
+      </div>
+    </section>
+
+    <section class="drivers" id="life">
+      <div class="wide">
+        <h2>The life of a driver</h2>
+        <ol class="life">
+          <li><h3>Init</h3><p>IAut sends the driver its ID, settings, private folder and its own SQLite file. The driver answers with its name, version and abilities.</p></li>
+          <li><h3>Health</h3><p>Asked every five seconds: starting, ready, degraded or failing.</p></li>
+          <li><h3>Discover</h3><p>The driver lists its devices. New ones wait until an administrator approves them.</p></li>
+          <li><h3>Subscribe and Command</h3><p>State changes stream in, commands go out. A driver says whether a command was accepted, done or failed.</p></li>
+          <li><h3>PrepareBackup</h3><p>Optional. The driver saves a copy of its own data for IAut's backup.</p></li>
+          <li><h3>Shutdown</h3><p>It closes its connections before a deadline. After that IAut ends it.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wide" id="abilities">
+      <h2>What a driver can offer</h2>
+      <dl class="abilities">
+        <div><dt>Controls and readings</dt><dd>Switches, buttons, sliders, numbers, text and colours. IAut draws the card and offers them to automations. Images and video streams are in the protocol, but the app does not show them yet.</dd></div>
+        <div><dt>AI safety levels</dt><dd>The driver suggests Low, Medium or High for each input. The administrator has the last word, and no suggestion means Medium.</dd></div>
+        <div><dt>A settings form</dt><dd>The driver lists its fields, and IAut shows and checks the form. Passwords are never sent back to the browser.</dd></div>
+        <div><dt>Its own page</dt><dd>A driver can bring a full web page, and a device can announce its own. IAut relays both to administrators in a sandbox, also from outside the home.</dd></div>
+        <div><dt>Services</dt><dd>Something to talk to instead of a device. Today that means a chat, which IAut keeps out of device states and its audit log.</dd></div>
+        <div><dt>The same device twice</dt><dd>Drivers can share a MAC address or serial number, so a plug found by two drivers is offered once.</dd></div>
+      </dl>
+    </section>
+
+    <section class="wide" id="runtimes">
+      <h2>Where a driver runs</h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="Ways to run a driver">
+        <table>
+          <thead><tr><th scope="col">Runtime</th><th scope="col">Choose it for</th><th scope="col">Languages</th><th scope="col">When it crashes</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Process</th><td>Most drivers. This is the default</td><td>Any</td><td>IAut restarts it</td></tr>
+            <tr><th scope="row">Container</th><td>A driver with many dependencies, when IAut itself runs outside Docker</td><td>Any</td><td>IAut restarts it</td></tr>
+            <tr><th scope="row">External</th><td>A container next to IAut in Docker Compose, as Kasa can run</td><td>Any</td><td>Its own manager restarts it, IAut reconnects</td></tr>
+            <tr><th scope="row">In the kernel</th><td>Small, trusted drivers built into IAut</td><td>Go</td><td>It can take IAut down</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="write">
+        <h3>A driver is trusted code</h3>
+        <p>Separate programs keep a crash contained. They are not a security sandbox: a driver runs with IAut's own rights on your computer. IAut does not download or verify drivers, and the permissions a driver declares are not enforced yet. Read a driver before you install it.</p>
+      </div>
+    </section>
+
+    <section class="wide" id="check">
+      <h2>Check yours</h2>
+      <p class="lead">The included tool starts your driver, finds the device, sends one command and waits for the state to follow. Use something that is safe to switch.</p>
+      <pre tabindex="0"><code>make build
+./bin/iaut-driver-check -driver ./my-driver -device fan-1 -io power -value on</code></pre>
+      {{#repositoryPublic}}<ul class="links">
+        <li><a href="{{repository}}/blob/main/docs/driver-development.md">Driver guide</a></li>
+        <li><a href="{{repository}}/blob/main/api/proto/iaut/driver/v1/driver.proto">driver.proto</a></li>
+        <li><a href="{{repository}}/tree/main/drivers/dummy">Smallest driver in the repository</a></li>
+        <li><a href="{{home}}#registry">Driver registry</a></li>
+      </ul>{{/repositoryPublic}}
+    </section>
+  </main>
+{{footer}}
+</body>
+</html>

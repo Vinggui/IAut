@@ -1,0 +1,13 @@
+/* A strip above the app, which then takes the rest of the window. Nothing of the app is covered. */
+#demo-note {
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 4px 16px; height: 44px; box-sizing: border-box;
+  padding: 0 4px 0 16px; background: #ffc46b; color: #2a1a02; font: 14px/1.25 Roboto, sans-serif;
+}
+#demo-note a { color: inherit; white-space: nowrap; }
+#demo-note button { flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: none; color: inherit; font-size: 15px; cursor: pointer; }
+#demo-note button:hover { background: #0000001a; }
+#demo-note :focus-visible { outline: 2px solid #15292b; outline-offset: -2px; }
+/* The transform makes the app's own fixed panels stay inside it. */
+body:has(#demo-note) app-root { display: block; height: calc(100vh - 44px); height: calc(100dvh - 44px); transform: translateZ(0); }
+body:has(#demo-note) .app-body { height: 100%; }
+@media (max-width: 599px) { #demo-note { justify-content: space-between; } #demo-note .more { display: none; } }

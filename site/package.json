@@ -1,0 +1,19 @@
+{
+  "name": "iaut-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "house": "node house/make-stand-in.mjs",
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "test": "playwright test --config test/playwright.config.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@fontsource-variable/instrument-sans": "^6.0.1",
+    "@playwright/test": "1.64.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  }
+}

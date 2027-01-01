@@ -726,4 +726,5 @@ make dist    # dist/iaut-linux-arm64 and dist/iaut-linux-amd64
 - `cmd/iaut` kernel entry point; `internal/{kernel,store,auth,api}` backend
 - `api/`, `pkg/` driver protocol (proto v1) and SDK; `drivers/` example drivers
 - `web/` Angular app (translations in `web/src/assets/i18n/<lang>.json`)
+- `site/` public website and demo, see [site/README.md](site/README.md)
 - `legacy/` previous implementation, kept for reference

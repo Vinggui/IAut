@@ -1,0 +1,6 @@
+[
+  { "id": "devices", "route": "devices", "title": "Devices", "text": "Live cards, grouped by room", "alt": "The devices page with cards for lamps, a thermostat and a front door lock" },
+  { "id": "house", "route": "zones", "title": "3D house", "text": "Tap the lamp, not a list", "alt": "The zones page with a 3D house and highlighted devices" },
+  { "id": "automations", "route": "rules/r-night", "title": "Automations", "text": "Blocks and links, with a trial run", "alt": "The automation editor with a Good night automation" },
+  { "id": "assistant", "route": "devices", "title": "Assistant", "text": "Ask, check, confirm", "alt": "The assistant asking for confirmation before opening the garage door" }
+]
