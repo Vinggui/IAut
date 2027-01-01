@@ -2330,6 +2330,8 @@ test('house 3d: linked objects are controls in both views, also in full screen',
   const canvas = page.getByTestId('house3d-scene').locator('canvas');
   const panel = page.locator('.device-panel');
   const useObject = async () => {
+    // The picture gets its new size a moment after the page around it does.
+    await expect.poll(() => canvas.evaluate((element) => Math.abs(element.clientWidth - element.parentElement.clientWidth) + Math.abs(element.clientHeight - element.parentElement.clientHeight))).toBeLessThan(2);
     const box = await canvas.boundingBox();
     await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(page.getByTestId('device-dummy/lamp')).toBeVisible();
