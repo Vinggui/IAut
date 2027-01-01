@@ -2377,6 +2377,94 @@ test('house 3d: linked objects are controls in both views, also in full screen',
   await expect.poll(covers).toBe(false);
 });
 
+test('house 3d: objects show what their devices are doing', async ({ page }) => {
+  const state = await mockKernel(page);
+  const device = (id, domain, ios) => ({ key: `mqtt/${id}`, driverId: 'mqtt', id, name: id, domain, online: true, zoneId: 'z1', canControl: true, ios });
+  const power = (id) => ({ id, type: 'toggle', value: 'off', writable: true });
+  state.devices = [
+    device('plug', 'switch', [power('switch_plug')]), device('lamp', 'light', [power('light_lamp')]),
+    device('ac', 'climate', [{ id: 'climate_ac_mode', type: 'text', value: 'off', ranges: ['off', 'cool', 'heat'], writable: true },
+      { id: 'climate_ac_fan_mode', type: 'text', value: 'high', writable: true }]),
+    device('fan', 'fan', [power('fan_fan'), { ...power('fan_fan_oscillation'), value: 'on' }]),
+  ];
+  const house = (kind, id) => ({ rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, wallColor: '#808080', floorColor: '#808080', objects: [
+    { id: 'item1', kind, deviceKey: `mqtt/${id}`, x: 0, z: 0, elevation: 1, rotation: 0, width: 1, height: 0.5, depth: 1, color: '#808080' },
+  ] }] });
+  await seedSession(page);
+  const open = async (kind, id) => {
+    state.houseLayout = house(kind, id);
+    await page.goto('/devices');
+    await page.goto('/zones');
+    if (!await page.getByTestId('house3d-snapshot').isVisible()) await page.getByTestId('house3d-view').click();
+    await page.getByTestId('house3d-open-scene').click();
+    await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
+    // Their smoothed letters have colored edges.
+    await page.addStyleTag({ content: '.fit-view, .close-view { visibility: hidden; }' });
+  };
+  // How many pixels of the picture have a strong green, blue, or orange to yellow color.
+  const colors = async () => {
+    const picture = (await page.getByTestId('house3d-scene').locator('canvas').screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      const count = { green: 0, blue: 0, warm: 0 };
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [r, g, b] = pixels.subarray(i, i + 3);
+        if (g > r + 60 && g > b + 40) count.green++;
+        if (b > r + 40 && b > g + 15) count.blue++;
+        if (r > b + 50 && g > b + 10) count.warm++;
+      }
+      return count;
+    }, picture);
+  };
+  const set = (id, io, value) => {
+    state.devices.find((item) => item.id === id).ios.find((item) => item.id === io).value = value;
+    state.events = `data: ${JSON.stringify({ kind: 'state', device: `mqtt/${id}`, io, value })}\n\n`;
+  };
+
+  await open('switch', 'plug');
+  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
+  expect((await colors()).green).toBeLessThan(20);
+  set('plug', 'switch_plug', 'on'); // arrives while the house is open
+  await expect.poll(async () => (await colors()).green, { timeout: 15000 }).toBeGreaterThan(100);
+  expect((await colors()).blue).toBeLessThan(20);
+
+  await open('lamp', 'lamp');
+  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
+  expect((await colors()).warm).toBeLessThan(20);
+  set('lamp', 'light_lamp', 'on');
+  await open('lamp', 'lamp');
+  await expect.poll(async () => (await colors()).warm).toBeGreaterThan(100);
+
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(100);
+  const off = await colors();
+  expect(off.warm).toBeLessThan(20);
+  set('ac', 'climate_ac_mode', 'cool');
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).blue).toBeGreaterThan(off.blue + 200);
+  expect((await colors()).warm).toBeLessThan(20);
+  set('ac', 'climate_ac_mode', 'heat');
+  await open('ac', 'ac');
+  await expect.poll(async () => (await colors()).warm).toBeGreaterThan(200);
+
+  const moves = async () => {
+    const canvas = page.getByTestId('house3d-scene').locator('canvas');
+    const before = await canvas.screenshot();
+    await page.waitForTimeout(700);
+    return !before.equals(await canvas.screenshot());
+  };
+  await open('fan', 'fan');
+  await page.waitForTimeout(700);
+  expect(await moves()).toBe(false); // oscillation alone does not run the fan
+  set('fan', 'fan_fan', 'on');
+  await open('fan', 'fan');
+  await expect.poll(moves).toBe(true);
+});
+
 test('house 3d: renders simple primitives without online assets', async ({ page }) => {
   const state = await mockKernel(page);
   await page.addInitScript(() => {

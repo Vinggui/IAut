@@ -18,6 +18,8 @@ import { AuthService } from '../../service/auth.service';
 import { DeviceCardComponent } from '../devices/device-card.component';
 import { CardCommand } from '../devices/device-controls.component';
 import { HouseAgentNote, HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseRelayStatus, HouseNarration, HouseObject, HouseRoom, HouseScanRef, HouseScanScope, HouseSelection, HouseTask, House3dService } from './house3d.service';
+import { houseDeviceState } from './house-effects';
+import type { HouseDeviceState } from './house-effects';
 import { HouseSceneComponent } from './house-scene.component';
 import { bundleHouseScans, disposeHouseScan, loadHouseScan } from './house-scan';
 import type { PlacedScan } from './house-scan';
@@ -105,6 +107,13 @@ export class House3dComponent implements OnDestroy {
     const available = new Set(this.devices.devices().map((device) => device.key));
     return new Set(this.draft().rooms.flatMap((room) => room.objects.flatMap(({ deviceKey }) => deviceKey && available.has(deviceKey) ? [deviceKey] : [])));
   }, { equal: (a, b) => a.size === b.size && [...a].every((key) => b.has(key)) });
+  /** Only changes the house shows count as changes; sensors report all the time. */
+  protected readonly deviceStates = computed<ReadonlyMap<string, HouseDeviceState>>(() => new Map(
+    this.devices.devices().filter((device) => this.linkedDevices().has(device.key)).map((device) => [device.key, houseDeviceState(device)])),
+  { equal: (a, b) => a.size === b.size && [...a].every(([key, { type, on, hot }]) => {
+    const other = b.get(key);
+    return other?.type === type && other.on === on && other.hot === hot;
+  }) });
   private readonly viewer = viewChild<ElementRef<HTMLElement>>('viewer');
   protected readonly fullscreen = signal(false);
   protected readonly history = signal<HouseLayout[]>([]);

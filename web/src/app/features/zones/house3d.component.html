@@ -45,7 +45,7 @@
       @if (fullscreen() && error()) { <p class="error" role="alert">{{ error() }}</p> }
       <div class="stage">
       <app-house-scene #scene [layout]="draft()" [editMode]="editing() && canvasEditing() && !generating()"
-        [scans]="placedScans()" [showScan]="showScan()" [linkedDevices]="linkedDevices()" [planView]="planView()"
+        [scans]="placedScans()" [showScan]="showScan()" [linkedDevices]="linkedDevices()" [deviceStates]="deviceStates()" [planView]="planView()"
         [activeObject]="selection()?.id || ''" (objectSelected)="selection.set($event)" (moved)="moveObject($event)" (selected)="selectedKey.set($event)" />
       <button mat-stroked-button type="button" class="fit-view" (click)="scene.fit()">{{ 'house3d.fit' | translate }}</button>
       @if (!editing()) {

@@ -1,8 +1,9 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnChanges, OnDestroy, inject, input, output, signal, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnChanges, OnDestroy, SimpleChanges, inject, input, output, signal, viewChild } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { HouseLayout, HouseMove, HouseSelection } from './house3d.service';
+import type { HouseDeviceState } from './house-effects';
 import { HouseModel } from './house-model';
 import { disposeHouseScan, loadHouseScans } from './house-scan';
 import type { PlacedScan } from './house-scan';
@@ -30,6 +31,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly activeObject = input('');
   /** Keys of the devices whose objects can be used as controls. */
   readonly linkedDevices = input<ReadonlySet<string>>(new Set());
+  /** What those devices are doing. */
+  readonly deviceStates = input<ReadonlyMap<string, HouseDeviceState>>(new Map());
   readonly scans = input<PlacedScan[]>([]);
   readonly showScan = input(false);
   readonly planView = input(false);
@@ -51,6 +54,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private controls?: OrbitControls;
   private resize?: ResizeObserver;
   private frame = 0;
+  private lastFrame = 0;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private destroyed = false;
   private fitted = false;
   private lastScans: PlacedScan[] = [];
@@ -104,8 +109,13 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.animate();
   }
 
-  ngOnChanges(): void {
+  ngOnChanges(changes: SimpleChanges): void {
     if (this.renderer) {
+      if (Object.keys(changes).every((name) => name === 'deviceStates')) {
+        // A device that changes must not interrupt someone who is moving an object.
+        this.model.showDevices(this.deviceStates());
+        return;
+      }
       this.pointerCancel();
       this.rebuild();
       this.updateView();
@@ -235,6 +245,10 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (this.destroyed || !this.renderer) return;
     this.controls?.update();
     const camera = this.planView() ? this.planCamera : this.camera;
+    const now = performance.now();
+    // Without a long jump after the page was in the background. Slow motion still tells what is on.
+    this.model.animate(Math.min(0.1, (now - this.lastFrame) / 1000) * (this.reducedMotion.matches ? 0.15 : 1));
+    this.lastFrame = now;
     this.model.updateHighlights(camera, this.renderer.domElement.clientHeight);
     this.renderer.render(this.scene, camera);
     this.frame = requestAnimationFrame(() => this.animate());
@@ -308,6 +322,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private rebuild(): void {
     // The original view shows the linked objects at their places in the scan.
     this.model.build(this.layout(), { active: this.activeObject(), linked: this.linkedDevices(), linkedOnly: this.showScan() });
+    this.model.showDevices(this.deviceStates());
     if (this.planView() && !this.showScan()) this.model.label(this.layout());
     if (!this.fitted && this.layout().rooms.length) this.fit();
   }
