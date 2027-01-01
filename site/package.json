@@ -7,7 +7,8 @@
     "house": "node house/make-stand-in.mjs",
     "build": "node build.mjs",
     "serve": "node serve.mjs",
-    "test": "playwright test --config test/playwright.config.mjs"
+    "test": "npm run coverage && playwright test --config test/playwright.config.mjs",
+    "coverage": "node test/coverage.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.3",

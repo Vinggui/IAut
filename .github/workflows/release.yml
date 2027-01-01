@@ -59,3 +59,11 @@ jobs:
           git push origin "$next"
           gh release create "$next" --verify-tag --title "IAUT $next" --notes-file "$RUNNER_TEMP/notes"
           echo "Released $next" >> "$GITHUB_STEP_SUMMARY"
+
+  website:
+    needs: release
+    uses: ./.github/workflows/website.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

@@ -12,7 +12,7 @@ npm test          # needs Playwright's Chromium: npx playwright install chromium
 
 ## Publish
 
-Start the **website** workflow on GitHub by hand, from `main`. In the repository's settings, Pages must have "GitHub Actions" as its source. The published site is public, also when the repository is private.
+Every IAut release publishes the website and the demo, built from the released commit. To publish in between, start the **website** workflow on GitHub by hand, from `main`. In the repository's settings, Pages must have "GitHub Actions" as its source.
 
 A repository has one Pages site. The hosted web app (`pages.yml`, off unless the variable `PAGES_ENABLED` is `true`) uses the same one, so the website workflow does nothing while that is on. To have both, host the web app on Cloudflare Pages, as the main README describes.
 
@@ -45,4 +45,7 @@ The house on the front page and in the demo is one GLB file, described by `house
 
 `.github/instructions/site.instructions.md` tells Copilot's review what the demo does differently on purpose. Update it when that changes.
 
-An API call that the demo does not know answers "not part of the demo" and is written to the browser console. Add it to `demo/kernel.js`.
+The demo is built from the same code, so changes to its screens need no work. GitHub runs these checks on every push that touches `web/`, `internal/api/` or `site/`, and a red **website** check means the demo needs attention. It does not hold back a release.
+
+- **A request that the demo does not answer:** `npm run coverage` lists them. Add an answer to `demo/kernel.js`, or name the request in `demo/not-in-demo.json` with the reason.
+- **A different behavior of the server**, such as the order in which a rule runs: no check finds this. Change `demo/kernel.js` by hand.
