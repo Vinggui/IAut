@@ -628,6 +628,14 @@
 		"showAll": "Show everything",
 		"openPage": "Open device page",
 		"pageAddress": "The page this device announced isn't on your home network, or IAUT could not find it.",
+		"modes": {
+			"auto": "Auto",
+			"heat": "Heat",
+			"cool": "Cool",
+			"off": "Off",
+			"dry": "Dry",
+			"fan_only": "Fan only"
+		},
 		"zone": "Zone",
 		"noZone": "No zone",
 		"live": "Live updates on",

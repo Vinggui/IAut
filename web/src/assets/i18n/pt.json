@@ -628,6 +628,14 @@
 		"showAll": "Mostrar tudo",
 		"openPage": "Abrir página do dispositivo",
 		"pageAddress": "A página que este dispositivo anunciou não está na sua rede doméstica, ou o IAUT não a encontrou.",
+		"modes": {
+			"auto": "Auto",
+			"heat": "Aquecer",
+			"cool": "Resfriar",
+			"off": "Desligado",
+			"dry": "Secar",
+			"fan_only": "Ventilar"
+		},
 		"zone": "Zona",
 		"noZone": "Sem zona",
 		"live": "Atualização ao vivo ativa",

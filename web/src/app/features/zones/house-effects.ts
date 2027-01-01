@@ -2,8 +2,15 @@ import type { Device, DeviceIO } from '../../core/models';
 import type { HouseKind } from './house3d.service';
 
 type DeviceType = 'fan' | 'climate' | 'light' | 'switch' | '';
-export interface HouseDeviceState { type: DeviceType; on: boolean; hot: boolean; }
-export interface HouseEffects { spin: boolean; air?: 'cold' | 'hot'; green: boolean; glow: boolean; }
+export interface HouseDeviceState {
+  type: DeviceType;
+  on: boolean;
+  hot: boolean;
+  /** Only true when the device says so; an unknown lock or cover counts as locked and closed. */
+  unlocked: boolean;
+  open: boolean;
+}
+export interface HouseEffects { spin: boolean; air?: 'cold' | 'hot'; green: boolean; glow: boolean; translucent: boolean; raised: boolean; }
 
 const icons: Record<string, DeviceType> = {
   air: 'fan', mode_fan: 'fan', toys_fan: 'fan',
@@ -20,17 +27,42 @@ function deviceType({ domain, icon }: Device): DeviceType {
   return domain === 'fan' || domain === 'climate' || domain === 'light' || domain === 'switch' ? domain : icons[icon ?? ''] ?? '';
 }
 
+/** The control that chooses between heating, cooling and the like. */
+export function climateMode(device: Device): DeviceIO | undefined {
+  if (deviceType(device) !== 'climate') return undefined;
+  return device.ios.find((io) => /(^|_)mode$/.test(io.id) && !/(^|_)(preset|fan|swing|horizontal)_mode$/.test(io.id));
+}
+
+function isUnlocked({ domain, icon, ios }: Device): boolean {
+  const lock = domain === 'lock' || ['lock', 'lock_open'].includes(icon ?? '');
+  return ios.some((io) => io.type === 'text' && (lock ? /^(unlocked|unlocking|open|opening)$/ : /^(unlocked|unlocking)$/).test(text(io)) ||
+    isOn(io) && means(io, 'unlocked'));
+}
+
+function isOpen({ ios }: Device): boolean {
+  const state = ios.map((io) => io.type === 'text' ? text(io) : '').find((value) => /^(open|opening|closing|closed)$/.test(value));
+  if (state) return state !== 'closed';
+  const position = ios.find((io) => /(^|_)position$/.test(io.id));
+  if (position?.value) return Number(position.value) > 0;
+  // A plain switch is often a push button for the motor and does not tell where the door is.
+  return ios.some((io) => isOn(io) && (io.type === 'toggle' && /(^|_)open$/.test(io.id) || means(io, 'open')));
+}
+
+/** Contact sensors say in their name what "on" stands for. */
+const means = (io: DeviceIO, meaning: string) => !!io.name?.endsWith(`(on = ${meaning})`);
+
 /** What a device is doing, as far as the house shows it. */
 export function houseDeviceState(device: Device): HouseDeviceState {
   const type = deviceType(device);
   const toggles = device.ios.filter((io) => io.type === 'toggle');
   // A device can have more switches, such as a child lock or a fan's oscillation.
   const power = toggles.find((io) => type && io.id.startsWith(`${type}_`)) ?? toggles[0];
-  const state: HouseDeviceState = { type, on: device.online && isOn(power), hot: false };
+  const state: HouseDeviceState = { type, on: device.online && isOn(power), hot: false,
+    unlocked: device.online && isUnlocked(device), open: device.online && isOpen(device) };
   if (!device.online || power && !state.on) return state;
 
   const find = (pattern: RegExp) => device.ios.find((io) => pattern.test(io.id));
-  const mode = text(device.ios.find((io) => /(^|_)mode$/.test(io.id) && !/(^|_)(preset|fan|swing|horizontal)_mode$/.test(io.id)));
+  const mode = text(climateMode(device));
   const action = text(find(/(^|_)(action|state)$/));
   if (type === 'climate') state.on ||= [mode, action].some((value) => value && !['off', 'unknown', 'unavailable'].includes(value)) && mode !== 'off' && action !== 'off';
   if (/^(heating|preheating|cooling)$/.test(action)) state.hot = action !== 'cooling';
@@ -45,7 +77,8 @@ export function houseDeviceState(device: Device): HouseDeviceState {
 
 /** How an object shows what its device is doing. The object tells more than the device: a lamp can hang on a smart plug. */
 export function houseEffects(kind: HouseKind, state?: HouseDeviceState): HouseEffects {
-  const effects: HouseEffects = { spin: false, green: false, glow: false };
+  const effects: HouseEffects = { spin: false, green: false, glow: false,
+    translucent: kind === 'door' && !!state?.unlocked, raised: kind === 'garage-door' && !!state?.open };
   if (!state?.on) return effects;
   const control = kind === 'switch' || kind === 'outlet';
   const is = (type: DeviceType, ...kinds: HouseKind[]) => kinds.includes(kind) ||

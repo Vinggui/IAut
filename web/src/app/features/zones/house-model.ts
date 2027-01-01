@@ -39,6 +39,11 @@ interface LinkedObject {
   halo?: THREE.Sprite;
   air?: Partial<Record<'cold' | 'hot', THREE.Mesh>>;
   spinning: boolean;
+  /** What the object is made of, without outlines, tints and badge. */
+  materials: THREE.Material[];
+  outlineSizes: THREE.Vector3[];
+  translucent: boolean;
+  raised: boolean;
 }
 
 const highlightColor = 0x0a84ff;
@@ -48,6 +53,9 @@ const airColors = { cold: 0x2f9bff, hot: 0xff8a1f };
 const fanSpeed = 7;
 const outlinePixels = 3;
 const badgePixels = 30;
+const unlockedOpacity = 0.25;
+/** How much of an open garage door remains in view, at its top. */
+const raisedHeight = 0.12;
 
 /** Builds the illustrated house from local primitives. Shared by the viewer and AI comparisons. */
 export class HouseModel {
@@ -127,14 +135,32 @@ export class HouseModel {
   showDevices(states: ReadonlyMap<string, HouseDeviceState>): void {
     for (const entry of this.linked) {
       const { item, object, badge, lights } = entry;
-      const { spin, air, green, glow } = houseEffects(item.kind, states.get(item.deviceKey!));
+      const { spin, air, green, glow, translucent, raised } = houseEffects(item.kind, states.get(item.deviceKey!));
       const highlight = this.highlights![green ? 'on' : 'normal'];
       for (const outline of entry.outlines) outline.material = highlight.outline;
       for (const tint of entry.tints) {
         tint.material = highlight.tint;
-        tint.visible = !glow; // it would take the warmth out of the light
+        // It would take the warmth out of the light, and hide what is behind an unlocked door.
+        tint.visible = !glow && !translucent;
       }
       badge.material = highlight.badge;
+      if (translucent !== entry.translucent) {
+        entry.translucent = translucent;
+        for (const material of entry.materials) {
+          material.transparent = translucent;
+          material.opacity = translucent ? unlockedOpacity : 1;
+          material.depthWrite = !translucent;
+          material.needsUpdate = true;
+        }
+      }
+      if (raised !== entry.raised) {
+        entry.raised = raised;
+        const factor = raised ? raisedHeight : 1 / raisedHeight;
+        object.scale.y *= factor;
+        for (const size of entry.outlineSizes) size.y *= factor;
+        // The top stays where it is.
+        object.position.y += (raised ? 1 : -1) * entry.bounds.max.y * (1 - raisedHeight);
+      }
 
       entry.spinning = spin;
       // On the axis, the badge stays in place while the fan turns.
@@ -186,7 +212,7 @@ export class HouseModel {
     this.materials.add(material);
     const halo = new THREE.Sprite(material);
     const size = bounds.getSize(new THREE.Vector3());
-    const width = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 3, 0.8, 2);
+    const width = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 3.9, 1.04, 2.6);
     // The light of a lamp is in its shade.
     const y = bounds.min.y + size.y * (size.y > size.x * 1.5 ? 0.85 : 0.5);
     halo.position.copy(this.inObject(object, 0, y, 0));
@@ -307,7 +333,7 @@ export class HouseModel {
     const materials = this.highlights!.normal;
     object.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(object);
-    const outlines: THREE.Mesh[] = [], tints: THREE.Mesh[] = [];
+    const outlines: THREE.Mesh[] = [], tints: THREE.Mesh[] = [], outlineSizes: THREE.Vector3[] = [];
     const meshes: THREE.Mesh[] = [];
     object.traverse((node) => { if (node instanceof THREE.Mesh) meshes.push(node); });
     for (const mesh of meshes) {
@@ -324,6 +350,7 @@ export class HouseModel {
       tint.renderOrder = 3;
       mesh.add(outline, tint);
       this.outlines.push({ mesh: outline, size });
+      outlineSizes.push(size);
       outlines.push(outline);
       tints.push(tint);
     }
@@ -338,6 +365,7 @@ export class HouseModel {
     const bright = meshes.filter((mesh) => mesh.userData['light']);
     this.linked.push({
       item, object, overScan, bounds: size, badge, outlines, tints, spinning: false,
+      materials: meshes.map((mesh) => mesh.material as THREE.Material), outlineSizes, translucent: false, raised: false,
       airBack: item.x * Math.sin(object.rotation.y) + item.z * Math.cos(object.rotation.y) > 0.01,
       lights: (bright.length ? bright : meshes).map((mesh) => {
         const material = mesh.material as THREE.MeshStandardMaterial;

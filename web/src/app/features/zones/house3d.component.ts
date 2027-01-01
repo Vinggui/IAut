@@ -110,9 +110,9 @@ export class House3dComponent implements OnDestroy {
   /** Only changes the house shows count as changes; sensors report all the time. */
   protected readonly deviceStates = computed<ReadonlyMap<string, HouseDeviceState>>(() => new Map(
     this.devices.devices().filter((device) => this.linkedDevices().has(device.key)).map((device) => [device.key, houseDeviceState(device)])),
-  { equal: (a, b) => a.size === b.size && [...a].every(([key, { type, on, hot }]) => {
+  { equal: (a, b) => a.size === b.size && [...a].every(([key, { type, on, hot, unlocked, open }]) => {
     const other = b.get(key);
-    return other?.type === type && other.on === on && other.hot === hot;
+    return other?.type === type && other.on === on && other.hot === hot && other.unlocked === unlocked && other.open === open;
   }) });
   private readonly viewer = viewChild<ElementRef<HTMLElement>>('viewer');
   protected readonly fullscreen = signal(false);

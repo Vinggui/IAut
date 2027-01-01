@@ -2387,6 +2387,9 @@ async function houseWithDevices(page) {
     device('plug', 'switch', [power('switch_plug')]), device('lamp', 'light', [power('light_lamp')]),
     device('ac', 'climate', [{ id: 'climate_ac_mode', type: 'text', value: 'off', ranges: ['off', 'cool', 'heat'], writable: true },
       { id: 'climate_ac_fan_mode', type: 'text', value: 'high', writable: true }]),
+    device('lock', 'lock', [{ id: 'lock_door', type: 'text', value: 'locked', writable: false }]),
+    device('garage', 'cover', [{ id: 'cover_garage', type: 'text', value: 'closed', writable: false },
+      { id: 'cover_garage_position', type: 'slider', value: '0', ranges: ['0', '100', '1'], writable: true }]),
     device('fan', 'fan', [power('fan_fan'), { ...power('fan_fan_oscillation'), value: 'on' }]),
   ];
   const house = (kind, id) => ({ rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, wallColor: '#808080', floorColor: '#808080', objects: [
@@ -2469,6 +2472,67 @@ test('house 3d: an air conditioner blows cold or hot air', async ({ page }) => {
   set('ac', 'climate_ac_mode', 'heat');
   await open('ac', 'ac');
   await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(200);
+});
+
+test('house 3d: an unlocked door is translucent', async ({ page }) => {
+  const { open, colors, set } = await houseWithDevices(page);
+  await open('door', 'lock');
+  const blue = async () => (await colors()).blue;
+  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(1000);
+  const locked = await blue();
+  set('lock', 'lock_door', 'unlocked'); // arrives while the house is open
+  // Without the tint, only the outline and the badge are blue.
+  await expect.poll(blue, { timeout: 15000 }).toBeLessThan(locked * 0.6);
+  set('lock', 'lock_door', 'jammed');
+  await open('door', 'lock');
+  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(locked * 0.9);
+});
+
+test('house 3d: an open garage door shows only its top', async ({ page }) => {
+  const { open, colors, set } = await houseWithDevices(page);
+  await open('garage-door', 'garage');
+  const blue = async () => (await colors()).blue;
+  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(1000);
+  const closed = await blue();
+  set('garage', 'cover_garage', 'open');
+  await expect.poll(blue, { timeout: 15000 }).toBeLessThan(closed * 0.8);
+  set('garage', 'cover_garage', 'closed');
+  await open('garage-door', 'garage');
+  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(closed * 0.9);
+});
+
+test('devices: an air conditioner has a slider for auto, heat and cool', async ({ page }) => {
+  const state = await mockKernel(page);
+  const mode = (id, value, ranges) => ({ key: `mqtt/${id}`, driverId: 'mqtt', id, name: id, domain: 'climate', online: true, zoneId: 'z1', canControl: true,
+    ios: [{ id: 'climate_mode', name: 'Mode', type: 'text', value, ranges, writable: true }, { id: 'climate_fan_mode', name: 'Fan', type: 'text', value: 'low', writable: true }] });
+  state.devices = [mode('full', 'off', ['auto', 'off', 'cool', 'heat', 'dry']), mode('combined', 'heat_cool', ['off', 'heat_cool', 'heat', 'cool'])];
+  const sent = [];
+  page.on('request', (request) => { if (request.url().endsWith('/commands')) sent.push([request.url().split('/').at(-2), request.postDataJSON().value]); });
+  await seedSession(page);
+  await page.goto('/devices');
+  const control = (id) => page.getByTestId('device-mqtt/' + id).locator('app-mode-slider');
+  const full = control('full');
+  await expect(full.getByTestId('mode-off')).toBeChecked();
+  await expect(full.locator('.thumb')).toHaveCount(0);
+  await full.getByText('Cool', { exact: true }).click();
+  await expect(full.getByTestId('mode-cool')).toBeChecked();
+  await expect.poll(() => sent).toEqual([['full', 'cool']]);
+
+  // Dragging sends only where it ends.
+  const track = await full.locator('.track').boundingBox();
+  const middle = track.y + track.height / 2;
+  await expect(full.getByTestId('mode-cool')).toBeEnabled();
+  await page.mouse.move(track.x + track.width * 0.85, middle);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.5, middle, { steps: 4 });
+  await page.mouse.move(track.x + track.width * 0.1, middle, { steps: 4 });
+  await page.mouse.up();
+  await expect(full.getByTestId('mode-auto')).toBeChecked();
+  expect(sent).toEqual([['full', 'cool'], ['full', 'auto']]);
+
+  const combined = control('combined');
+  await expect(combined.getByTestId('mode-heat_cool')).toBeChecked();
+  await expect(combined.locator('.track')).toContainText('Auto');
 });
 
 test('house 3d: a fan turns while on', async ({ page }) => {
