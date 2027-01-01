@@ -1,4 +1,8 @@
 {
+  "POST auth/login": "The visitor is always signed in",
+  "POST auth/logout": "The visitor is always signed in",
+  "POST users": "The demo keeps the people it came with",
+  "DELETE users/*": "The demo keeps the people it came with",
   "POST connections/probe": "The demo has one address",
   "POST connections/handoff": "The demo has one address",
   "POST setup": "The demo home is already set up",

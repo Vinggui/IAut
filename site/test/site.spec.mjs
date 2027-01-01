@@ -26,6 +26,13 @@ test('front page: story, app views, registry and demo button', async ({ page }) 
   await expect(lamp).toHaveAttribute('aria-pressed', 'true');
   await lamp.click();
   await expect(lamp).toHaveAttribute('aria-pressed', 'false');
+  // Devices that move, and the lock: each has its own button.
+  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['Front door lock', true]]) {
+    const button = page.getByRole('button', { name: `${name} in the picture` });
+    await expect(button).toHaveAttribute('aria-pressed', String(on));
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', String(!on));
+  }
   await page.locator('.chapter').nth(3).evaluate((chapter) => chapter.scrollIntoView({ block: 'center' }));
   await expect(page.locator('.clock')).toHaveText(/^2[23]:/);
 
@@ -98,6 +105,27 @@ test('demo: AI settings are kept, and a question switches nothing', async ({ pag
   // A lock button needs no value.
   const graph = { nodes: [{ id: 'a', type: 'trigger.time', data: { time: '23:00' } }, { id: 'b', type: 'action.command', data: { device: 'zwave/front-door', io: 'lock', value: '' } }], edges: [{ from: 'a', to: 'b' }] };
   expect(await call('POST', 'rules/dry-run', { graph })).toHaveLength(2);
+});
+
+test('demo: the visitor stays signed in, and the people stay as they are', async ({ page }) => {
+  test.info().annotations.push({ type: 'expected', description: '404' });
+  for (const closed of ['login', 'systems']) {
+    await page.goto('demo/' + closed);
+    await expect(page).toHaveURL(/\/demo\/devices$/);
+    await expect(device(page, 'Thermostat')).toBeVisible();
+  }
+  // A phone has no avatar menu, only the account page.
+  if (test.info().project.name === 'desktop') {
+    await page.locator('.avatar-button').click();
+    await expect(page.getByTestId('menu-sign-out')).toBeDisabled();
+  }
+  await page.goto('demo/?route=account');
+  await expect(page.getByTestId('account-sign-out')).toBeDisabled();
+  await page.goto('demo/?route=users');
+  await expect(page.getByTestId('users-list').locator('mat-card')).toHaveCount(3);
+  await expect(page.getByTestId('user-add-toggle')).toBeDisabled();
+  for (const button of await page.getByRole('button', { name: 'Delete' }).all()) await expect(button).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Permissions' }).first()).toBeEnabled();
 });
 
 test('demo: devices answer, and rules run', async ({ page }) => {

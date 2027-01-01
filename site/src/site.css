@@ -56,6 +56,14 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .spot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 2px solid #ffffffb0; transition: inset .15s, background .15s; }
 .spot[aria-pressed=true]::after { border-color: var(--lamp); }
 .spot:hover::after { inset: 5px; background: #ffffff26; }
+/* Devices that do not light up by themselves show what they are */
+.spot svg { position: absolute; z-index: 1; inset: 12px; width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.spot:has(svg)::after { inset: 5px; border-color: #ffffff70; background: #15292bd0; }
+.spot:has(svg):hover::after { inset: 3px; }
+.spot[aria-pressed=true]:has(svg)::after { border-color: var(--lamp); background: var(--lamp); }
+.spot[aria-pressed=true] svg { stroke: #2a1a02; }
+.spot .shackle { transition: transform .2s; }
+.spot[aria-pressed=false] .shackle { transform: translateY(-1px) rotate(-28deg); transform-origin: 8.5px 11px; }
 .clock { position: absolute; right: var(--edge); bottom: 26px; font: 600 clamp(2.2rem, 5vw, 4rem)/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; opacity: .9; }
 .stage.ready.morning .clock { color: var(--ink); }
 .morning .spot::after { border-color: #15292b80; }

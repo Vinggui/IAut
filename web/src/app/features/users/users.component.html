@@ -1,7 +1,7 @@
 <section class="page">
   <header class="page-header">
     <h1 class="iaut-headline">{{ 'users.title' | translate }}</h1>
-    <button mat-flat-button type="button" (click)="showForm.set(!showForm())" data-testid="user-add-toggle">
+    <button mat-flat-button type="button" [disabled]="isDemo" (click)="showForm.set(!showForm())" data-testid="user-add-toggle">
       <mat-icon>{{ showForm() ? 'close' : 'person_add' }}</mat-icon>{{ (showForm() ? 'common.cancel' : 'users.add') | translate }}
     </button>
   </header>
@@ -97,7 +97,7 @@
             <button mat-button type="button" (click)="toggleDisabled(u)" [disabled]="working() === u.id || u.id === me()?.id">
               <mat-icon>{{ u.disabled ? 'lock_open' : 'block' }}</mat-icon>{{ (u.disabled ? 'users.enable' : 'users.disable') | translate }}
             </button>
-            <button mat-button type="button" (click)="remove(u)" [disabled]="working() === u.id || u.id === me()?.id || u.primary">
+            <button mat-button type="button" (click)="remove(u)" [disabled]="isDemo || working() === u.id || u.id === me()?.id || u.primary">
               <mat-icon>delete</mat-icon>{{ 'common.delete' | translate }}
             </button>
           </mat-card-actions>

@@ -13,12 +13,23 @@ globalThis.FileReader = class {
 const house = JSON.parse(readFileSync(new URL('house.json', import.meta.url)));
 const H = 2.3, T = 0.12;
 /** One mesh per color keeps the file small and quick to draw. */
-const byColor = new Map();
+const still = new Map();
+/** Parts that the front page moves: each gets its own node, placed at the point it turns around. */
+const moving = new Map();
+let byColor = still, toPivot = null;
+function movable(name, pivot, drawIt) {
+  const colors = new Map();
+  moving.set(name, { pivot, colors });
+  [byColor, toPivot] = [colors, pivot.clone().invert()];
+  drawIt();
+  [byColor, toPivot] = [still, null];
+}
 
 function put(geometry, color, matrix) {
   const clean = geometry.index ? geometry.toNonIndexed() : geometry;
   for (const name of Object.keys(clean.attributes)) if (!['position', 'normal'].includes(name)) clean.deleteAttribute(name);
   clean.applyMatrix4(matrix);
+  if (toPivot) clean.applyMatrix4(toPivot);
   if (!byColor.has(color)) byColor.set(color, []);
   byColor.get(color).push(clean);
 }
@@ -30,6 +41,7 @@ function tools(room, item) {
   const base = at(room.x + item.x, item.elevation ?? 0, room.z + item.z, item.rotation);
   const place = (x, y, z, turn) => base.clone().multiply(at(x, y, z, turn));
   return {
+    movable: (name, x, y, z, drawIt) => movable(name, place(x, y, z), drawIt),
     box: (x, y, z, w, h, d, color, r) => put(rounded(w, h, d, r), color, place(x, y + h / 2, z)),
     tube: (x, y, z, top, bottom, h, color, sides = 20) => put(new THREE.CylinderGeometry(top, bottom, h, sides), color, place(x, y + h / 2, z)),
     frustum(x, y, z, [w, d], [topW, topD], h, color) {
@@ -99,10 +111,12 @@ const draw = {
     box(0, 0, 0, w, h, 0.04, c, 0.03);
     box(0, h * 0.25, 0.018, w * 0.55, h * 0.5, 0.02, '#2f4a47', 0.02);
   },
-  door({ box, ball }, { width: w, height: h, color: c }) {
-    box(0, 0, 0, w, h, 0.07, c, 0.01);
-    for (const y of [0.25, 1.15]) box(0, y, 0.02, w * 0.68, 0.68, 0.05, darker(c, 0.85), 0.01);
-    ball(w * 0.38, 1.02, 0.08, 0.045, '#e0c27a');
+  door({ box, ball, movable }, { id, width: w, height: h, color: c }) {
+    movable(id, -w / 2, 0, 0, () => {
+      box(0, 0, 0, w, h, 0.07, c, 0.01);
+      for (const y of [0.25, 1.15]) box(0, y, 0.02, w * 0.68, 0.68, 0.05, darker(c, 0.85), 0.01);
+      ball(w * 0.38, 1.02, 0.08, 0.045, '#e0c27a');
+    });
   },
   bed({ box }, { width: w, height: h, depth: d, color: c }) {
     box(0, 0, 0, w, 0.24, d, '#7b5a40', 0.03);
@@ -111,11 +125,18 @@ const draw = {
     box(0, 0.25, d * 0.15, w, h - 0.24, d * 0.7, c, 0.07);
     for (const s of [-1, 1]) box(s * w * 0.23, h - 0.07, -d * 0.35, w * 0.4, 0.14, 0.38, '#fbf8f0', 0.07);
   },
-  fan({ box, tube }, { width: w, color: c }) {
+  fan({ box, tube, movable }, { id, width: w, color: c }) {
     tube(0, 0, 0, 0.1, 0.13, 0.12, '#39433f');
     tube(0, 0.12, 0, 0.015, 0.015, 0.1, '#39433f', 8);
-    box(0, 0.05, 0, w, 0.02, 0.14, c, 0.01);
-    box(0, 0.05, 0, 0.14, 0.02, w, c, 0.01);
+    movable(id, 0, 0, 0, () => {
+      box(0, 0.05, 0, w, 0.02, 0.14, c, 0.01);
+      box(0, 0.05, 0, 0.14, 0.02, w, c, 0.01);
+    });
+  },
+  ac({ box }, { width: w, height: h, depth: d, color: c }) {
+    box(0, 0, 0, w, h, d, c, 0.05);
+    box(0, 0.03, d / 2 - 0.01, w * 0.88, 0.05, 0.04, '#39433f', 0.01);
+    box(w * 0.36, h * 0.6, d / 2, 0.05, 0.02, 0.01, '#7ff0c4', 0.002);
   },
   outlet({ box, tube }, { width: w, height: h, depth: d, color: c }) {
     box(0, 0, 0, w, 0.05, d, '#242d2d', 0.02);
@@ -213,14 +234,40 @@ for (let i = 0; i < 5; i++) put(new THREE.IcosahedronGeometry(0.34 + (i % 2) * 0
 put(rounded(1.7, 0.18, 2.6, 0.03), '#6d4e36', at(7.6, 0.0, 2.4));
 for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) put(new THREE.IcosahedronGeometry(0.12, 1), r === 1 ? '#c9714b' : '#6fa05f', at(7.1 + r * 0.5, 0.16, 1.4 + i * 0.4));
 
+// Two sprinklers, and a security camera on a pole at the front of the house.
+for (const { x, z } of house.sprinklers) {
+  put(new THREE.CylinderGeometry(0.05, 0.07, 0.16, 12), '#39433f', at(x, 0.0, z));
+  put(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 12), '#b9c2c0', at(x, 0.12, z));
+}
+{
+  const aim = at(5.72, 2.5, 4.2, -35).multiply(new THREE.Matrix4().makeRotationX(0.16)).scale(new THREE.Vector3(1.7, 1.7, 1.7));
+  const part = (geometry, color, x, y, z) => put(geometry, color, aim.clone().multiply(at(x, y, z)));
+  put(new THREE.CylinderGeometry(0.04, 0.05, 2.5, 12), '#39433f', at(5.72, 1.2, 4.2));
+  part(rounded(0.2, 0.18, 0.4, 0.05), '#fbf8f0', 0, 0, 0);
+  part(rounded(0.24, 0.03, 0.46, 0.01), '#fbf8f0', 0, 0.105, 0.03);
+  part(rounded(0.21, 0.19, 0.1, 0.03), '#141b1b', 0, 0, 0.17);
+  part(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 20).rotateX(Math.PI / 2), '#141b1b', 0, 0, 0.225);
+  part(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 16).rotateX(Math.PI / 2), '#8fd2ff', 0, 0, 0.245);
+}
+
 const scene = new THREE.Scene();
-for (const [color, list] of byColor) {
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 });
-  if (color === '#8fb9bd') Object.assign(material, { transparent: true, opacity: 0.45 });
-  const mesh = new THREE.Mesh(mergeVertices(mergeGeometries(list)), material);
-  mesh.name = 'color-' + color.slice(1);
-  scene.add(mesh);
+function build(colors, parent, prefix = '') {
+  for (const [color, list] of colors) {
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 });
+    if (color === '#8fb9bd') Object.assign(material, { transparent: true, opacity: 0.45 });
+    const mesh = new THREE.Mesh(mergeVertices(mergeGeometries(list)), material);
+    mesh.name = prefix + 'color-' + color.slice(1);
+    parent.add(mesh);
+  }
+}
+build(still, scene);
+for (const [name, { pivot, colors }] of moving) {
+  const node = new THREE.Group();
+  node.name = name;
+  node.applyMatrix4(pivot);
+  build(colors, node, name + '-');
+  scene.add(node);
 }
 const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
 writeFileSync(new URL('house.glb', import.meta.url), Buffer.from(glb));
-console.log(`house.glb: ${(glb.byteLength / 1024).toFixed(0)} KB, ${byColor.size} colors`);
+console.log(`house.glb: ${(glb.byteLength / 1024).toFixed(0)} KB, ${still.size} colors`);
