@@ -274,8 +274,8 @@ for (const [name, { pivot, colors }] of moving) {
 }
 // The app puts the middle of a scan at its placement, so the yard counts too.
 const middle = new THREE.Box3().setFromObject(scene).getCenter(new THREE.Vector3()), { placement } = house;
-if (Math.hypot(middle.x - placement.x, middle.z - placement.z) > 0.01) {
-  throw new Error(`house.json: set placement to "x": ${middle.x.toFixed(3)}, "z": ${middle.z.toFixed(3)}, or the scan and the rooms do not line up`);
+if (Math.hypot(middle.x - placement.x, middle.z - placement.z) > 0.01 || placement.rotation % 360) {
+  throw new Error(`house.json: set placement to "x": ${middle.x.toFixed(3)}, "z": ${middle.z.toFixed(3)}, "rotation": 0, or the scan and the rooms do not line up`);
 }
 const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
 writeFileSync(new URL('house.glb', import.meta.url), Buffer.from(glb));
