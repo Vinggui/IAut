@@ -9,8 +9,8 @@ const color = (hex) => new THREE.Color(hex);
 /** One entry per chapter. Angles in degrees; reach is the height of the view in meters. */
 const moments = [
   { sky: '#1b3538', sun: '#ffb27a', sunLight: 1.5, sunAt: [-9, 3.5, 7], ambient: 0.75, turn: 38, tilt: 30, reach: 11.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'desk-light', 'bedroom-fan', 'irrigation', 'front-door'] },
-  { sky: '#172d31', sun: '#e48a62', sunLight: 0.7, sunAt: [-10, 1.8, 6], ambient: 0.5, turn: 52, tilt: 38, reach: 10.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'bedside-lamp', 'desk-light', 'garage-light', 'bedroom-ac', 'front-door'] },
-  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'front-door'] },
+  { sky: '#172d31', sun: '#e48a62', sunLight: 0.7, sunAt: [-10, 1.8, 6], ambient: 0.5, turn: 52, tilt: 38, reach: 10.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'bedside-lamp', 'desk-light', 'garage-light', 'bedroom-ac', 'front-door', 'garage-door'] },
+  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'front-door', 'garage-door'] },
   { sky: '#0e1e22', sun: '#9db8d8', sunLight: 0.4, sunAt: [7, 9, 5], ambient: 0.32, turn: 46, tilt: 44, reach: 10.5, look: [0.4, 0.4, 0], on: ['bedside-lamp', 'bedroom-fan', 'front-door'] },
   { sky: '#0a171b', sun: '#8fb0dc', sunLight: 0.4, sunAt: [5, 9, 6], ambient: 0.26, turn: 24, tilt: 36, reach: 6, look: [-0.5, 0.4, 1.2], on: ['server', 'front-door'] },
   { sky: '#f3f5f1', sun: '#ffe3b8', sunLight: 3, sunAt: [10, 6, 7], ambient: 1.9, turn: 62, tilt: 34, reach: 11.5, look: [0.6, 0.2, 0], on: ['irrigation'] },
@@ -35,14 +35,24 @@ export async function createScene(stage, { still, onChange }) {
   scene.add(ambient, sun);
 
   const { scene: model } = await new GLTFLoader().loadAsync(house.model);
-  model.position.set(house.placement.x, 0, house.placement.z);
-  model.rotation.y = -house.placement.rotation * Math.PI / 180;
+  // As in the app: the middle of the scan goes to its placement, and its lowest point to the floor.
+  const bounds = new THREE.Box3().setFromObject(model), middle = bounds.getCenter(new THREE.Vector3());
+  model.position.sub(middle.setY(bounds.min.y));
+  const placed = new THREE.Group().add(model);
+  placed.position.set(house.placement.x, 0, house.placement.z);
+  placed.rotation.y = house.placement.rotation * Math.PI / 180;
   model.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = !node.material.transparent;
     node.receiveShadow = true;
   });
-  scene.add(model);
+  scene.add(placed);
+  for (const { x, z, width, depth, color: tone } of house.plinths ?? []) {
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.2, depth + 0.02), new THREE.MeshStandardMaterial({ color: tone, roughness: 0.85 }));
+    plinth.position.set(x, -0.09, z); // just below the top of the scan's ground
+    plinth.receiveShadow = true;
+    scene.add(plinth);
+  }
 
   // Every lamp in house.json gets a light, a glow and a button.
   const glow = new THREE.CanvasTexture(glowImage());
@@ -82,13 +92,32 @@ export async function createScene(stage, { still, onChange }) {
     button.setAttribute('aria-label', `${name} in the picture`);
   }
 
+  /** The air conditioner's slider. It is there while the unit is on. */
+  function addModes() {
+    const stops = [['Auto', '#e2f6ee'], ['Cold', '#63b9ff'], ['Heat', '#ff9a3d']].map(([name, tone]) => ({ name, tone, color: color(tone) }));
+    const element = document.createElement('div');
+    element.className = 'modes';
+    element.innerHTML = `<input type="range" min="0" max="2" step="1" value="1" aria-label="Air conditioner mode in the picture">${stops.map(({ name }) => `<span aria-hidden="true">${name}</span>`).join('')}`;
+    const slider = element.firstChild, chosen = () => stops[slider.value];
+    const show = () => {
+      slider.setAttribute('aria-valuetext', chosen().name);
+      element.style.setProperty('--tone', chosen().tone);
+      element.dataset.mode = slider.value;
+    };
+    show();
+    slider.oninput = () => { show(); request(); };
+    spots.append(element);
+    return { element, color: () => chosen().color };
+  }
+
   /** The devices that are not lamps. "flows" marks those that keep moving while they are on. */
   function others() {
-    const placed = (id) => {
+    const find = (id) => {
       const room = house.rooms.find(({ objects }) => objects.some((item) => item.id === id)), item = room.objects.find((object) => object.id === id);
       return { item, part: model.getObjectByName(id), at: (up) => new THREE.Vector3(room.x + item.x, (item.elevation ?? 0) + up, room.z + item.z) };
     };
-    const fan = placed('bedroom-fan'), unit = placed('bedroom-ac'), door = placed('front-door');
+    const up = new THREE.Vector3(0, 1, 0);
+    const fan = find('bedroom-fan'), unit = find('bedroom-ac'), door = find('front-door'), garage = find('garage-door');
 
     const air = createAir(unit.item.width);
     air.object.position.copy(unit.at(0.04));
@@ -97,17 +126,31 @@ export async function createScene(stage, { still, onChange }) {
     const water = createWater(house.sprinklers, dropImage());
     scene.add(air.object, water.object);
 
-    const closed = door.part?.rotation.y;
+    const closed = door.part?.rotation.y, hinge = door.at(1.05), swing = (door.item.rotation * Math.PI) / 180;
+    hinge.add(new THREE.Vector3(-door.item.width / 2, 0, 0).applyAxisAngle(up, swing));
+    const slats = [0, 1, 2, 3, 4].map((i) => model.getObjectByName(`garage-door-${i}`)).filter(Boolean), slat = garage.item.height / 5;
+    const rest = slats.map((part) => part.position.y), lock = door.at(1.05), garageSpot = garage.at(1);
+    const modes = addModes();
     return [
       { id: 'bedroom-fan', name: 'Ceiling fan', position: fan.at(-0.6), flows: true, button: addButton(icons.fan),
         update(level, { step }) { if (fan.part) fan.part.rotation.y -= level * step * 7; } },
       { id: 'bedroom-ac', name: 'Air conditioner', position: unit.at(0.62), flows: true, button: addButton(icons.cold),
-        update: (level, { time }) => air.update(level, time) },
+        extra: modes.element, update: (level, { time }) => air.update(level, time, modes.color(), still) },
       { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(icons.drop),
         update: (level, { time }) => water.update(level, time) },
-      // On is locked. Unlocked, the door also stands ajar, so that the change can be seen from here.
-      { id: 'front-door', name: 'Front door lock', position: door.at(1.05), button: addButton(icons.lock),
-        update(level) { if (door.part) door.part.rotation.y = closed - (1 - level) * 0.6; } },
+      // On is locked. Unlocked, the door stands wide open and its button goes with it.
+      { id: 'front-door', name: 'Front door lock', position: lock, button: addButton(icons.lock),
+        update(level) {
+          const turn = (1 - level) * Math.PI / 2;
+          if (door.part) door.part.rotation.y = closed - turn;
+          lock.set(door.item.width / 2, 0, 0).applyAxisAngle(up, swing - turn).add(hinge);
+        } },
+      // On is open. The slats slide up behind the top one, which stays in view.
+      { id: 'garage-door', name: 'Garage door', position: garageSpot, slow: true, button: addButton(icons.garage),
+        update(level) {
+          slats.forEach((part, i) => { part.position.y = rest[i] + Math.min(4 - i, level * 4) * slat; });
+          garageSpot.y = garage.at(mix(1, garage.item.height - slat / 2, level)).y;
+        } },
     ];
   }
 
@@ -172,7 +215,7 @@ export async function createScene(stage, { still, onChange }) {
     let moving = !still && at !== wanted;
     for (const item of devices) {
       const target = item.on ? 1 : 0;
-      item.level = still || Math.abs(target - item.level) < 0.01 ? target : mix(item.level, target, item.flows ? 0.05 : 0.14);
+      item.level = still || Math.abs(target - item.level) < 0.01 ? target : mix(item.level, target, item.flows || item.slow ? 0.05 : 0.14);
       moving ||= item.level !== target || (item.flows && item.on && !still);
       item.update(item.level, { dawn, step, time });
       if (!item.button) continue;
@@ -180,6 +223,10 @@ export async function createScene(stage, { still, onChange }) {
       const x = (vector.x + 1) / 2 * width, y = (1 - vector.y) / 2 * heightPx;
       item.button.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       item.button.hidden = x < 24 || x > width - 24 || y < 80 || y > heightPx - 24;
+      if (!item.extra) continue;
+      item.extra.hidden = !item.on || item.button.hidden;
+      // Above its button, or below where the top bar is in the way.
+      item.extra.style.transform = `translate(${Math.max(8, Math.min(width - 176, x - 84)).toFixed(1)}px, ${(y < 140 ? y + 24 : y - 62).toFixed(1)}px)`;
     }
     renderer.render(scene, camera);
     if (moving) request();
@@ -196,6 +243,7 @@ const icons = {
   fan: '<path d="M12 10.5c-3-1.5-3.5-7 .5-7.5 3 0 2.5 4.5 1 6.3M13.5 12c1.5-3 7-3.5 7.5.5 0 3-4.5 2.5-6.3 1M12 13.5c3 1.5 3.5 7-.5 7.5-3 0-2.5-4.5-1-6.3M10.5 12c-1.5 3-7 3.5-7.5-.5 0-3 4.5-2.5 6.3-1"/><circle cx="12" cy="12" r="1.5"/>',
   cold: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>',
   drop: '<path d="M12 3.5c3.5 4.2 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2-5.8 5.5-10z"/>',
+  garage: '<path d="M4 20V9l8-5 8 5v11M8 20v-8h8v8M8 16h8"/>',
   lock: '<rect x="5.5" y="11" width="13" height="9" rx="2"/><path class="shackle" d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
 };
 
