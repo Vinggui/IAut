@@ -2,7 +2,9 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnChange
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { HouseLayout, HouseMove, HouseSelection } from './house3d.service';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { clampScale, houseElevation } from './house-drawing';
+import { HouseLayout, HouseMove, HouseObject, HouseResize, HouseRoom, HouseSelection } from './house3d.service';
 import type { HouseDeviceState } from './house-effects';
 import { HouseModel } from './house-model';
 import { disposeHouseScan, loadHouseScans } from './house-scan';
@@ -29,6 +31,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly layout = input.required<HouseLayout>();
   readonly editMode = input(false);
   readonly activeObject = input('');
+  /** What the axes on the active object do while editing. */
+  readonly handles = input<'move' | 'resize'>('move');
   /** Keys of the devices whose objects can be used as controls. */
   readonly linkedDevices = input<ReadonlySet<string>>(new Set());
   /** What those devices are doing. */
@@ -39,6 +43,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   readonly selected = output<string>();
   readonly objectSelected = output<HouseSelection>();
   readonly moved = output<HouseMove>();
+  readonly resized = output<HouseResize>();
   protected readonly error = signal('');
   private readonly viewport = viewChild.required<ElementRef<HTMLDivElement>>('viewport');
   private readonly t = inject(TranslateService);
@@ -52,6 +57,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private renderer?: THREE.WebGLRenderer;
   private controls?: OrbitControls;
+  private axes?: TransformControls;
+  private grabbed?: { position: THREE.Vector3; scale: THREE.Vector3 };
   private resize?: ResizeObserver;
   private frame = 0;
   private lastFrame = 0;
@@ -100,6 +107,14 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.controls.maxPolarAngle = Math.PI / 2.05;
     canvas.tabIndex = 0;
     this.controls.listenToKeyEvents(canvas);
+    this.axes = new TransformControls(this.camera, canvas);
+    this.axes.addEventListener('mouseDown', () => {
+      const node = this.axes!.object!;
+      this.grabbed = { position: node.position.clone(), scale: node.scale.clone() };
+    });
+    this.axes.addEventListener('objectChange', () => this.limitAxes());
+    this.axes.addEventListener('mouseUp', () => this.releaseAxes());
+    this.scene.add(this.axes.getHelper());
     this.resize = new ResizeObserver(() => this.resizeScene());
     this.resize.observe(element);
     this.resizeScene();
@@ -129,6 +144,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.pointerCancel();
     this.resize?.disconnect();
     this.controls?.dispose();
+    this.axes?.detach();
+    this.axes?.dispose();
     const canvas = this.renderer?.domElement;
     canvas?.removeEventListener('pointerdown', this.pointerDown, true);
     canvas?.removeEventListener('pointermove', this.pointerMove);
@@ -164,6 +181,16 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.renderer || event.button !== 0 || this.drag) return;
     this.down = { x: event.clientX, y: event.clientY };
     if (!this.editMode() || this.showScan()) return;
+    if (this.axes?.object) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      // It takes normalized coordinates, although its types ask for an event.
+      this.axes.pointerHover({ x: (event.clientX - rect.left) / rect.width * 2 - 1, y: 1 - (event.clientY - rect.top) / rect.height * 2, button: event.button } as PointerEvent);
+      if (this.axes.axis) {
+        // The axes handle the rest of this drag themselves.
+        if (this.controls) this.controls.enabled = false;
+        return;
+      }
+    }
     this.aim(event);
     const node = this.hit();
     if (!node) return;
@@ -177,6 +204,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private readonly pointerMove = (event: PointerEvent): void => {
     if (!this.renderer) return;
+    if (this.axes?.dragging) return;
     if (!this.drag && !event.buttons && event.pointerType === 'mouse') {
       this.aim(event);
       this.renderer.domElement.style.cursor = this.hit() ? 'pointer' : '';
@@ -211,7 +239,59 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (typeof key === 'string' && key) this.selected.emit(key);
   };
 
+  private activeItem(): { room: HouseRoom; item: HouseObject } | undefined {
+    for (const room of this.layout().rooms) {
+      const item = room.objects.find(({ id }) => id === this.activeObject());
+      if (item) return { room, item };
+    }
+    return undefined;
+  }
+
+  /** Keeps an object that is moved by its axes in its room, and above the floor. */
+  private limitAxes(): void {
+    const node = this.axes?.object, active = this.activeItem();
+    if (!node || !this.grabbed || !active) return;
+    const { room, item } = active;
+    const { position, scale } = this.grabbed;
+    if (this.handles() === 'move') {
+      const elevation = houseElevation(item);
+      node.position.set(THREE.MathUtils.clamp(node.position.x, room.x - room.width / 2, room.x + room.width / 2),
+        position.y + THREE.MathUtils.clamp(node.position.y - position.y, -elevation, 10 - elevation),
+        THREE.MathUtils.clamp(node.position.z, room.z - room.depth / 2, room.z + room.depth / 2));
+    } else {
+      const before = item.scale ?? [1, 1, 1];
+      const after = clampScale(node.scale.toArray().map((value, axis) => value / scale.getComponent(axis) * before[axis]));
+      node.scale.copy(scale).multiply(new THREE.Vector3(...after.map((value, axis) => value / before[axis])));
+    }
+  }
+
+  private releaseAxes(): void {
+    const node = this.axes?.object, grabbed = this.grabbed, active = this.activeItem();
+    this.grabbed = undefined;
+    if (this.controls) this.controls.enabled = true;
+    if (!node || !grabbed || !active) return;
+    const { room, item } = active;
+    const selection = { roomId: room.id, id: item.id };
+    if (this.handles() === 'move') {
+      const moved = node.position.clone().sub(grabbed.position);
+      if (moved.length() < 0.002) return;
+      this.moved.emit({ ...selection, x: node.position.x - room.x, z: node.position.z - room.z,
+        ...(Math.abs(moved.y) > 0.002 ? { elevation: houseElevation(item) + moved.y } : {}) });
+    } else if (!node.scale.equals(grabbed.scale)) {
+      const before = item.scale ?? [1, 1, 1];
+      this.resized.emit({ ...selection, scale: clampScale(node.scale.toArray().map((value, axis) => value / grabbed.scale.getComponent(axis) * before[axis])) });
+    }
+  }
+
   private readonly pointerCancel = (): void => {
+    if (this.axes && this.grabbed) {
+      const node = this.axes.object;
+      node?.position.copy(this.grabbed.position);
+      node?.scale.copy(this.grabbed.scale);
+      this.axes.dragging = false;
+      this.axes.axis = null;
+      this.grabbed = undefined;
+    }
     if (this.drag) {
       this.drag.node.position.copy(this.drag.initial);
       const canvas = this.renderer?.domElement;
@@ -239,6 +319,8 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.planCamera.bottom = -10;
     this.planCamera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight);
+    // Their size follows the height of the picture; fingers need more in a low one.
+    if (this.axes) this.axes.size = THREE.MathUtils.clamp(600 / clientHeight, 1, 2);
   }
 
   private animate(): void {
@@ -282,6 +364,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.scanGroup.visible = this.showScan();
     this.controls.object = this.planView() ? this.planCamera : this.camera;
     this.controls.enableRotate = !this.planView();
+    if (this.axes) this.axes.camera = this.planView() ? this.planCamera : this.camera;
     if (this.lastPlan !== this.planView() || this.lastShowScan !== this.showScan()) {
       this.lastPlan = this.planView();
       this.lastShowScan = this.showScan();
@@ -321,9 +404,15 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private rebuild(): void {
     // The original view shows the linked objects at their places in the scan.
+    this.axes?.detach();
     this.model.build(this.layout(), { active: this.activeObject(), linked: this.linkedDevices(), linkedOnly: this.showScan() });
     this.model.showDevices(this.deviceStates());
     if (this.planView() && !this.showScan()) this.model.label(this.layout());
+    const active = this.editMode() && !this.showScan() && this.building.children.find((node) => node.userData['id'] === this.activeObject());
+    if (this.axes && active) {
+      this.axes.setMode(this.handles() === 'move' ? 'translate' : 'scale');
+      this.axes.attach(active);
+    }
     if (!this.fitted && this.layout().rooms.length) this.fit();
   }
 }

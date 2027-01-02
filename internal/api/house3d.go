@@ -38,6 +38,11 @@ type houseObject struct {
 	Depth      float64  `json:"depth,omitempty"`
 	// Parts are primitives in the object's own frame: x,z from its center, y up from its bottom.
 	Parts []housePart `json:"parts,omitempty"`
+	// Drawing is the catalog drawing shown instead of the original look. OriginalKind is the kind
+	// whose shape is that original look, when an object without parts became another kind.
+	Drawing      string      `json:"drawing,omitempty"`
+	OriginalKind string      `json:"originalKind,omitempty"`
+	Scale        *[3]float64 `json:"scale,omitempty"` // along width, height and depth
 }
 
 type housePart struct {
@@ -308,6 +313,9 @@ func (s *Server) validateHouse(r *http.Request, layout houseLayout, allowNewZone
 			ids[object.ID] = true
 			if !validHouseKind(object.Kind) {
 				return errors.New("unknown house object type")
+			}
+			if !validHouseLook(object) {
+				return errors.New("invalid drawing or scale of a house object")
 			}
 			if object.DeviceKey != "" {
 				if s.hub == nil {

@@ -29,6 +29,12 @@ export interface HouseObject {
   depth?: number;
   /** Primitives relative to the object's center and underside; drawn instead of the default shape. */
   parts?: HousePart[];
+  /** A drawing from the catalog that is shown instead of the original look. */
+  drawing?: string;
+  /** The kind whose shape is the original look of an object without parts, after its type was changed. */
+  originalKind?: HouseKind;
+  /** Multiplies the size along the object's own width, height and depth. */
+  scale?: [number, number, number];
 }
 export interface HouseRoom {
   id: string;
@@ -75,7 +81,8 @@ export interface HouseRelayStatus {
   layout?: HouseLayout; summary?: string; error?: string; leftover?: boolean;
 }
 export interface HouseSelection { roomId: string; id: string; }
-export interface HouseMove extends HouseSelection { x: number; z: number; }
+export interface HouseMove extends HouseSelection { x: number; z: number; elevation?: number; }
+export interface HouseResize extends HouseSelection { scale: [number, number, number]; }
 interface HouseResponse { enabled: boolean; revision?: number; layout?: HouseLayout; }
 
 @Injectable({ providedIn: 'root' })

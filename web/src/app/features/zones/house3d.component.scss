@@ -51,6 +51,18 @@ h2, h3 { margin: 0; }
 .selected-tools { display: grid; gap: 0.5rem; }
 .selected-tools label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .selected-tools select { max-width: 65%; }
+// More specific than the other labels of the panel.
+.selected-tools .look label { justify-content: start; }
+.handle-modes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.handle-modes [aria-pressed='true'] { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
+.numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+.selected-tools .numbers label { display: grid; justify-content: stretch; gap: 0.15rem; padding-top: 0.25rem; border-top: 3px solid; font-size: 0.8rem; }
+.selected-tools .numbers input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 2.25rem; }
+.scale { width: 6rem; min-height: 2.25rem; }
+// The colors of the axes in the picture.
+.selected-tools .numbers .axis-x { border-color: #ff0000; }
+.selected-tools .numbers .axis-y { border-color: #00b300; }
+.selected-tools .numbers .axis-z { border-color: #0000ff; }
 .move-tools { display: flex; flex-wrap: wrap; }
 .ai-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .ai-options mat-form-field { flex: 1 1 14rem; width: auto; }
@@ -72,8 +84,10 @@ h2, h3 { margin: 0; }
 .photo-list > div { position: relative; }
 .photo-list img { display: block; height: 7rem; max-width: 12rem; object-fit: cover; border-radius: 0.75rem; }
 .photo-list button { position: absolute; top: 0; right: 0; background: var(--mat-sys-surface); }
-@media (max-width: 600px) {
+// Beside the picture, it would cover the axes of the selected object.
+@media (max-width: 1000px) {
   .scene-editor { position: static; width: auto; max-height: none; margin-top: 0.5rem; }
+  .viewer.fullscreen .scene-editor { max-height: 45dvh; }
 }
 .error { color: var(--mat-sys-error); overflow-wrap: anywhere; }
 

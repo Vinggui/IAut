@@ -1,15 +1,8 @@
 import * as THREE from 'three';
+import { houseElevation, houseLook, houseSizes, unscaledSize } from './house-drawing';
 import { houseEffects } from './house-effects';
 import type { HouseDeviceState } from './house-effects';
-import type { HouseKind, HouseLayout, HouseObject, HouseRoom } from './house3d.service';
-
-const sizes: Record<HouseKind, [number, number, number]> = {
-  lamp: [0.35, 1.1, 0.35], bulb: [0.15, 0.22, 0.15], 'garage-door': [2.5, 2.2, 0.15], ac: [0.9, 0.3, 0.2],
-  outlet: [0.2, 0.25, 0.08], switch: [0.16, 0.2, 0.08], fan: [1, 0.2, 1],
-  sofa: [1.8, 0.65, 0.8], bed: [1.5, 0.45, 2], table: [1.2, 0.65, 0.7], chair: [0.55, 0.75, 0.55],
-  cabinet: [0.8, 1.1, 0.4], bookshelf: [0.8, 1.8, 0.35], plant: [0.45, 0.8, 0.45], window: [1.2, 0.9, 0.1],
-  door: [0.9, 2, 0.1], other: [0.45, 0.45, 0.45],
-};
+import type { HouseKind, HouseLayout, HouseObject, HousePart, HouseRoom } from './house3d.service';
 
 export interface HouseModelOptions {
   /** The object being edited. */
@@ -92,7 +85,7 @@ export class HouseModel {
       for (const item of room.objects) {
         const controllable = !!item.deviceKey && !!linked?.has(item.deviceKey);
         if (linkedOnly && !controllable) continue;
-        const object = item.parts?.length ? this.makeParts(item) : this.makeObject(item);
+        const object = this.draw(item);
         const bounds = new THREE.Box3().setFromObject(object).translate(new THREE.Vector3(0, -object.position.y, 0));
         object.position.x = room.x + item.x;
         object.position.z = room.z + item.z;
@@ -484,29 +477,38 @@ export class HouseModel {
     return this.box(w, h, d, color);
   }
 
-  private makeParts(item: HouseObject): THREE.Group {
+  private draw(item: HouseObject): THREE.Group {
+    const look = houseLook(item);
+    const [width, height, depth] = unscaledSize(item);
+    let group: THREE.Group;
+    if ('drawing' in look) group = this.makeParts(item, look.drawing.parts({ ...item, width, height, depth }));
+    else if ('parts' in look) group = this.makeParts(item, look.parts);
+    else {
+      group = this.makeObject(item, look.kind);
+      group.scale.set(width, height, depth).divide(new THREE.Vector3(...houseSizes[look.kind]));
+    }
+    if (item.scale) group.scale.multiply(new THREE.Vector3(...item.scale));
+    group.position.y = houseElevation(item);
+    return group;
+  }
+
+  private makeParts(item: HouseObject, parts: HousePart[]): THREE.Group {
     const group = new THREE.Group();
-    for (const part of item.parts ?? []) {
+    for (const part of parts) {
       const mesh = this.primitive(part.shape, part.width, part.height, part.depth, part.color || item.color || '#b7c4b8');
       mesh.position.set(part.x, part.y + part.height / 2, part.z);
       group.add(mesh);
     }
-    group.position.y = this.elevation(item);
     return group;
   }
 
-  private elevation(item: HouseObject): number {
-    return item.elevation ?? (item.kind === 'fan' || item.kind === 'bulb' ? 2.4 : item.kind === 'ac' ? 2 :
-      item.kind === 'switch' || item.kind === 'outlet' || item.kind === 'window' ? 1.1 : 0);
-  }
-
-  private makeObject(item: HouseObject): THREE.Group {
-    const [w, h, d] = sizes[item.kind];
+  private makeObject(item: HouseObject, kind: HouseKind): THREE.Group {
+    const [w, h, d] = houseSizes[kind];
     const color = item.color || (item.deviceKey ? '#41967b' : '#b7c4b8');
     const group = new THREE.Group();
     const add = (mesh: THREE.Mesh, y: number) => { mesh.position.y = y; group.add(mesh); };
     const light = (mesh: THREE.Mesh) => { mesh.userData['light'] = true; return mesh; };
-    if (item.kind === 'bed') {
+    if (kind === 'bed') {
       add(this.box(w, h * 0.55, d, '#866955'), h * 0.275);
       add(this.box(w * 0.98, h * 0.3, d * 0.98, '#ece6dc'), h * 0.7);
       const blanket = this.box(w * 0.98, h * 0.15, d * 0.57, color);
@@ -517,7 +519,7 @@ export class HouseModel {
         pillow.position.set(x, h * 0.94, -d * 0.32);
         group.add(pillow);
       }
-    } else if (item.kind === 'bookshelf') {
+    } else if (kind === 'bookshelf') {
       for (const x of [-w * 0.47, w * 0.47]) {
         const side = this.box(w * 0.06, h, d, color);
         side.position.set(x, h / 2, 0);
@@ -533,28 +535,28 @@ export class HouseModel {
           }
         }
       }
-    } else if (item.kind === 'window') {
+    } else if (kind === 'window') {
       add(this.box(w, h, d, '#816a54'), h / 2);
       add(this.box(w * 0.85, h * 0.82, d * 1.1, '#a7beb9'), h / 2);
       add(this.box(w * 0.06, h * 0.82, d * 1.2, '#ddd5c5'), h / 2);
-    } else if (item.kind === 'lamp') {
+    } else if (kind === 'lamp') {
       add(this.mesh(new THREE.CylinderGeometry(0.035, 0.035, h * 0.7, 8), color), h * 0.35);
       add(light(this.mesh(new THREE.CylinderGeometry(w * 0.3, w / 2, h * 0.3, 8), color)), h * 0.85);
       add(this.box(w, 0.05, d, color), 0.025);
-    } else if (item.kind === 'bulb') {
+    } else if (kind === 'bulb') {
       add(light(this.mesh(new THREE.SphereGeometry(w / 2, 8, 6), color)), h * 0.65);
       add(this.box(w * 0.5, h * 0.35, d * 0.5, '#727878'), h * 0.175);
-    } else if (item.kind === 'fan') {
+    } else if (kind === 'fan') {
       add(this.box(w, h * 0.3, d * 0.18, color), h / 2);
       add(this.box(w * 0.18, h * 0.3, d, color), h / 2);
     } else {
-      add(this.primitive(item.kind === 'other' ? item.shape : undefined, w, h, d, color), h / 2);
-      if (item.kind === 'switch' || item.kind === 'outlet') {
+      add(this.primitive(kind === 'other' ? item.shape : undefined, w, h, d, color), h / 2);
+      if (kind === 'switch' || kind === 'outlet') {
         const detail = this.box(w * 0.4, h * 0.5, d * 0.3, '#606868');
         detail.position.set(0, h / 2, d * 0.6);
         group.add(detail);
       }
-      if (item.kind === 'ac' || item.kind === 'garage-door') {
+      if (kind === 'ac' || kind === 'garage-door') {
         for (let i = 1; i < 5; i++) {
           const line = this.box(w * 0.9, h * 0.025, d * 0.1, '#737b7b');
           line.position.set(0, h * i / 5, d * 0.55);
@@ -562,8 +564,6 @@ export class HouseModel {
         }
       }
     }
-    group.scale.set((item.width || w) / w, (item.height || h) / h, (item.depth || d) / d);
-    group.position.y = this.elevation(item);
     return group;
   }
 }

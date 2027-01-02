@@ -537,6 +537,7 @@ func toAgentRooms(layout houseLayout) []agentRoom {
 			MinZ: round3(room.Z - room.Depth/2), MaxZ: round3(room.Z + room.Depth/2), Height: room.Height,
 			FloorColor: room.FloorColor, WallColor: room.WallColor, PanelColor: room.PanelColor, PanelHeight: room.PanelHeight, Objects: []agentObject{}}
 		for _, object := range room.Objects {
+			object = scaledHouseObject(object)
 			out.Objects = append(out.Objects, agentObject{ID: object.ID, Kind: object.Kind, Label: object.Label,
 				X: round3(room.X + object.X), Z: round3(room.Z + object.Z), Bottom: object.Elevation, Rotation: object.Rotation,
 				Width: object.Width, Height: object.Height, Depth: object.Depth, Color: object.Color, Shape: object.Shape, Parts: object.Parts})
@@ -588,9 +589,12 @@ func fromAgentRooms(rooms []agentRoom, base houseLayout, zones []store.Zone) hou
 		}
 		return ""
 	}
-	existing := map[string]houseRoom{}
+	existing, before := map[string]houseRoom{}, map[string]houseObject{}
 	for _, room := range base.Rooms {
 		existing[room.ID] = room
+		for _, object := range room.Objects {
+			before[object.ID] = object
+		}
 	}
 	names := map[string]bool{}
 	for _, in := range rooms {
@@ -668,6 +672,9 @@ func fromAgentRooms(rooms []agentRoom, base houseLayout, zones []store.Zone) hou
 			// The built-in beds, bookcases and windows show more than a couple of plain blocks would.
 			if len(object.Parts) < 5 && (object.Kind == "bed" || object.Kind == "bookshelf" || object.Kind == "window") {
 				object.Parts = nil
+			}
+			if previous, ok := before[object.ID]; ok {
+				keepHouseLook(&object, previous)
 			}
 			fitHouseObject(room, &object)
 			room.Objects = append(room.Objects, object)
