@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { wallTurn } from './house-catalog';
 import type { DoorMove, HouseDrawing } from './house-catalog';
-import { houseElevation, houseLook, unscaledSize } from './house-drawing';
+import { houseElevation, houseLook, houseSize, unscaledSize } from './house-drawing';
 import { drawingMeshes } from './house-drawing-mesh';
 import { houseEffects } from './house-effects';
 import type { HouseDeviceState } from './house-effects';
@@ -74,10 +74,11 @@ const wallThickness = 0.09;
 /** Doors that stand on the floor and run along a wall. */
 function findDoorways({ rooms }: HouseLayout): Doorway[] {
   return rooms.flatMap((room) => room.objects.filter((item) => item.kind === 'door').flatMap((item) => {
-    const turn = ((item.rotation % 180) + 180) % 180, alongX = turn < 20 || turn > 160;
+    const [width, height, depth] = houseSize(item);
+    // Doors that were drawn from a scan can run along their own depth.
+    const turn = (((item.rotation + (depth > width ? 90 : 0)) % 180) + 180) % 180, alongX = turn < 20 || turn > 160;
     if (houseElevation(item) > 0.1 || !alongX && Math.abs(turn - 90) > 20) return [];
-    const [width, height] = unscaledSize(item), [wide, high] = item.scale ?? [1, 1, 1];
-    return [{ alongX, x: room.x + item.x, z: room.z + item.z, width: width * wide, height: height * high }];
+    return [{ alongX, x: room.x + item.x, z: room.z + item.z, width: Math.max(width, depth), height }];
   }));
 }
 
