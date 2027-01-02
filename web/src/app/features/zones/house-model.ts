@@ -48,6 +48,7 @@ interface LinkedObject {
 
 const highlightColor = 0x0a84ff;
 const switchedOnColor = 0x1fa64a;
+const boundingBoxColor = 0xff6d00;
 const glowColor = 0xffc96b;
 const airColors = { cold: 0x2f9bff, hot: 0xff8a1f };
 const fanSpeed = 7;
@@ -64,6 +65,7 @@ export class HouseModel {
   private readonly materials = new Set<THREE.Material>();
   /** Control markers above linked objects. */
   readonly badges: THREE.Sprite[] = [];
+  private active = '';
   private readonly outlines: { mesh: THREE.Mesh; size: THREE.Vector3 }[] = [];
   private readonly linked: LinkedObject[] = [];
   private readonly flows: THREE.Texture[] = [];
@@ -84,8 +86,26 @@ export class HouseModel {
     this.highlights = undefined;
   }
 
+  /** Turned and resized along with the object, and visible through other objects. */
+  private makeBoundingBox(object: THREE.Group, bounds: THREE.Box3): THREE.LineSegments {
+    const size = bounds.getSize(new THREE.Vector3()).addScalar(0.02), center = bounds.getCenter(new THREE.Vector3());
+    const block = new THREE.BoxGeometry(size.x, size.y, size.z);
+    const geometry = new THREE.EdgesGeometry(block);
+    block.dispose();
+    const material = new THREE.LineBasicMaterial({ color: boundingBoxColor, depthTest: false, depthWrite: false, transparent: true });
+    this.geometries.add(geometry);
+    this.materials.add(material);
+    const box = new THREE.LineSegments(geometry, material);
+    box.position.copy(this.inObject(object, center.x, center.y, center.z));
+    box.scale.set(1, 1, 1).divide(object.scale);
+    box.renderOrder = 5;
+    box.raycast = () => undefined;
+    return box;
+  }
+
   build(layout: HouseLayout, { active = '', linked, linkedOnly = false }: HouseModelOptions = {}): void {
     this.clear();
+    this.active = active;
     if (linked?.size) this.highlights = { normal: this.highlightMaterials(highlightColor), on: this.highlightMaterials(switchedOnColor) };
     for (const room of layout.rooms) {
       if (!linkedOnly) this.buildRoom(room);
@@ -105,6 +125,7 @@ export class HouseModel {
           }
         });
         if (controllable) this.highlight(item, object, bounds, linkedOnly);
+        if (item.id === active) object.add(this.makeBoundingBox(object, bounds));
         this.group.add(object);
       }
     }
@@ -196,7 +217,8 @@ export class HouseModel {
       spin.speed += ((spinning ? fanSpeed : 0) - spin.speed) * Math.min(1, seconds * 2);
       spin.angle = (spin.angle + spin.speed * seconds) % (Math.PI * 2);
       if (rotor) rotor.rotation[rotor.userData['spin'] === 'z' ? 'z' : 'y'] = spin.angle;
-      else object.rotation.y = item.rotation * Math.PI / 180 + spin.angle;
+      // While it is edited, a fan that turns as a whole would take its axes and bounding box along.
+      else object.rotation.y = item.rotation * Math.PI / 180 + (item.id === this.active ? 0 : spin.angle);
     }
     for (const texture of this.flows) texture.offset.y = (texture.offset.y - seconds * 0.55) % 1;
   }

@@ -2610,6 +2610,19 @@ test('house 3d: the axes of an object move it in one direction and resize it', a
   expect(item.scale[0]).toBe(1);
 });
 
+/** How much of the picture has the color of the box around a selected object. */
+async function orangePixels(page, picture) {
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 200 && pixels[i + 1] > 70 && pixels[i + 1] < 160 && pixels[i + 2] < 80) count++;
+    return count;
+  }, picture.toString('base64'));
+}
+
 /** Where the arrow of an axis ends: the farthest pixel of its color from the center of the picture. */
 async function axisEnd(page, canvas, box, color) {
   const picture = (await canvas.screenshot({ style: withoutPanel })).toString('base64');
@@ -3187,7 +3200,7 @@ test('house 3d: canvas edits move, recolor, delete and undo before saving', asyn
     return target?.tagName;
   })).toBe('CANVAS');
   const box = await canvas.boundingBox();
-  // Drag the central primitive on its ground plane, not the camera.
+  // Dragging an object turns the view. It moves only by its axes.
   if (testInfo.project.name === 'phone') {
     const session = await page.context().newCDPSession(page);
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
@@ -3200,11 +3213,14 @@ test('house 3d: canvas edits move, recolor, delete and undo before saving', asyn
     await page.mouse.move(box.x + box.width / 2 + 25, box.y + box.height / 2 + 15, { steps: 5 });
     await drop(page);
   }
-  await expect(page.getByTestId('house3d-selected-object')).toBeVisible();
-  await expect(page.getByTestId('house3d-undo')).toBeEnabled();
-  await page.getByTestId('house3d-undo').click();
+  await expect(page.getByTestId('house3d-selected-object')).toHaveCount(0);
   await expect(page.getByTestId('house3d-undo')).toBeDisabled();
-  await page.getByTestId('house3d-select-next').click();
+  const boxLines = async () => orangePixels(page, await canvas.screenshot({ style: withoutPanel }));
+  expect(await boxLines()).toBe(0);
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(page.getByTestId('house3d-selected-object')).toBeVisible();
+  await expect(page.getByTestId('house3d-undo')).toBeDisabled();
+  await expect.poll(boxLines, { timeout: 15000 }).toBeGreaterThan(50);
   await page.getByTestId('house3d-move-right').click();
   await page.getByTestId('house3d-color').evaluate((input) => {
     input.value = '#ff6600';

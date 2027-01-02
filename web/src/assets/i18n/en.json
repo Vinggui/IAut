@@ -401,7 +401,7 @@
 		"exitEditMode": "Exit edit mode",
 		"undo": "Undo",
 		"color": "Color",
-		"dragHint": "Click an object to select it. Drag it over the floor, or drag one of its colored arrows to move it in that direction only.",
+		"dragHint": "Click an object to select it, then drag one of its colored arrows or squares to move it.",
 		"drawing": "Drawing",
 		"plainShape": "Plain shape",
 		"drawing_ac-split": "Wall unit",

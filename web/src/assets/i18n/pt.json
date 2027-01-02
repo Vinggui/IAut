@@ -353,7 +353,7 @@
 		"exitEditMode": "Sair da edição",
 		"undo": "Desfazer",
 		"color": "Cor",
-		"dragHint": "Clique em um objeto para selecioná-lo. Arraste-o pelo chão, ou arraste uma das setas coloridas para movê-lo só nessa direção.",
+		"dragHint": "Clique em um objeto para selecioná-lo e arraste uma de suas setas ou quadrados coloridos para movê-lo.",
 		"drawing": "Desenho",
 		"plainShape": "Forma simples",
 		"drawing_ac-split": "Split de parede",

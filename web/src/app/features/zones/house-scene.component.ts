@@ -54,7 +54,6 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly building = this.model.group;
   private readonly scanGroup = new THREE.Group();
   private readonly raycaster = new THREE.Raycaster();
-  private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private renderer?: THREE.WebGLRenderer;
   private controls?: OrbitControls;
   private axes?: TransformControls;
@@ -70,7 +69,6 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   private lastPlan = false;
   private lastShowScan = false;
   private down?: { x: number; y: number };
-  private drag?: { node: THREE.Object3D; selection: HouseSelection; offset: THREE.Vector3; initial: THREE.Vector3; pointer: number };
 
   ngAfterViewInit(): void {
     try {
@@ -95,7 +93,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.scene.add(sun, this.building, this.scanGroup);
     this.camera.position.set(12, 14, 16);
     const canvas = this.renderer.domElement;
-    // Capture object drags before OrbitControls begins rotating the camera.
+    // Notice drags of the axes before OrbitControls begins rotating the camera.
     canvas.addEventListener('pointerdown', this.pointerDown, true);
     canvas.addEventListener('pointermove', this.pointerMove);
     canvas.addEventListener('pointerup', this.pointerUp);
@@ -114,6 +112,9 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     });
     this.axes.addEventListener('objectChange', () => this.limitAxes());
     this.axes.addEventListener('mouseUp', () => this.releaseAxes());
+    // Its middle moves an object freely, which is too easy to grab instead of an arrow.
+    const { gizmo, picker } = (this.axes as unknown as { _gizmo: Record<'gizmo' | 'picker', { translate: THREE.Object3D }> })._gizmo;
+    for (const { translate } of [gizmo, picker]) translate.remove(...translate.children.filter((handle) => handle.name === 'XYZ'));
     this.scene.add(this.axes.getHelper());
     this.resize = new ResizeObserver(() => this.resizeScene());
     this.resize.observe(element);
@@ -178,7 +179,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   private readonly pointerDown = (event: PointerEvent): void => {
-    if (!this.renderer || event.button !== 0 || this.drag) return;
+    if (!this.renderer || event.button !== 0) return;
     this.down = { x: event.clientX, y: event.clientY };
     if (!this.editMode() || this.showScan()) return;
     if (this.axes?.object) {
@@ -187,55 +188,33 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.axes.pointerHover({ x: (event.clientX - rect.left) / rect.width * 2 - 1, y: 1 - (event.clientY - rect.top) / rect.height * 2, button: event.button } as PointerEvent);
       if (this.axes.axis) {
         // The axes handle the rest of this drag themselves.
+        this.down = undefined;
         if (this.controls) this.controls.enabled = false;
-        return;
       }
     }
-    this.aim(event);
-    const node = this.hit();
-    if (!node) return;
-    const point = this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
-    if (!point) return;
-    const selection = { roomId: String(node.userData['roomId']), id: String(node.userData['id']) };
-    this.drag = { node, selection, offset: node.position.clone().sub(point), initial: node.position.clone(), pointer: event.pointerId };
-    if (this.controls) this.controls.enabled = false;
-    this.renderer.domElement.setPointerCapture(event.pointerId);
   };
 
   private readonly pointerMove = (event: PointerEvent): void => {
     if (!this.renderer) return;
     if (this.axes?.dragging) return;
-    if (!this.drag && !event.buttons && event.pointerType === 'mouse') {
+    if (!event.buttons && event.pointerType === 'mouse') {
       this.aim(event);
       this.renderer.domElement.style.cursor = this.hit() ? 'pointer' : '';
     }
-    if (!this.drag || this.drag.pointer !== event.pointerId) return;
-    this.aim(event);
-    const point = this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
-    const room = this.layout().rooms.find((room) => room.id === this.drag!.selection.roomId);
-    if (!point || !room) return;
-    point.add(this.drag.offset);
-    this.drag.node.position.x = room.x + THREE.MathUtils.clamp(point.x - room.x, -room.width / 2, room.width / 2);
-    this.drag.node.position.z = room.z + THREE.MathUtils.clamp(point.z - room.z, -room.depth / 2, room.depth / 2);
   };
 
   private readonly pointerUp = (event: PointerEvent): void => {
     if (!this.renderer) return;
-    if (this.drag?.pointer === event.pointerId) {
-      const drag = this.drag;
-      const room = this.layout().rooms.find((room) => room.id === drag.selection.roomId);
-      const x = drag.node.position.x, z = drag.node.position.z;
-      this.pointerCancel();
-      this.objectSelected.emit(drag.selection);
-      if (room && Math.hypot(x - drag.initial.x, z - drag.initial.z) > 0.01) {
-        this.moved.emit({ ...drag.selection, x: x - room.x, z: z - room.z });
-      }
-      return;
-    }
-    if (this.editMode() || !this.down || Math.hypot(event.clientX - this.down.x, event.clientY - this.down.y) > 5) return;
+    if (!this.down || Math.hypot(event.clientX - this.down.x, event.clientY - this.down.y) > 5) return;
     this.down = undefined;
     this.aim(event);
-    const key = this.hit()?.userData['deviceKey'];
+    const data = this.hit()?.userData;
+    if (this.editMode()) {
+      // Dragging an object turns the view like anywhere else; only its axes move it.
+      if (data) this.objectSelected.emit({ roomId: String(data['roomId']), id: String(data['id']) });
+      return;
+    }
+    const key = data?.['deviceKey'];
     if (typeof key === 'string' && key) this.selected.emit(key);
   };
 
@@ -292,12 +271,6 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.axes.axis = null;
       this.grabbed = undefined;
     }
-    if (this.drag) {
-      this.drag.node.position.copy(this.drag.initial);
-      const canvas = this.renderer?.domElement;
-      if (canvas?.hasPointerCapture(this.drag.pointer)) canvas.releasePointerCapture(this.drag.pointer);
-    }
-    this.drag = undefined;
     this.down = undefined;
     if (this.controls) this.controls.enabled = true;
   };
