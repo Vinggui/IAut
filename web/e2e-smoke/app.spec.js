@@ -2618,6 +2618,47 @@ test('house 3d: the axes of an object move it in one direction and resize it', a
   expect(item.scale[0]).toBe(1);
 });
 
+test('house 3d: shortcuts undo, redo, copy and paste while editing', async ({ page }) => {
+  const { tools, type, saved } = await editStool(page);
+  const x = tools.getByTestId('house3d-x');
+  await type('house3d-x', '1');
+  await type('house3d-x', '2');
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('1');
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('0');
+  await expect(page.getByTestId('house3d-undo')).toBeDisabled();
+  await page.keyboard.press('Control+y');
+  await expect(x).toHaveValue('1');
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(x).toHaveValue('2');
+  await expect(page.getByTestId('house3d-redo')).toBeDisabled();
+  await page.keyboard.press('Control+z');
+
+  // Something that is being typed is undone first, also in its field.
+  await x.fill('2.5');
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('1');
+
+  await page.getByTestId('house3d-handles-move').focus();
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect(x).toHaveValue('1.3');
+  await page.keyboard.press('Control+v');
+  await expect(x).toHaveValue('1.6');
+  await page.keyboard.press('Control+z');
+  await expect(tools).toHaveCount(0); // the second copy was selected
+  const original = await saved();
+  expect(original).toMatchObject({ id: 'stool', x: 1 });
+});
+
+test('house 3d: saving is at the top of the editor', async ({ page }) => {
+  await editStool(page);
+  const [save, picture] = await Promise.all([page.getByTestId('house3d-save').boundingBox(), page.getByTestId('house3d-viewer').boundingBox()]);
+  expect(save.y + save.height).toBeLessThanOrEqual(picture.y);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(1);
+});
+
 /** How much of the picture has the color of the box around a selected object. */
 async function orangePixels(page, picture) {
   return page.evaluate(async (data) => {
