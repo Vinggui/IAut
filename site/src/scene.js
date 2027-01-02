@@ -49,7 +49,7 @@ export async function createScene(stage, { still, onChange }) {
   scene.add(placed);
   for (const { x, z, width, depth, color: tone } of house.plinths ?? []) {
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.2, depth + 0.02), new THREE.MeshStandardMaterial({ color: tone, roughness: 0.85 }));
-    plinth.position.set(x, -0.09, z); // just below the top of the scan's ground
+    plinth.position.set(x, -0.099, z); // just below the top of the scan's ground
     plinth.receiveShadow = true;
     scene.add(plinth);
   }

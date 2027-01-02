@@ -29,6 +29,9 @@ function put(geometry, color, matrix) {
   const clean = geometry.index ? geometry.toNonIndexed() : geometry;
   for (const name of Object.keys(clean.attributes)) if (!['position', 'normal'].includes(name)) clean.deleteAttribute(name);
   clean.applyMatrix4(matrix);
+  // The app puts the lowest point of a scan on the floor, so nothing may reach below it.
+  const points = clean.attributes.position;
+  for (let i = 0; i < points.count; i++) points.setY(i, Math.max(0, points.getY(i)));
   if (toPivot) clean.applyMatrix4(toPivot);
   if (!byColor.has(color)) byColor.set(color, []);
   byColor.get(color).push(clean);
@@ -213,12 +216,11 @@ function wall(axis, fixed, from, to, color, openings = []) {
 }
 
 for (const room of house.rooms) {
-  put(new THREE.BoxGeometry(room.width, 0.03, room.depth), room.floorColor, at(room.x, -0.015, room.z));
+  put(new THREE.BoxGeometry(room.width, 0.01, room.depth), room.floorColor, at(room.x, 0.005, room.z));
   for (const item of room.objects) draw[item.kind](tools(room, item), item);
 }
 // Ground plate, back and side walls, and low inner walls, so that every room is open to the viewer.
-// It is thin because the app puts the lowest point of a scan on the floor of the illustration.
-put(rounded(12.1, 0.02, 9.1, 0.005), '#d6d0c0', at(0, -0.04, 0));
+put(new THREE.BoxGeometry(12.1, 0.004, 9.1), '#d6d0c0', at(0, 0.002, 0));
 wall('x', -4.31, -5.81, 5.81, '#efe8d9', [[-4.6, -1.9, 1.5, 2.1], [2.2, 4.4, 1.25, 2.05]]);
 wall('z', -5.81, -4.25, 4.25, '#e9e2d2', [[-2.82, -1.78, 0, 2.08], [1.6, 3.2, 0.9, 2.0]]);
 const low = (axis, fixed, from, to, openings) => wall(axis, fixed, from, to, '#f3eee2', openings);
@@ -231,7 +233,7 @@ put(rounded(2.9, 0.02, 1.9, 0.01), '#d9c9a8', at(-3.1, 0.012, -2.2));
 put(rounded(2.3, 0.02, 1.3, 0.01), '#c7d3d1', at(-3.85, 0.012, 2.9));
 for (const [x, c] of [[-5.0, '#e0a84e'], [-4.72, '#3d6f68']]) put(rounded(0.22, 0.3, 0.03, 0.005), c, at(x - 0.3, 1.5, -4.23));
 // Garden strip with bushes and a bed of vegetables.
-put(rounded(3.1, 0.02, 9.1, 0.005), '#7d9a63', at(7.75, -0.04, 0));
+put(new THREE.BoxGeometry(3.1, 0.004, 9.1), '#7d9a63', at(7.75, 0.002, 0));
 for (let i = 0; i < 5; i++) put(new THREE.IcosahedronGeometry(0.34 + (i % 2) * 0.1, 2).scale(1, 0.85, 1), i % 2 ? '#4f8a5b' : '#3f7550', at(8.85, 0.16, -3.9 + i * 0.85));
 put(rounded(1.7, 0.18, 2.6, 0.03), '#6d4e36', at(7.6, 0.0, 2.4));
 for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) put(new THREE.IcosahedronGeometry(0.12, 1), r === 1 ? '#c9714b' : '#6fa05f', at(7.1 + r * 0.5, 0.16, 1.4 + i * 0.4));
