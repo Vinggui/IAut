@@ -17,7 +17,10 @@ import { AiConfig, Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
 import { DeviceCardComponent } from '../devices/device-card.component';
 import { CardCommand } from '../devices/device-controls.component';
-import { HouseAgentNote, HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseRelayStatus, HouseNarration, HouseObject, HouseRoom, HouseScanRef, HouseScanScope, HouseSelection, HouseTask, House3dService } from './house3d.service';
+import { changeKind, clampScale, drawingsOf, houseElevation, houseSize, unscaledSize } from './house-drawing';
+import { HouseAgentNote, HouseKind, HouseLayout, HouseMedia, HouseMediaKind, HouseMove, HouseResize, HouseRelayStatus, HouseNarration, HouseObject, HouseRoom, HouseScanRef, HouseScanScope, HouseSelection, HouseTask, House3dService } from './house3d.service';
+import { houseDeviceState } from './house-effects';
+import type { HouseDeviceState } from './house-effects';
 import { HouseSceneComponent } from './house-scene.component';
 import { bundleHouseScans, disposeHouseScan, loadHouseScan } from './house-scan';
 import type { PlacedScan } from './house-scan';
@@ -100,11 +103,31 @@ export class House3dComponent implements OnDestroy {
     const selection = this.selection();
     return this.draft().rooms.find((room) => room.id === selection?.roomId)?.objects.find((item) => item.id === selection?.id);
   });
+  protected readonly handles = signal<'move' | 'resize'>('move');
+  protected readonly position = computed(() => {
+    const item = this.selectedObject();
+    const round = (value: number) => Math.round(value * 100) / 100;
+    return { x: round(item?.x ?? 0), elevation: round(item ? houseElevation(item) : 0), z: round(item?.z ?? 0) };
+  });
+  /** Width, height and depth in centimeters. */
+  protected readonly sizes = computed(() => {
+    const item = this.selectedObject();
+    return item ? houseSize(item).map((value) => Math.round(value * 1000) / 10) : [0, 0, 0];
+  });
+  protected readonly scalePercent = computed(() => Math.round(Math.cbrt((this.selectedObject()?.scale ?? [1, 1, 1]).reduce((a, b) => a * b)) * 1000) / 10);
+  protected readonly drawings = computed(() => drawingsOf(this.selectedObject()?.kind ?? 'other'));
   /** Devices this person can use; their objects are highlighted. Device updates must not rebuild the scene. */
   protected readonly linkedDevices = computed<ReadonlySet<string>>(() => {
     const available = new Set(this.devices.devices().map((device) => device.key));
     return new Set(this.draft().rooms.flatMap((room) => room.objects.flatMap(({ deviceKey }) => deviceKey && available.has(deviceKey) ? [deviceKey] : [])));
   }, { equal: (a, b) => a.size === b.size && [...a].every((key) => b.has(key)) });
+  /** Only changes the house shows count as changes; sensors report all the time. */
+  protected readonly deviceStates = computed<ReadonlyMap<string, HouseDeviceState>>(() => new Map(
+    this.devices.devices().filter((device) => this.linkedDevices().has(device.key)).map((device) => [device.key, houseDeviceState(device)])),
+  { equal: (a, b) => a.size === b.size && [...a].every(([key, { type, on, hot, unlocked, open }]) => {
+    const other = b.get(key);
+    return other?.type === type && other.on === on && other.hot === hot && other.unlocked === unlocked && other.open === open;
+  }) });
   private readonly viewer = viewChild<ElementRef<HTMLElement>>('viewer');
   protected readonly fullscreen = signal(false);
   protected readonly history = signal<HouseLayout[]>([]);
@@ -462,12 +485,66 @@ export class House3dComponent implements OnDestroy {
     if (!room || !object || !Number.isFinite(move.x) || !Number.isFinite(move.z)) return;
     object.x = Math.max(-room.width / 2, Math.min(room.width / 2, move.x));
     object.z = Math.max(-room.depth / 2, Math.min(room.depth / 2, move.z));
+    if (move.elevation !== undefined) object.elevation = Math.max(0, Math.min(10, Math.round(move.elevation * 1000) / 1000));
     this.changeDraft(next);
   }
 
   protected nudge(x: number, z: number): void {
     const selection = this.selection(), object = this.selectedObject();
     if (selection && object) this.moveObject({ ...selection, x: object.x + x, z: object.z + z });
+  }
+
+  /** Typed coordinates, in meters from the room's center and its floor. */
+  protected placeObject(axis: 'x' | 'z' | 'elevation', field: HTMLInputElement): void {
+    const selection = this.selection(), object = this.selectedObject();
+    const value = field.valueAsNumber;
+    if (selection && object && Number.isFinite(value)) this.moveObject({ ...selection, x: object.x, z: object.z, [axis]: value });
+    this.showTyped(field, () => this.position()[axis]);
+  }
+
+  protected resizeObject({ roomId, id, scale }: HouseResize): void {
+    if (this.generating()) return;
+    const next = structuredClone(this.draft());
+    const object = next.rooms.find((room) => room.id === roomId)?.objects.find((item) => item.id === id);
+    if (!object || !scale.every(Number.isFinite)) return;
+    object.scale = clampScale(scale);
+    if (object.scale.every((value) => value === 1)) delete object.scale;
+    this.changeDraft(next);
+  }
+
+  /** Scales all directions together, or stretches one to a size in centimeters. */
+  protected typeSize(axis: number | 'all', field: HTMLInputElement): void {
+    const selection = this.selection(), object = this.selectedObject();
+    const value = field.valueAsNumber;
+    if (selection && object && value > 0) {
+      const before = object.scale ?? [1, 1, 1];
+      const size = unscaledSize(object);
+      const scale = before.map((current, i) => axis === 'all' ? current * value / this.scalePercent() : axis === i ? value / 100 / size[i] : current);
+      this.resizeObject({ ...selection, scale: scale as HouseResize['scale'] });
+    }
+    this.showTyped(field, () => axis === 'all' ? this.scalePercent() : this.sizes()[axis]);
+  }
+
+  /** A value that was refused or limited must not stay in its field. */
+  private showTyped(field: HTMLInputElement, value: () => number): void {
+    field.value = String(value());
+  }
+
+  protected useDrawing(id: string): void {
+    this.editSelected((object) => {
+      if (id) object.drawing = id;
+      else delete object.drawing;
+    });
+  }
+
+  private editSelected(change: (object: HouseObject) => void): void {
+    const selection = this.selection();
+    if (this.generating() || !selection) return;
+    const next = structuredClone(this.draft());
+    const object = next.rooms.find((room) => room.id === selection.roomId)?.objects.find((item) => item.id === selection.id);
+    if (!object) return;
+    change(object);
+    this.changeDraft(next);
   }
 
   protected selectNextObject(): void {
@@ -485,8 +562,7 @@ export class House3dComponent implements OnDestroy {
     if (field === 'kind') {
       const kind = this.kinds.find((kind) => kind === value);
       if (!kind) return;
-      object.kind = kind;
-      delete object.parts;
+      changeKind(object, kind);
     } else if (field === 'color') {
       // Recolor the pieces that carried the object's main color; keep accents such as pillows.
       const main = object.color?.toLowerCase();
@@ -508,7 +584,7 @@ export class House3dComponent implements OnDestroy {
 
   protected addObject(roomId: string): void {
     const next = structuredClone(this.draft());
-    next.rooms.find((room) => room.id === roomId)?.objects.push({ id: this.nextId('item'), kind: 'other', x: 0, z: 0, rotation: 0 });
+    next.rooms.find((room) => room.id === roomId)?.objects.push({ id: this.nextId('item'), kind: 'other', drawing: 'other', x: 0, z: 0, rotation: 0 });
     this.changeDraft(next);
   }
 

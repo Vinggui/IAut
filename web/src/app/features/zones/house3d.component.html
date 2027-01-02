@@ -45,8 +45,8 @@
       @if (fullscreen() && error()) { <p class="error" role="alert">{{ error() }}</p> }
       <div class="stage">
       <app-house-scene #scene [layout]="draft()" [editMode]="editing() && canvasEditing() && !generating()"
-        [scans]="placedScans()" [showScan]="showScan()" [linkedDevices]="linkedDevices()" [planView]="planView()"
-        [activeObject]="selection()?.id || ''" (objectSelected)="selection.set($event)" (moved)="moveObject($event)" (selected)="selectedKey.set($event)" />
+        [scans]="placedScans()" [showScan]="showScan()" [linkedDevices]="linkedDevices()" [deviceStates]="deviceStates()" [planView]="planView()"
+        [activeObject]="selection()?.id || ''" (objectSelected)="selection.set($event)" [handles]="handles()" (moved)="moveObject($event)" (resized)="resizeObject($event)" (selected)="selectedKey.set($event)" />
       <button mat-stroked-button type="button" class="fit-view" (click)="scene.fit()">{{ 'house3d.fit' | translate }}</button>
       @if (!editing()) {
         <button mat-stroked-button type="button" class="close-view" (click)="house.sceneOpen.set(false); selectedKey.set('')">{{ 'house3d.closeScene' | translate }}</button>
@@ -67,12 +67,39 @@
                 <strong>{{ item.label || ('house3d.kind_' + item.kind | translate) }}</strong>
                 <label>{{ 'house3d.color' | translate }}<input type="color" [value]="item.color || '#b7c4b8'" (change)="editObject('color', $any($event.target).value)" data-testid="house3d-color" /></label>
                 <label>{{ 'house3d.kind' | translate }}<select [value]="item.kind" (change)="editObject('kind', $any($event.target).value)">
-                  @for (kind of kinds; track kind) { <option [value]="kind">{{ 'house3d.kind_' + kind | translate }}</option> }
+                  @for (kind of kinds; track kind) { <option [value]="kind" [selected]="kind === item.kind">{{ 'house3d.kind_' + kind | translate }}</option> }
                 </select></label>
+                <div class="look" role="radiogroup" [attr.aria-label]="'house3d.drawing' | translate">
+                  <label><input type="radio" name="house-look" [checked]="!item.drawing" (change)="useDrawing('')" data-testid="house3d-look-original" />{{ 'house3d.originalDrawing' | translate }}</label>
+                  <label><input type="radio" name="house-look" [checked]="!!item.drawing" (change)="useDrawing(drawings()[0].id)" data-testid="house3d-look-catalog" />{{ 'house3d.catalogDrawing' | translate }}</label>
+                </div>
+                @if (item.drawing && drawings().length > 1) {
+                  <label>{{ 'house3d.drawing' | translate }}<select (change)="useDrawing($any($event.target).value)" data-testid="house3d-drawing">
+                    @for (drawing of drawings(); track drawing.id) { <option [value]="drawing.id" [selected]="drawing.id === item.drawing">{{ drawing.nameKey | translate }}</option> }
+                  </select></label>
+                }
                 <label>{{ 'house3d.device' | translate }}<select [value]="item.deviceKey || ''" (change)="editObject('deviceKey', $any($event.target).value)">
                   <option value="">{{ 'house3d.noDevice' | translate }}</option>
-                  @for (device of devices.devices(); track device.key) { <option [value]="device.key">{{ device.name }}</option> }
+                  @for (device of devices.devices(); track device.key) { <option [value]="device.key" [selected]="device.key === item.deviceKey">{{ device.name }}</option> }
                 </select></label>
+                <div class="handle-modes" role="group" [attr.aria-label]="'house3d.handles' | translate">
+                  <button mat-stroked-button type="button" (click)="handles.set('move')" [attr.aria-pressed]="handles() === 'move'" data-testid="house3d-handles-move"><mat-icon>open_with</mat-icon>{{ 'house3d.handlesMove' | translate }}</button>
+                  <button mat-stroked-button type="button" (click)="handles.set('resize')" [attr.aria-pressed]="handles() === 'resize'" data-testid="house3d-handles-resize"><mat-icon>open_in_full</mat-icon>{{ 'house3d.handlesResize' | translate }}</button>
+                </div>
+                @if (handles() === 'move') {
+                  <div class="numbers">
+                    <label class="axis-x">{{ 'house3d.axisX' | translate }}<input #x type="number" step="0.05" [value]="position().x" (change)="placeObject('x', x)" data-testid="house3d-x" /></label>
+                    <label class="axis-y">{{ 'house3d.axisY' | translate }}<input #y type="number" step="0.05" min="0" max="10" [value]="position().elevation" (change)="placeObject('elevation', y)" data-testid="house3d-y" /></label>
+                    <label class="axis-z">{{ 'house3d.axisZ' | translate }}<input #z type="number" step="0.05" [value]="position().z" (change)="placeObject('z', z)" data-testid="house3d-z" /></label>
+                  </div>
+                } @else {
+                  <label>{{ 'house3d.scale' | translate }}<input #all type="number" class="scale" step="5" min="10" max="1000" [value]="scalePercent()" (change)="typeSize('all', all)" data-testid="house3d-scale" /></label>
+                  <div class="numbers">
+                    <label class="axis-x">{{ 'house3d.sizeWidth' | translate }}<input #w type="number" step="5" min="1" [value]="sizes()[0]" (change)="typeSize(0, w)" data-testid="house3d-width" /></label>
+                    <label class="axis-y">{{ 'house3d.sizeHeight' | translate }}<input #h type="number" step="5" min="1" [value]="sizes()[1]" (change)="typeSize(1, h)" data-testid="house3d-height" /></label>
+                    <label class="axis-z">{{ 'house3d.sizeDepth' | translate }}<input #d type="number" step="5" min="1" [value]="sizes()[2]" (change)="typeSize(2, d)" data-testid="house3d-depth" /></label>
+                  </div>
+                }
                 <div class="move-tools" role="group" [attr.aria-label]="'house3d.moveObject' | translate">
                   <button mat-icon-button type="button" (click)="nudge(-0.1, 0)" [attr.aria-label]="'house3d.moveLeft' | translate"><mat-icon>arrow_back</mat-icon></button>
                   <button mat-icon-button type="button" (click)="nudge(0.1, 0)" [attr.aria-label]="'house3d.moveRight' | translate" data-testid="house3d-move-right"><mat-icon>arrow_forward</mat-icon></button>
