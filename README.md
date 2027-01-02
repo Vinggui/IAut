@@ -1,5 +1,7 @@
 # IAUT
 
+**[See IAut and try the demo in your browser](https://vinggui.github.io/IAut/)**
+
 Local-first home automation: a Go kernel that supervises gRPC drivers, a REST API with local
 users and permissions, SQLite storage, and an Angular 22 responsive web UI.
 
