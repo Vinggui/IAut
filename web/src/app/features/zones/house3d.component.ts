@@ -12,6 +12,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
+import { isDemo } from '../../core/demo';
 import { DeviceStore } from '../../core/device-store';
 import { AiConfig, Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
@@ -63,6 +64,8 @@ interface VideoFrameChoice {
 export class House3dComponent implements OnDestroy {
   readonly zones = input.required<Zone[]>();
   readonly zonesCreated = output<Zone[]>();
+  /** The website's demo shows the illustration only. */
+  protected readonly isDemo = isDemo;
   protected readonly house = inject(House3dService);
   protected readonly auth = inject(AuthService);
   protected readonly devices = inject(DeviceStore);

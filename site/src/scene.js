@@ -3,14 +3,29 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import house from '../house/house.json';
-import { createAir, createWater } from './effects.js';
+import { createAir, createPicture, createWater } from './effects.js';
+// The same icons as on the device cards in the app.
+import acUnit from '@material-design-icons/svg/filled/ac_unit.svg';
+import fanIcon from '@material-design-icons/svg/filled/air.svg';
+import desk from '@material-design-icons/svg/filled/desk.svg';
+import garageIcon from '@material-design-icons/svg/filled/garage.svg';
+import grass from '@material-design-icons/svg/filled/grass.svg';
+import lightIcon from '@material-design-icons/svg/filled/light.svg';
+import lightbulb from '@material-design-icons/svg/filled/lightbulb.svg';
+import lock from '@material-design-icons/svg/filled/lock.svg';
+import lockOpen from '@material-design-icons/svg/filled/lock_open.svg';
+import nightlight from '@material-design-icons/svg/filled/nightlight.svg';
+import tvIcon from '@material-design-icons/svg/filled/tv.svg';
+import wbIncandescent from '@material-design-icons/svg/filled/wb_incandescent.svg';
+
+const lampIcons = { 'ceiling-light': lightIcon, 'kitchen-lights': lightbulb, 'garage-light': wbIncandescent, 'floor-lamp': lightIcon, 'bedside-lamp': nightlight, 'desk-light': desk };
 
 const color = (hex) => new THREE.Color(hex);
 /** One entry per chapter. Angles in degrees; reach is the height of the view in meters. */
 const moments = [
   { sky: '#1b3538', sun: '#ffb27a', sunLight: 1.5, sunAt: [-9, 3.5, 7], ambient: 0.75, turn: 38, tilt: 30, reach: 11.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'desk-light', 'bedroom-fan', 'irrigation', 'front-door'] },
   { sky: '#172d31', sun: '#e48a62', sunLight: 0.7, sunAt: [-10, 1.8, 6], ambient: 0.5, turn: 52, tilt: 38, reach: 10.5, look: [0.4, 0.4, 0], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'bedside-lamp', 'desk-light', 'garage-light', 'bedroom-ac', 'front-door', 'garage-door'] },
-  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'front-door', 'garage-door'] },
+  { sky: '#122529', sun: '#9db8d8', sunLight: 0.35, sunAt: [7, 9, 5], ambient: 0.4, turn: 28, tilt: 44, reach: 7.4, look: [-1.6, 0.3, -1.9], on: ['ceiling-light', 'floor-lamp', 'kitchen-lights', 'tv', 'front-door', 'garage-door'] },
   { sky: '#0e1e22', sun: '#9db8d8', sunLight: 0.4, sunAt: [7, 9, 5], ambient: 0.32, turn: 46, tilt: 44, reach: 10.5, look: [0.4, 0.4, 0], on: ['bedside-lamp', 'bedroom-fan', 'front-door'] },
   { sky: '#0a171b', sun: '#8fb0dc', sunLight: 0.4, sunAt: [5, 9, 6], ambient: 0.26, turn: 24, tilt: 36, reach: 6, look: [-0.5, 0.4, 1.2], on: ['server', 'front-door'] },
   { sky: '#f3f5f1', sun: '#ffe3b8', sunLight: 3, sunAt: [10, 6, 7], ambient: 1.9, turn: 62, tilt: 34, reach: 11.5, look: [0.6, 0.2, 0], on: ['irrigation'] },
@@ -69,7 +84,7 @@ export async function createScene(stage, { still, onChange }) {
     scene.add(light, halo);
     const power = server ? 5 : item.kind === 'bulb' ? 15 : 7;
     return {
-      id: item.id, name: item.label, position, button: !server && addButton(),
+      id: item.id, name: item.label, position, lift: 30, button: !server && addButton(lampIcons[item.id] ?? lightbulb),
       update(level, { dawn }) {
         light.intensity = level * power;
         halo.material.opacity = level * (1 - dawn * 0.6) * 0.85;
@@ -83,7 +98,8 @@ export async function createScene(stage, { still, onChange }) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'spot';
-    if (icon) button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    button.innerHTML = icon;
+    for (const drawing of button.children) drawing.setAttribute('aria-hidden', 'true');
     return spots.appendChild(button);
   }
   function show({ name, on, button }) {
@@ -117,7 +133,7 @@ export async function createScene(stage, { still, onChange }) {
       return { item, part: model.getObjectByName(id), at: (up) => new THREE.Vector3(room.x + item.x, (item.elevation ?? 0) + up, room.z + item.z) };
     };
     const up = new THREE.Vector3(0, 1, 0);
-    const fan = find('bedroom-fan'), unit = find('bedroom-ac'), door = find('front-door'), garage = find('garage-door');
+    const tv = find('tv'), fan = find('bedroom-fan'), unit = find('bedroom-ac'), door = find('front-door'), garage = find('garage-door');
 
     const air = createAir(unit.item.width);
     air.object.position.copy(unit.at(0.04));
@@ -126,27 +142,35 @@ export async function createScene(stage, { still, onChange }) {
     const water = createWater(house.sprinklers, dropImage());
     scene.add(air.object, water.object);
 
-    const closed = door.part?.rotation.y, hinge = door.at(1.05), swing = (door.item.rotation * Math.PI) / 180;
+    const closed = door.part?.rotation.y, hinge = door.at(door.item.height), swing = (door.item.rotation * Math.PI) / 180;
     hinge.add(new THREE.Vector3(-door.item.width / 2, 0, 0).applyAxisAngle(up, swing));
     const slats = [0, 1, 2, 3, 4].map((i) => model.getObjectByName(`garage-door-${i}`)).filter(Boolean), slat = garage.item.height / 5;
-    const rest = slats.map((part) => part.position.y), lock = door.at(1.05), garageSpot = garage.at(1);
+    const rest = slats.map((part) => part.position.y), doorTop = door.at(door.item.height), garageSpot = garage.at(1);
     const modes = addModes();
+    const picture = createPicture(tv.item.width - 0.06, tv.item.height - 0.11);
+    picture.object.position.copy(tv.at(tv.item.height / 2 + 0.025));
+    picture.object.rotation.y = tv.item.rotation * Math.PI / 180;
+    picture.object.translateZ(0.032);
+    scene.add(picture.object);
+    // Over the TV's end, because the ceiling light hangs in front of its middle.
+    const tvEnd = tv.at(tv.item.height).add(new THREE.Vector3(-tv.item.width / 2, 0, 0).applyAxisAngle(up, tv.item.rotation * Math.PI / 180));
     return [
-      { id: 'bedroom-fan', name: 'Ceiling fan', position: fan.at(-0.6), flows: true, button: addButton(icons.fan),
+      { id: 'tv', name: 'TV', position: tvEnd, lift: 24, button: addButton(tvIcon), update: picture.update },
+      { id: 'bedroom-fan', name: 'Ceiling fan', position: fan.at(fan.item.height), lift: 24, flows: true, button: addButton(fanIcon),
         update(level, { step }) { if (fan.part) fan.part.rotation.y -= level * step * 7; } },
-      { id: 'bedroom-ac', name: 'Air conditioner', position: unit.at(0.62), flows: true, button: addButton(icons.cold),
+      { id: 'bedroom-ac', name: 'Air conditioner', position: unit.at(0.62), flows: true, button: addButton(acUnit),
         extra: modes.element, update: (level, { time }) => air.update(level, time, modes.color(), still) },
-      { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(icons.drop),
+      { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(grass),
         update: (level, { time }) => water.update(level, time) },
       // On is locked. Unlocked, the door stands wide open and its button goes with it.
-      { id: 'front-door', name: 'Front door lock', position: lock, button: addButton(icons.lock),
+      { id: 'front-door', name: 'Front door lock', position: doorTop, lift: 20, button: addButton(lockOpen + lock),
         update(level) {
           const turn = (1 - level) * Math.PI / 2;
           if (door.part) door.part.rotation.y = closed - turn;
-          lock.set(door.item.width / 2, 0, 0).applyAxisAngle(up, swing - turn).add(hinge);
+          doorTop.set(door.item.width / 2, 0, 0).applyAxisAngle(up, swing - turn).add(hinge);
         } },
       // On is open. The slats slide up behind the top one, which stays in view.
-      { id: 'garage-door', name: 'Garage door', position: garageSpot, slow: true, button: addButton(icons.garage),
+      { id: 'garage-door', name: 'Garage door', position: garageSpot, slow: true, button: addButton(garageIcon),
         update(level) {
           slats.forEach((part, i) => { part.position.y = rest[i] + Math.min(4 - i, level * 4) * slat; });
           garageSpot.y = garage.at(mix(1, garage.item.height - slat / 2, level)).y;
@@ -220,7 +244,7 @@ export async function createScene(stage, { still, onChange }) {
       item.update(item.level, { dawn, step, time });
       if (!item.button) continue;
       vector.copy(item.position).project(camera);
-      const x = (vector.x + 1) / 2 * width, y = (1 - vector.y) / 2 * heightPx;
+      const x = (vector.x + 1) / 2 * width, y = (1 - vector.y) / 2 * heightPx - (item.lift ?? 0) * (width < 720 ? 0.6 : 1);
       item.button.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       item.button.hidden = x < 24 || x > width - 24 || y < 80 || y > heightPx - 24;
       if (!item.extra) continue;
@@ -237,15 +261,6 @@ export async function createScene(stage, { still, onChange }) {
   resize();
   return { moveTo(progress) { wanted = progress; request(); } };
 }
-
-/** Shapes for the buttons of devices that do not light up, on a 24 by 24 grid. */
-const icons = {
-  fan: '<path d="M12 10.5c-3-1.5-3.5-7 .5-7.5 3 0 2.5 4.5 1 6.3M13.5 12c1.5-3 7-3.5 7.5.5 0 3-4.5 2.5-6.3 1M12 13.5c3 1.5 3.5 7-.5 7.5-3 0-2.5-4.5-1-6.3M10.5 12c-1.5 3-7 3.5-7.5-.5 0-3 4.5-2.5 6.3-1"/><circle cx="12" cy="12" r="1.5"/>',
-  cold: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>',
-  drop: '<path d="M12 3.5c3.5 4.2 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2-5.8 5.5-10z"/>',
-  garage: '<path d="M4 20V9l8-5 8 5v11M8 20v-8h8v8M8 16h8"/>',
-  lock: '<rect x="5.5" y="11" width="13" height="9" rx="2"/><path class="shackle" d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
-};
 
 /** One drop: solid in the middle, so that it also shows against a bright lawn. */
 function dropImage() {

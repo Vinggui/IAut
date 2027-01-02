@@ -58,7 +58,7 @@ cpSync(here('house/' + house.model), out + house.model);
 writeFileSync(out + '.nojekyll', '');
 
 const options = { bundle: true, minify: true, target: 'es2022', logLevel: 'warning' };
-await build({ ...options, entryPoints: { site: here('src/site.js'), architecture: here('src/architecture.js') }, outdir: out, format: 'esm', splitting: true, chunkNames: 'chunk-[hash]' });
+await build({ ...options, entryPoints: { site: here('src/site.js'), architecture: here('src/architecture.js') }, outdir: out, loader: { '.svg': 'text' }, format: 'esm', splitting: true, chunkNames: 'chunk-[hash]' });
 await build({ ...options, entryPoints: { site: here('src/site.css') }, outdir: out, loader: { '.woff2': 'file' }, external: ['poster.webp'] });
 cpSync(here('src/poster.webp'), out + 'poster.webp');
 

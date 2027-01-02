@@ -33,7 +33,7 @@ export function createHome() {
       'u-sam': ['living', 'kitchen', 'bedroom'].map((scopeId) => ({ scope: 'zone', scopeId, level: 'control' })),
       'u-guest': [{ scope: 'zone', scopeId: 'living', level: 'read' }],
     },
-    zones: [...house.rooms.map((room) => ({ id: room.zoneId, name: room.name })), { id: 'garden', name: 'Garden' }],
+    zones: house.rooms.map((room) => ({ id: room.zoneId, name: room.name })),
     devices: [
       device('mqtt/living-light', 'Ceiling light', 'light', 'living', [power('on'), brightness('70')]),
       device('mqtt/floor-lamp', 'Floor lamp', 'light', 'living', [power('on'), brightness('45')]),
