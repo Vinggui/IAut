@@ -1,4 +1,4 @@
-// Water and cold air for the house on the front page. Each effect is an object for the scene with an
+// Water and air for the house on the front page. Each effect is an object for the scene with an
 // update(level, time): level fades it in and out (0 to 1), time is in seconds.
 import * as THREE from 'three';
 
@@ -30,7 +30,7 @@ export function createWater(sprinklers, drop) {
   };
 }
 
-/** Ribbons of cold air that leave the unit, sink and spread. Local +z is the way it blows. */
+/** Ribbons of air that leave the unit, sink and spread. Local +z is the way it blows. */
 export function createAir(width) {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [128, 32];
@@ -52,16 +52,19 @@ export function createAir(width) {
       colors.push(1, 1, 1, Math.min(1, along * 8) * (1 - along) ** 0.8);
     }
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
-    const ribbon = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: '#63b9ff', toneMapped: false, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const ribbon = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, toneMapped: false, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     object.add(ribbon);
     return ribbon;
   });
+  const shown = new THREE.Color('#fff');
   return {
     object,
-    update(level, time) {
+    update(level, time, color, still) {
       object.visible = level > 0;
+      shown.lerp(color, still ? 1 : 0.1);
       ribbons.forEach(({ material }, n) => {
         material.opacity = level * 0.95;
+        material.color.copy(shown);
         material.map.offset.x = n * 0.37 - time * (0.75 + (n % 2) * 0.15);
       });
     },

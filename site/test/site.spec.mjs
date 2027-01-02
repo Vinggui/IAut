@@ -27,12 +27,19 @@ test('front page: story, app views, registry and demo button', async ({ page }) 
   await lamp.click();
   await expect(lamp).toHaveAttribute('aria-pressed', 'false');
   // Devices that move, and the lock: each has its own button.
-  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['Front door lock', true]]) {
+  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['Front door lock', true], ['Garage door', false]]) {
     const button = page.getByRole('button', { name: `${name} in the picture` });
     await expect(button).toHaveAttribute('aria-pressed', String(on));
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', String(!on));
   }
+  // The air conditioner is on now, so its slider is there.
+  const mode = page.getByRole('slider', { name: 'Air conditioner mode in the picture' });
+  await expect(mode).toHaveAttribute('aria-valuetext', 'Cold');
+  await mode.press('ArrowRight');
+  await expect(mode).toHaveAttribute('aria-valuetext', 'Heat');
+  await mode.click({ position: { x: 10, y: 17 } });
+  await expect(mode).toHaveAttribute('aria-valuetext', 'Auto');
   await page.locator('.chapter').nth(3).evaluate((chapter) => chapter.scrollIntoView({ block: 'center' }));
   await expect(page.locator('.clock')).toHaveText(/^2[23]:/);
 
