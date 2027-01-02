@@ -60,6 +60,7 @@ export function createKernel({ baseUrl }) {
       const now = (name) => device.ios.find((item) => item.id === name).value;
       report(device, 'action', now('power') === 'off' ? 'off' : now('mode') === 'heat' ? 'heating' : 'cooling');
     }
+    if (key === 'mqtt/fridge' && ioId === 'boost') setTimeout(() => report(device, 'watts', value === 'on' ? '120' : '45'), 400);
     if (key === 'mqtt/coffee') setTimeout(() => report(device, 'watts', value === 'on' ? '1140' : '0'), 400);
     return '';
   }

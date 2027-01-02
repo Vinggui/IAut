@@ -27,7 +27,7 @@ test('front page: story, app views, registry and demo button', async ({ page }) 
   await lamp.click();
   await expect(lamp).toHaveAttribute('aria-pressed', 'false');
   // Devices that move, and the lock: each has its own button.
-  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['TV', false], ['Front door lock', true], ['Garage door', false]]) {
+  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['TV', false], ['Fridge door', false], ['Front door lock', true], ['Garage door', false]]) {
     const button = page.getByRole('button', { name: `${name} in the picture` });
     await expect(button).toHaveAttribute('aria-pressed', String(on));
     await button.click();

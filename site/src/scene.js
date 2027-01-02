@@ -8,17 +8,17 @@ import { createAir, createPicture, createWater } from './effects.js';
 import acUnit from '@material-design-icons/svg/filled/ac_unit.svg';
 import fanIcon from '@material-design-icons/svg/filled/air.svg';
 import desk from '@material-design-icons/svg/filled/desk.svg';
+import fridgeIcon from '@material-design-icons/svg/filled/kitchen.svg';
 import garageIcon from '@material-design-icons/svg/filled/garage.svg';
 import waterDrop from '@material-design-icons/svg/filled/water_drop.svg';
 import lightIcon from '@material-design-icons/svg/filled/light.svg';
 import lightbulb from '@material-design-icons/svg/filled/lightbulb.svg';
 import lock from '@material-design-icons/svg/filled/lock.svg';
 import lockOpen from '@material-design-icons/svg/filled/lock_open.svg';
-import nightlight from '@material-design-icons/svg/filled/nightlight.svg';
 import tvIcon from '@material-design-icons/svg/filled/tv.svg';
 import wbIncandescent from '@material-design-icons/svg/filled/wb_incandescent.svg';
 
-const lampIcons = { 'ceiling-light': lightIcon, 'kitchen-lights': lightbulb, 'garage-light': wbIncandescent, 'floor-lamp': lightIcon, 'bedside-lamp': nightlight, 'desk-light': desk };
+const lampIcons = { 'ceiling-light': lightIcon, 'kitchen-lights': lightbulb, 'garage-light': wbIncandescent, 'floor-lamp': lightIcon, 'bedside-lamp': lightIcon, 'desk-light': desk };
 
 const color = (hex) => new THREE.Color(hex);
 /** One entry per chapter. Angles in degrees; reach is the height of the view in meters. */
@@ -133,7 +133,7 @@ export async function createScene(stage, { still, onChange }) {
       return { item, part: model.getObjectByName(id), at: (up) => new THREE.Vector3(room.x + item.x, (item.elevation ?? 0) + up, room.z + item.z) };
     };
     const up = new THREE.Vector3(0, 1, 0);
-    const tv = find('tv'), fan = find('bedroom-fan'), unit = find('bedroom-ac'), door = find('front-door'), garage = find('garage-door');
+    const tv = find('tv'), fridge = find('fridge'), fan = find('bedroom-fan'), unit = find('bedroom-ac'), door = find('front-door'), garage = find('garage-door');
 
     const air = createAir(unit.item.width);
     air.object.position.copy(unit.at(0.04));
@@ -154,7 +154,16 @@ export async function createScene(stage, { still, onChange }) {
     scene.add(picture.object);
     // Over the TV's end, because the ceiling light hangs in front of its middle.
     const tvEnd = tv.at(tv.item.height).add(new THREE.Vector3(-tv.item.width / 2, 0, 0).applyAxisAngle(up, tv.item.rotation * Math.PI / 180));
+    const cold = new THREE.PointLight('#dff1ff', 0, 3, 1.6);
+    cold.position.copy(fridge.at(fridge.item.height * 0.75)).z += fridge.item.depth / 2;
+    scene.add(cold);
     return [
+      // On is open, with its light on.
+      { id: 'fridge', name: 'Fridge door', position: fridge.at(fridge.item.height), lift: 24, button: addButton(fridgeIcon),
+        update(level) {
+          if (fridge.part) fridge.part.rotation.y = -level * Math.PI / 2;
+          cold.intensity = level * 4;
+        } },
       { id: 'tv', name: 'TV', position: tvEnd, lift: 24, button: addButton(tvIcon), update: picture.update },
       { id: 'bedroom-fan', name: 'Ceiling fan', position: fan.at(fan.item.height), lift: 24, flows: true, button: addButton(fanIcon),
         update(level, { step }) { if (fan.part) fan.part.rotation.y -= level * step * 7; } },
