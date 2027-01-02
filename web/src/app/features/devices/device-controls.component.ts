@@ -9,6 +9,8 @@ import { MatSliderModule } from '@angular/material/slider';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { Device, DeviceIO } from '../../core/models';
+import { climateMode } from '../zones/house-effects';
+import { ModeSliderComponent, hasModeSlider } from './mode-slider.component';
 
 export interface CardCommand {
   io: string;
@@ -35,6 +37,7 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
     MatProgressBarModule,
     MatSlideToggleModule,
     MatSliderModule,
+    ModeSliderComponent,
     TranslateModule,
   ],
   template: `
@@ -47,6 +50,9 @@ const isOn = (v?: string) => ['on', 'true', '1'].includes((v ?? '').toLowerCase(
         <span class="io-name">{{ io.name || io.id }}</span>
         @if (!enabled(io)) {
           <span class="value">{{ io.value || '—' }}</span>
+        } @else if (io.id === modeSlider()) {
+          <app-mode-slider [value]="io.value ?? ''" [modes]="io.ranges ?? []" [busy]="busy(io)" [label]="io.name || io.id"
+            (pick)="send.emit({ io: io.id, value: $event })" />
         } @else {
           @switch (io.type) {
             @case ('toggle') {
@@ -117,6 +123,11 @@ export class DeviceControlsComponent {
   readonly send = output<CardCommand>();
   readonly show = output<Record<string, boolean>>();
 
+  /** An air conditioner's mode gets a slider instead of a text field. */
+  protected readonly modeSlider = computed(() => {
+    const mode = climateMode(this.device());
+    return mode?.type === 'text' && hasModeSlider(mode.ranges) ? mode.id : undefined;
+  });
   protected readonly on = isOn;
   protected readonly hidden = computed(() => new Set(this.device().hiddenIos));
   protected readonly canAct = computed(() => this.device().canControl && this.device().online);

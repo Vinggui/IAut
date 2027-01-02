@@ -1,13 +1,11 @@
 import * as THREE from 'three';
-import type { HouseKind, HouseLayout, HouseObject, HouseRoom } from './house3d.service';
-
-const sizes: Record<HouseKind, [number, number, number]> = {
-  lamp: [0.35, 1.1, 0.35], bulb: [0.15, 0.22, 0.15], 'garage-door': [2.5, 2.2, 0.15], ac: [0.9, 0.3, 0.2],
-  outlet: [0.2, 0.25, 0.08], switch: [0.16, 0.2, 0.08], fan: [1, 0.2, 1],
-  sofa: [1.8, 0.65, 0.8], bed: [1.5, 0.45, 2], table: [1.2, 0.65, 0.7], chair: [0.55, 0.75, 0.55],
-  cabinet: [0.8, 1.1, 0.4], bookshelf: [0.8, 1.8, 0.35], plant: [0.45, 0.8, 0.45], window: [1.2, 0.9, 0.1],
-  door: [0.9, 2, 0.1], other: [0.45, 0.45, 0.45],
-};
+import { wallTurn } from './house-catalog';
+import type { HouseDrawing } from './house-catalog';
+import { houseElevation, houseLook, unscaledSize } from './house-drawing';
+import { drawingMeshes } from './house-drawing-mesh';
+import { houseEffects } from './house-effects';
+import type { HouseDeviceState } from './house-effects';
+import type { HouseLayout, HouseObject, HousePart, HouseRoom } from './house3d.service';
 
 export interface HouseModelOptions {
   /** The object being edited. */
@@ -18,9 +16,47 @@ export interface HouseModelOptions {
   linkedOnly?: boolean;
 }
 
+interface Highlight { outline: THREE.Material; tint: THREE.Material; badge: THREE.SpriteMaterial; }
+
+/** An object that represents a device, with what changes along with the device. */
+interface LinkedObject {
+  item: HouseObject;
+  object: THREE.Group;
+  overScan: boolean;
+  /** In meters around the object's own origin. */
+  bounds: THREE.Box3;
+  /** Quarter turns from the object's own front to the side that the air leaves. */
+  front: number;
+  /** The part that turns, if not all of it. */
+  rotor?: THREE.Object3D;
+  /** Height of what lights up, in meters above the object's origin. */
+  lightHeight?: number;
+  badge: THREE.Sprite;
+  outlines: THREE.Mesh[];
+  tints: THREE.Mesh[];
+  /** What lights up, with its look while the light is off. */
+  lights: { material: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[];
+  halo?: THREE.Sprite;
+  air?: Partial<Record<'cold' | 'hot', THREE.Mesh>>;
+  spinning: boolean;
+  /** What the object is made of, without outlines, tints and badge. */
+  materials: THREE.Material[];
+  outlineSizes: THREE.Vector3[];
+  translucent: boolean;
+  raised: boolean;
+}
+
 const highlightColor = 0x0a84ff;
+const switchedOnColor = 0x1fa64a;
+const boundingBoxColor = 0xff6d00;
+const glowColor = 0xffc96b;
+const airColors = { cold: 0x2f9bff, hot: 0xff8a1f };
+const fanSpeed = 7;
 const outlinePixels = 3;
 const badgePixels = 30;
+const unlockedOpacity = 0.25;
+/** How much of an open garage door remains in view, at its top. */
+const raisedHeight = 0.12;
 
 /** Builds the illustrated house from local primitives. Shared by the viewer and AI comparisons. */
 export class HouseModel {
@@ -29,7 +65,13 @@ export class HouseModel {
   private readonly materials = new Set<THREE.Material>();
   /** Control markers above linked objects. */
   readonly badges: THREE.Sprite[] = [];
+  private active = '';
   private readonly outlines: { mesh: THREE.Mesh; size: THREE.Vector3 }[] = [];
+  private readonly linked: LinkedObject[] = [];
+  private readonly flows: THREE.Texture[] = [];
+  private highlights?: { normal: Highlight; on: Highlight };
+  /** Kept between builds, so that fans do not jump while the house is edited. */
+  private readonly spins = new Map<string, { angle: number; speed: number }>();
 
   clear(): void {
     this.group.clear();
@@ -39,17 +81,39 @@ export class HouseModel {
     this.materials.clear();
     this.badges.length = 0;
     this.outlines.length = 0;
+    this.linked.length = 0;
+    this.flows.length = 0;
+    this.highlights = undefined;
+  }
+
+  /** Turned and resized along with the object, and visible through other objects. */
+  private makeBoundingBox(object: THREE.Group, bounds: THREE.Box3): THREE.LineSegments {
+    const size = bounds.getSize(new THREE.Vector3()).addScalar(0.02), center = bounds.getCenter(new THREE.Vector3());
+    const block = new THREE.BoxGeometry(size.x, size.y, size.z);
+    const geometry = new THREE.EdgesGeometry(block);
+    block.dispose();
+    const material = new THREE.LineBasicMaterial({ color: boundingBoxColor, depthTest: false, depthWrite: false, transparent: true });
+    this.geometries.add(geometry);
+    this.materials.add(material);
+    const box = new THREE.LineSegments(geometry, material);
+    box.position.copy(this.inObject(object, center.x, center.y, center.z));
+    box.scale.set(1, 1, 1).divide(object.scale);
+    box.renderOrder = 5;
+    box.raycast = () => undefined;
+    return box;
   }
 
   build(layout: HouseLayout, { active = '', linked, linkedOnly = false }: HouseModelOptions = {}): void {
     this.clear();
-    const highlight = linked?.size ? this.highlightMaterials() : undefined;
+    this.active = active;
+    if (linked?.size) this.highlights = { normal: this.highlightMaterials(highlightColor), on: this.highlightMaterials(switchedOnColor) };
     for (const room of layout.rooms) {
       if (!linkedOnly) this.buildRoom(room);
       for (const item of room.objects) {
         const controllable = !!item.deviceKey && !!linked?.has(item.deviceKey);
         if (linkedOnly && !controllable) continue;
-        const object = item.parts?.length ? this.makeParts(item) : this.makeObject(item);
+        const object = this.draw(item);
+        const bounds = new THREE.Box3().setFromObject(object).translate(new THREE.Vector3(0, -object.position.y, 0));
         object.position.x = room.x + item.x;
         object.position.z = room.z + item.z;
         object.rotation.y = item.rotation * Math.PI / 180;
@@ -60,7 +124,8 @@ export class HouseModel {
             node.material.emissiveIntensity = 0.5;
           }
         });
-        if (controllable && highlight) this.highlight(object, highlight, linkedOnly);
+        if (controllable) this.highlight(item, object, bounds, linkedOnly);
+        if (item.id === active) object.add(this.makeBoundingBox(object, bounds));
         this.group.add(object);
       }
     }
@@ -87,17 +152,189 @@ export class HouseModel {
     }
   }
 
-  private highlightMaterials(): { outline: THREE.Material; tint: THREE.Material; badge: THREE.SpriteMaterial } {
+  /** Shows what the devices are doing. Cheap enough for every change, as nothing is built again. */
+  showDevices(states: ReadonlyMap<string, HouseDeviceState>): void {
+    for (const entry of this.linked) {
+      const { item, object, badge, lights } = entry;
+      const { spin, air, green, glow, translucent, raised } = houseEffects(item.kind, states.get(item.deviceKey!));
+      const highlight = this.highlights![green ? 'on' : 'normal'];
+      for (const outline of entry.outlines) outline.material = highlight.outline;
+      for (const tint of entry.tints) {
+        tint.material = highlight.tint;
+        // It would take the warmth out of the light, and hide what is behind an unlocked door.
+        tint.visible = !glow && !translucent;
+      }
+      badge.material = highlight.badge;
+      if (translucent !== entry.translucent) {
+        entry.translucent = translucent;
+        for (const material of entry.materials) {
+          const own = material.userData['opacity'] ?? 1; // panes are never solid
+          material.transparent = translucent || own < 1;
+          material.opacity = translucent ? Math.min(own, unlockedOpacity) : own;
+          material.depthWrite = !material.transparent;
+          material.needsUpdate = true;
+        }
+      }
+      if (raised !== entry.raised) {
+        entry.raised = raised;
+        const factor = raised ? raisedHeight : 1 / raisedHeight;
+        object.scale.y *= factor;
+        for (const size of entry.outlineSizes) size.y *= factor;
+        // The top stays where it is.
+        object.position.y += (raised ? 1 : -1) * entry.bounds.max.y * (1 - raisedHeight);
+      }
+
+      entry.spinning = spin;
+      // On the axis, the badge stays in place while the fan turns.
+      if (spin && !entry.rotor) badge.position.setX(0).setZ(0);
+
+      for (const { material, emissive, intensity } of lights) {
+        material.emissive.copy(emissive);
+        material.emissiveIntensity = intensity;
+        if (!glow) continue;
+        material.emissive.set(glowColor);
+        material.emissiveIntensity = 0.9;
+      }
+      if (glow) object.add(entry.halo ??= this.makeHalo(entry));
+      else entry.halo?.removeFromParent();
+
+      entry.air ??= {};
+      for (const kind of ['cold', 'hot'] as const) {
+        if (air === kind) object.add(entry.air[kind] ??= this.makeAir(entry, airColors[kind]));
+        else entry.air[kind]?.removeFromParent();
+      }
+    }
+  }
+
+  /** Moves fans and air. Call before each frame. */
+  animate(seconds: number): void {
+    for (const { item, object, spinning, rotor } of this.linked) {
+      const key = `${item.id} ${item.kind}`; // what stops being a fan stops turning at once
+      let spin = this.spins.get(key);
+      if (!spin && !spinning) continue;
+      if (!spin) this.spins.set(key, spin = { angle: 0, speed: 0 });
+      // Fans gain and lose speed gradually.
+      spin.speed += ((spinning ? fanSpeed : 0) - spin.speed) * Math.min(1, seconds * 2);
+      spin.angle = (spin.angle + spin.speed * seconds) % (Math.PI * 2);
+      if (rotor) rotor.rotation[rotor.userData['spin'] === 'z' ? 'z' : 'y'] = spin.angle;
+      // While it is edited, a fan that turns as a whole would take its axes and bounding box along.
+      else object.rotation.y = item.rotation * Math.PI / 180 + (item.id === this.active ? 0 : spin.angle);
+    }
+    for (const texture of this.flows) texture.offset.y = (texture.offset.y - seconds * 0.55) % 1;
+  }
+
+  private makeHalo({ bounds, object, overScan, lightHeight }: LinkedObject): THREE.Sprite {
+    const texture = this.texture(128, 128, (context) => {
+      const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
+      gradient.addColorStop(0, 'rgba(255, 236, 170, 0.95)');
+      gradient.addColorStop(0.35, 'rgba(255, 214, 120, 0.5)');
+      gradient.addColorStop(1, 'rgba(255, 200, 90, 0)');
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, 128, 128);
+    });
+    const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false, depthTest: !overScan });
+    material.addEventListener('dispose', () => texture.dispose());
+    this.materials.add(material);
+    const halo = new THREE.Sprite(material);
+    const size = bounds.getSize(new THREE.Vector3());
+    const width = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 3.9, 1.04, 2.6);
+    // The light of a lamp is in its shade.
+    const y = lightHeight ?? bounds.min.y + size.y * (size.y > size.x * 1.5 ? 0.85 : 0.5);
+    halo.position.copy(this.inObject(object, 0, y, 0));
+    halo.scale.set(width / object.scale.x, width / object.scale.y, 1);
+    halo.renderOrder = 1;
+    halo.raycast = () => undefined;
+    return halo;
+  }
+
+  /** Two sheets of streaks that leave the front of the unit and bend down. */
+  private makeAir({ bounds, object, overScan, front }: LinkedObject, color: number): THREE.Mesh {
+    const size = bounds.getSize(new THREE.Vector3());
+    const scale = object.scale.clone();
+    if (front % 2) for (const axes of [size, scale]) axes.set(axes.z, axes.y, axes.x);
+    const elevation = object.position.y;
+    const standing = elevation + bounds.min.y < 0.6;
+    const top = bounds.min.y + size.y * (standing ? 0.8 : 0.15);
+    const fall = Math.min(0.9, Math.max(0, elevation + top - 0.05));
+    const rows = 14, columns = 1;
+    const positions: number[] = [], uvs: number[] = [], colors: number[] = [], index: number[] = [];
+    const tone = new THREE.Color(color);
+    [[1, 0.55], [0.55, 1]].forEach(([reach, drop], sheet) => {
+      const first = positions.length / 3;
+      for (let row = 0; row <= rows; row++) {
+        const along = row / rows;
+        for (let column = 0; column <= columns; column++) {
+          const side = column / columns - 0.5;
+          positions.push(side * size.x * (0.85 + along * 0.35), top - fall * drop * along * along, size.z / 2 + reach * along);
+          uvs.push(column * Math.max(1, Math.round(size.x / 0.9)) + sheet * 0.37, along * 1.2);
+          // The air fades in at the unit and out into the room.
+          colors.push(tone.r, tone.g, tone.b, Math.min(1, along * 8) * (1 - along) ** 0.7);
+        }
+      }
+      for (let row = 0; row < rows; row++) {
+        const a = first + row * 2;
+        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+    geometry.setIndex(index);
+    const texture = this.texture(256, 256, (context) => {
+      context.strokeStyle = '#ffffff';
+      context.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        const x = 16 + i * 32, y = (i * 97) % 256;
+        context.lineWidth = i % 2 ? 9 : 13;
+        // Streaks that cross the edge continue on the other side.
+        for (const shift of [-256, 0, 256]) {
+          context.beginPath();
+          for (let step = 0; step <= 20; step++) {
+            context.lineTo(x + Math.sin(step / 20 * Math.PI * 2) * 7, y + shift + step * 7);
+          }
+          context.stroke();
+        }
+      }
+    });
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    this.flows.push(texture);
+    const material = new THREE.MeshBasicMaterial({ map: texture, vertexColors: true, transparent: true, opacity: 0.85,
+      side: THREE.DoubleSide, depthWrite: false, depthTest: !overScan });
+    material.addEventListener('dispose', () => texture.dispose());
+    this.geometries.add(geometry);
+    this.materials.add(material);
+    const air = new THREE.Mesh(geometry, material);
+    air.scale.set(1 / scale.x, 1 / scale.y, 1 / scale.z);
+    air.rotation.y = front * Math.PI / 2;
+    air.renderOrder = 1;
+    air.raycast = () => undefined;
+    return air;
+  }
+
+  private inObject(object: THREE.Object3D, x: number, y: number, z: number): THREE.Vector3 {
+    return new THREE.Vector3(x, y, z).divide(object.scale);
+  }
+
+  private texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (context) draw(context);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  private highlightMaterials(color: number): Highlight {
     // The object marks its pixels in the stencil buffer, also where something hides it. The outline
     // fills the pixels around them and the tint covers each of them once.
-    const overlay = { color: highlightColor, transparent: true, depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1 };
+    const overlay = { color, transparent: true, depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1 };
     const outline = new THREE.MeshBasicMaterial({ ...overlay, stencilFunc: THREE.NotEqualStencilFunc });
     const tint = new THREE.MeshBasicMaterial({ ...overlay, opacity: 0.3, stencilFunc: THREE.EqualStencilFunc, stencilZPass: THREE.IncrementStencilOp });
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 128;
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.fillStyle = `#${new THREE.Color(highlightColor).getHexString()}`;
+    const texture = this.texture(128, 128, (context) => {
+      context.fillStyle = `#${new THREE.Color(color).getHexString()}`;
       context.strokeStyle = '#ffffff';
       context.lineWidth = 8;
       context.beginPath();
@@ -112,18 +349,18 @@ export class HouseModel {
       context.moveTo(64, 32);
       context.lineTo(64, 62);
       context.stroke();
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
+    });
     const badge = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false });
     badge.addEventListener('dispose', () => texture.dispose());
     for (const material of [outline, tint, badge]) this.materials.add(material);
     return { outline, tint, badge };
   }
 
-  private highlight(object: THREE.Group, materials: { outline: THREE.Material; tint: THREE.Material; badge: THREE.SpriteMaterial }, overScan: boolean): void {
+  private highlight(item: HouseObject, object: THREE.Group, size: THREE.Box3, overScan: boolean): void {
+    const materials = this.highlights!.normal;
     object.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(object);
+    const outlines: THREE.Mesh[] = [], tints: THREE.Mesh[] = [], outlineSizes: THREE.Vector3[] = [];
     const meshes: THREE.Mesh[] = [];
     object.traverse((node) => { if (node instanceof THREE.Mesh) meshes.push(node); });
     for (const mesh of meshes) {
@@ -140,6 +377,9 @@ export class HouseModel {
       tint.renderOrder = 3;
       mesh.add(outline, tint);
       this.outlines.push({ mesh: outline, size });
+      outlineSizes.push(size);
+      outlines.push(outline);
+      tints.push(tint);
     }
     const badge = new THREE.Sprite(materials.badge);
     const top = bounds.getCenter(new THREE.Vector3()).setY(bounds.max.y);
@@ -149,6 +389,24 @@ export class HouseModel {
     badge.renderOrder = 4;
     object.add(badge);
     this.badges.push(badge);
+    const bright = meshes.filter((mesh) => mesh.userData['light']);
+    const light = new THREE.Box3();
+    for (const mesh of bright) light.union(new THREE.Box3().setFromObject(mesh));
+    let rotor: THREE.Object3D | undefined;
+    object.traverse((node) => { if (node.userData['spin']) rotor = node; });
+    const extent = size.getSize(new THREE.Vector3());
+    // Units on the floor were drawn with a known front; others blow into the room.
+    const look = houseLook(item);
+    const front = 'drawing' in look && !look.drawing.mount ? 0 : wallTurn(item, extent.x, extent.z);
+    this.linked.push({
+      item, object, overScan, bounds: size, badge, outlines, tints, spinning: false,
+      materials: meshes.map((mesh) => mesh.material as THREE.Material), outlineSizes, translucent: false, raised: false,
+      front, rotor, lightHeight: light.isEmpty() ? undefined : light.getCenter(new THREE.Vector3()).y - object.position.y,
+      lights: (bright.length ? bright : meshes).map((mesh) => {
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        return { material, emissive: material.emissive.clone(), intensity: material.emissiveIntensity };
+      }),
+    });
   }
 
   private buildRoom(room: HouseRoom): void {
@@ -260,85 +518,36 @@ export class HouseModel {
     return this.box(w, h, d, color);
   }
 
-  private makeParts(item: HouseObject): THREE.Group {
+  private draw(item: HouseObject): THREE.Group {
+    const look = houseLook(item), size = unscaledSize(item);
+    const group = 'drawing' in look ? this.makeDrawing(item, look.drawing, size) : this.makeParts(item, look.parts);
+    if (item.scale) group.scale.multiply(new THREE.Vector3(...item.scale));
+    group.position.y = houseElevation(item);
+    return group;
+  }
+
+  private makeParts(item: HouseObject, parts: HousePart[]): THREE.Group {
     const group = new THREE.Group();
-    for (const part of item.parts ?? []) {
+    for (const part of parts) {
       const mesh = this.primitive(part.shape, part.width, part.height, part.depth, part.color || item.color || '#b7c4b8');
       mesh.position.set(part.x, part.y + part.height / 2, part.z);
       group.add(mesh);
     }
-    group.position.y = this.elevation(item);
     return group;
   }
 
-  private elevation(item: HouseObject): number {
-    return item.elevation ?? (item.kind === 'fan' || item.kind === 'bulb' ? 2.4 : item.kind === 'ac' ? 2 :
-      item.kind === 'switch' || item.kind === 'outlet' || item.kind === 'window' ? 1.1 : 0);
-  }
-
-  private makeObject(item: HouseObject): THREE.Group {
-    const [w, h, d] = sizes[item.kind];
-    const color = item.color || (item.deviceKey ? '#41967b' : '#b7c4b8');
+  private makeDrawing(item: HouseObject, drawing: HouseDrawing, [width, height, depth]: [number, number, number]): THREE.Group {
+    const turn = drawing.mount === 'wall' ? wallTurn(item, width, depth) : 0;
+    if (turn % 2) [width, depth] = [depth, width];
+    const meshes = drawingMeshes(drawing.parts({ ...item, width, height, depth }));
+    meshes.rotation.y = turn * Math.PI / 2;
+    meshes.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      this.geometries.add(node.geometry);
+      this.materials.add(node.material);
+    });
     const group = new THREE.Group();
-    const add = (mesh: THREE.Mesh, y: number) => { mesh.position.y = y; group.add(mesh); };
-    if (item.kind === 'bed') {
-      add(this.box(w, h * 0.55, d, '#866955'), h * 0.275);
-      add(this.box(w * 0.98, h * 0.3, d * 0.98, '#ece6dc'), h * 0.7);
-      const blanket = this.box(w * 0.98, h * 0.15, d * 0.57, color);
-      blanket.position.set(0, h * 0.925, d * 0.17);
-      group.add(blanket);
-      for (const x of [-w * 0.23, w * 0.23]) {
-        const pillow = this.box(w * 0.4, h * 0.18, d * 0.20, '#f2eee5');
-        pillow.position.set(x, h * 0.94, -d * 0.32);
-        group.add(pillow);
-      }
-    } else if (item.kind === 'bookshelf') {
-      for (const x of [-w * 0.47, w * 0.47]) {
-        const side = this.box(w * 0.06, h, d, color);
-        side.position.set(x, h / 2, 0);
-        group.add(side);
-      }
-      for (let i = 0; i <= 4; i++) {
-        add(this.box(w, h * 0.025, d, color), h * (0.02 + i * 0.24));
-        if (i < 4) {
-          for (let j = 0; j < 5; j++) {
-            const book = this.box(w * 0.1, h * 0.15, d * 0.65, ['#ab7e68', '#8e9b86', '#d2bd9b', '#a69e94', '#765843'][j]);
-            book.position.set(-w * 0.3 + j * w * 0.14, h * (0.11 + i * 0.24), 0);
-            group.add(book);
-          }
-        }
-      }
-    } else if (item.kind === 'window') {
-      add(this.box(w, h, d, '#816a54'), h / 2);
-      add(this.box(w * 0.85, h * 0.82, d * 1.1, '#a7beb9'), h / 2);
-      add(this.box(w * 0.06, h * 0.82, d * 1.2, '#ddd5c5'), h / 2);
-    } else if (item.kind === 'lamp') {
-      add(this.mesh(new THREE.CylinderGeometry(0.035, 0.035, h * 0.7, 8), color), h * 0.35);
-      add(this.mesh(new THREE.CylinderGeometry(w * 0.3, w / 2, h * 0.3, 8), color), h * 0.85);
-      add(this.box(w, 0.05, d, color), 0.025);
-    } else if (item.kind === 'bulb') {
-      add(this.mesh(new THREE.SphereGeometry(w / 2, 8, 6), color), h * 0.65);
-      add(this.box(w * 0.5, h * 0.35, d * 0.5, '#727878'), h * 0.175);
-    } else if (item.kind === 'fan') {
-      add(this.box(w, h * 0.3, d * 0.18, color), h / 2);
-      add(this.box(w * 0.18, h * 0.3, d, color), h / 2);
-    } else {
-      add(this.primitive(item.kind === 'other' ? item.shape : undefined, w, h, d, color), h / 2);
-      if (item.kind === 'switch' || item.kind === 'outlet') {
-        const detail = this.box(w * 0.4, h * 0.5, d * 0.3, '#606868');
-        detail.position.set(0, h / 2, d * 0.6);
-        group.add(detail);
-      }
-      if (item.kind === 'ac' || item.kind === 'garage-door') {
-        for (let i = 1; i < 5; i++) {
-          const line = this.box(w * 0.9, h * 0.025, d * 0.1, '#737b7b');
-          line.position.set(0, h * i / 5, d * 0.55);
-          group.add(line);
-        }
-      }
-    }
-    group.scale.set((item.width || w) / w, (item.height || h) / h, (item.depth || d) / d);
-    group.position.y = this.elevation(item);
+    group.add(meshes);
     return group;
   }
 }

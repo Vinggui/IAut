@@ -138,6 +138,13 @@ URLs are not loaded. A scan must be at most 512 MiB; compressed glTF requiring D
 decoders is not supported. The viewer can switch between the original scans and the editable
 illustration, each in 3D or a top-down 2D view. Only administrators can view the originals.
 
+Common items are drawn from a catalog of finished drawings, such as air conditioners, kinds of cars,
+desks, drawers, lamps and outlets. The AI recognizes an item, picks its drawing and adapts size, colors and
+the number of doors, drawers and the like; it composes only what the catalog does not have. To add a
+drawing, describe it in `internal/api/house_catalog.json`, copy that file to
+`web/src/app/features/zones/house-catalog.json`, draw it in `house-catalog.ts` beside it, and name it in the
+language files. The advice that the AI follows for each group of items is in `internal/api/house_skills/`.
+
 Devices that can scan a room:
 
 - **iPhone or iPad with LiDAR** (Pro models), for example with [Scaniverse](https://scaniverse.com):

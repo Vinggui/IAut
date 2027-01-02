@@ -96,7 +96,7 @@ func TestHouseAgentInspectsScanAndUsesWorldCoordinates(t *testing.T) {
 	if bed.X != -1 || bed.Z != 0 || bed.Color != "" || len(bed.Parts) != 5 || bed.Parts[4].Y != 0.3 {
 		t.Fatalf("bed: %+v", bed)
 	}
-	if heater.ID == "bed1" || heater.Kind != "other" || heater.Label != "heater" || heater.X != 2 {
+	if heater.ID == "bed1" || heater.Kind != "other" || heater.Label != "heater" || heater.Drawing != "radiator" || heater.X != 1.94 || heater.Rotation != 270 {
 		t.Fatalf("heater: %+v", heater)
 	}
 	if !strings.Contains(state.prompt, "walls near x=1.5") || !strings.Contains(state.prompt, "LAST step") {
