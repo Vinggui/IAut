@@ -2731,15 +2731,24 @@ for (const [name, look] of [['from the catalog', {}], ['that was drawn from a sc
 }
 
 for (const [name, look] of [['from the catalog', { drawing: 'tv' }], ['that was drawn from a scan', { label: 'TV', parts: [{ x: 0, y: 0, z: 0, width: 2.5, height: 1.4, depth: 0.05, color: '#202020' }] }]]) {
-  test(`house 3d: a television ${name} shows a picture while on`, async ({ page }) => {
-    const { open, colors, set } = await houseWithDevices(page);
+  test(`house 3d: a television ${name} shows another picture each time it is on`, async ({ page }) => {
+    const { open, colors, set, still } = await houseWithDevices(page);
     await open('other', 'plug', { ...look, width: 2.5, height: 1.4, depth: 0.05 });
     await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
-    expect((await colors()).warm).toBeLessThan(20);
-    set('plug', 'switch_plug', 'on');
-    await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(100);
-    set('plug', 'switch_plug', 'off');
-    await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeLessThan(20);
+    const off = await still();
+    const turn = async (value, previous) => {
+      set('plug', 'switch_plug', value);
+      await expect.poll(async () => previous.equals(await still()), { timeout: 20000 }).toBe(false);
+      return still();
+    };
+    const first = await turn('on', off);
+    // It stays the same while the house is drawn again.
+    await page.getByRole('button', { name: '2D plan' }).click();
+    await page.getByRole('button', { name: '3D view' }).click();
+    await expect.poll(async () => first.equals(await still()), { timeout: 20000 }).toBe(true);
+    expect((await turn('off', first)).equals(off)).toBe(true);
+    // Nothing but the picture can differ here.
+    expect((await turn('on', off)).equals(first)).toBe(false);
   });
 }
 

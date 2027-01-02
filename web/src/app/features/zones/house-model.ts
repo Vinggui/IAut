@@ -5,6 +5,7 @@ import { houseElevation, houseLook, houseSize, unscaledSize } from './house-draw
 import { drawingMeshes } from './house-drawing-mesh';
 import { houseEffects } from './house-effects';
 import type { HouseDeviceState } from './house-effects';
+import { televisionPictures } from './television-pictures';
 import type { HouseLayout, HouseObject, HousePart, HouseRoom } from './house3d.service';
 
 export interface HouseModelOptions {
@@ -52,7 +53,7 @@ interface LinkedObject {
   /** How far the leaves are open now, from 0 to 1. */
   opened: number;
   /** Shown on a screen while it is on. */
-  picture?: THREE.Mesh;
+  picture?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 }
 
 const highlightColor = 0x0a84ff;
@@ -91,36 +92,6 @@ function gapsIn(doorways: Doorway[], alongX: boolean, wall: number): [number, nu
     }).sort((a, b) => a[0] - b[0]);
 }
 
-/** What is on television: the sun sets behind mountains and a lake. */
-function drawLandscape(context: CanvasRenderingContext2D): void {
-  const sky = context.createLinearGradient(0, 0, 0, 190);
-  sky.addColorStop(0, '#3b4fa0');
-  sky.addColorStop(0.55, '#f0758a');
-  sky.addColorStop(1, '#ffc65c');
-  context.fillStyle = sky;
-  context.fillRect(0, 0, 512, 288);
-  context.fillStyle = '#fff3b8';
-  context.beginPath();
-  context.arc(330, 132, 34, 0, Math.PI * 2);
-  context.fill();
-  const shape = (color: string, points: [number, number][]) => {
-    context.fillStyle = color;
-    context.beginPath();
-    for (const [x, y] of points) context.lineTo(x, y);
-    context.fill();
-  };
-  shape('#7a4f8f', [[0, 150], [70, 92], [130, 140], [205, 70], [290, 160], [370, 118], [440, 156], [512, 104], [512, 200], [0, 200]]);
-  shape('#f7e4ea', [[184, 90], [205, 70], [227, 93], [212, 88], [203, 98]]);
-  shape('#3f3566', [[0, 176], [90, 140], [180, 186], [300, 166], [400, 190], [512, 158], [512, 206], [0, 206]]);
-  shape('#2c7c9c', [[0, 200], [512, 200], [512, 288], [0, 288]]);
-  context.fillStyle = '#ffd98a';
-  for (let i = 0; i < 6; i++) context.fillRect(330 - 46 + i * 7, 208 + i * 13, 92 - i * 14, 5);
-  shape('#1d4a3a', [[0, 236], [90, 250], [190, 288], [0, 288]]);
-  for (const [x, y, size] of [[34, 246, 92], [82, 262, 70], [472, 290, 104]]) {
-    for (const [up, wide] of [[0, 0.3], [0.28, 0.24], [0.55, 0.17]]) shape('#143a30', [[x - size * wide, y - size * up], [x, y - size * (up + 0.45)], [x + size * wide, y - size * up]]);
-  }
-}
-
 /** Builds the illustrated house from local primitives. Shared by the viewer and AI comparisons. */
 export class HouseModel {
   readonly group = new THREE.Group();
@@ -136,6 +107,9 @@ export class HouseModel {
   /** Kept between builds, so that fans do not jump while the house is edited. */
   private readonly spins = new Map<string, { angle: number; speed: number }>();
   private readonly doors = new Map<string, number>();
+  /** What is on each television, until it is switched off. */
+  private readonly watching = new Map<string, number>();
+  private readonly lastWatched = new Map<string, number>();
   private readonly badgeMaterials = new Map<string, THREE.SpriteMaterial>();
 
   clear(): void {
@@ -233,7 +207,7 @@ export class HouseModel {
         tint.visible = !glow && !(entry.picture && state?.on);
       }
       badge.material = this.badgeMaterial(icon, green ? switchedOnColor : highlightColor);
-      if (entry.picture) entry.picture.visible = !!state?.on;
+      if (entry.picture) this.showPicture(item.id, entry.picture, !!state?.on);
       entry.swung = swung;
       if (raised !== entry.raised) {
         entry.raised = raised;
@@ -355,8 +329,28 @@ export class HouseModel {
     return pieces;
   }
 
-  /** A picture for the front of a television, hidden until it is on. */
-  private makePicture(item: HouseObject, object: THREE.Group, front: number, overScan: boolean): THREE.Mesh | undefined {
+  /** Every time a television is switched on, something else is on. */
+  private showPicture(id: string, picture: NonNullable<LinkedObject['picture']>, on: boolean): void {
+    picture.visible = on;
+    if (!on) {
+      this.watching.delete(id);
+      return;
+    }
+    const { material } = picture, last = this.lastWatched.get(id);
+    let index = this.watching.get(id);
+    if (index === undefined) {
+      const others = televisionPictures.map((_, i) => i).filter((i) => i !== last);
+      index = others[Math.floor(Math.random() * others.length)];
+      this.watching.set(id, index);
+      this.lastWatched.set(id, index);
+    } else if (material.map) return;
+    material.map?.dispose();
+    material.needsUpdate ||= !material.map;
+    material.map = this.texture(512, 288, televisionPictures[index]);
+  }
+
+  /** A surface for the picture of a television, hidden until it is on. */
+  private makePicture(item: HouseObject, object: THREE.Group, front: number, overScan: boolean): LinkedObject['picture'] {
     let parent: THREE.Object3D | undefined, size: THREE.Vector3 | undefined, at: THREE.Vector3 | undefined;
     object.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !node.userData['screen']) return;
@@ -380,10 +374,9 @@ export class HouseModel {
       at = largest.getCenter(new THREE.Vector3()).setZ(Math.max(...boxes.filter((box) => area(box) > area(largest) / 2).map((box) => box.max.z)));
     }
     const geometry = new THREE.PlaneGeometry(size!.x, size!.y);
-    const texture = this.texture(512, 288, drawLandscape);
     // It gives light, so the lamps of the house do not change it.
-    const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthTest: !overScan });
-    material.addEventListener('dispose', () => texture.dispose());
+    const material = new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthTest: !overScan });
+    material.addEventListener('dispose', () => material.map?.dispose());
     this.geometries.add(geometry);
     this.materials.add(material);
     const picture = new THREE.Mesh(geometry, material);
