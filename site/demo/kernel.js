@@ -273,8 +273,6 @@ export function createKernel({ baseUrl }) {
     'GET system': () => ok(home.system),
     'GET setup': () => ok({ needsSetup: false }),
     'GET me': () => ok({ user: home.user, grants: [] }),
-    'POST auth/login': () => ok({ token: 'demo', user: home.user }),
-    'POST auth/logout': done,
     'GET me/devices': () => ok(home.paired.filter((item) => item.userId === home.user.id)),
     'DELETE me/devices/*': ([, , key]) => { home.paired = home.paired.filter((item) => item.id !== key); return done(); },
     'GET me/ai-memory': () => ok({ enabled: home.memoryEnabled }),
@@ -372,14 +370,11 @@ export function createKernel({ baseUrl }) {
     },
 
     'GET users': () => ok(home.users),
-    'POST users': (_, body) => {
-      if (home.users.some((item) => item.name === body.name)) return fail(409, 'name already in use');
-      const user = { id: id('u'), name: body.name, displayName: body.displayName || body.name, role: body.role, disabled: false, createdAt: new Date().toISOString() };
-      home.users.push(user);
-      return json(201, user);
+    'PATCH users/*': ([, key], { password, ...body }) => {
+      const user = home.users.find((item) => item.id === key), changed = { ...user, ...body };
+      if (!home.users.some((item) => (item.id === key ? changed : item).role === 'admin' && !(item.id === key ? changed : item).disabled)) return fail(409, 'at least one active administrator is required');
+      return ok(Object.assign(user, body));
     },
-    'PATCH users/*': ([, key], { password, ...body }) => ok(Object.assign(home.users.find((item) => item.id === key), body)),
-    'DELETE users/*': ([, key]) => { home.users = home.users.filter((item) => item.id !== key); return done(); },
     'GET users/*/grants': ([, key]) => ok(home.grants[key] ?? []),
     'PUT users/*/grants': ([, key], body) => { home.grants[key] = body; return ok(body); },
 

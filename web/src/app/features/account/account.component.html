@@ -16,7 +16,7 @@
           }
         </span>
       </div>
-      <button mat-stroked-button type="button" class="sign-out" (click)="auth.signOut()" data-testid="account-sign-out">
+      <button mat-stroked-button type="button" class="sign-out" [disabled]="!auth.canSignOut" (click)="auth.signOut()" data-testid="account-sign-out">
         <mat-icon>logout</mat-icon>{{ 'title.avatar.logout' | translate }}
       </button>
     </mat-card-content>

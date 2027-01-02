@@ -1,12 +1,13 @@
 import { NgModule } from '@angular/core';
 import { Routes, RouterModule } from '@angular/router';
 
+import { notInDemo } from './core/demo';
 import { adminGuard, authGuard } from './core/guards';
 
 const routes: Routes = [
   { path: '', redirectTo: '/devices', pathMatch: 'full' },
-  { path: 'login', title: 'login.title', loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent) },
-  { path: 'systems', title: 'systems.title', loadComponent: () => import('./features/systems/systems.component').then(m => m.SystemsComponent) },
+  { path: 'login', title: 'login.title', canActivate: [notInDemo], loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent) },
+  { path: 'systems', title: 'systems.title', canActivate: [notInDemo], loadComponent: () => import('./features/systems/systems.component').then(m => m.SystemsComponent) },
   {
     path: 'devices',
     title: 'devices.title',

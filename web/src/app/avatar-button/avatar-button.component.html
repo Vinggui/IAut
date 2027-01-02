@@ -23,7 +23,7 @@
         </mat-card-subtitle>
       </mat-card-header>
     </mat-card>
-    <button mat-menu-item (click)="auth.signOut()">
+    <button mat-menu-item [disabled]="!auth.canSignOut" (click)="auth.signOut()" data-testid="menu-sign-out">
       <mat-icon>logout</mat-icon>
       <span translate>title.avatar.logout</span>
     </button>

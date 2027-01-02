@@ -1097,6 +1097,14 @@ test('admin manages users: create and edit permissions', async ({ page }) => {
   expect(state.putGrants).toHaveLength(2);
 });
 
+test('signing out from the account page leads to the login page', async ({ page }) => {
+  await mockKernel(page);
+  await login(page);
+  await page.goto('/account');
+  await page.getByTestId('account-sign-out').click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test('users: device overrides persist, inherit and preserve undiscovered grants', async ({ page }) => {
   const state = await mockKernel(page);
   state.grants.push({ scope: 'device_override', scopeId: 'missing/device', level: 'deny' });
