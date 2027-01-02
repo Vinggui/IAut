@@ -27,7 +27,7 @@ test('front page: story, app views, registry and demo button', async ({ page }) 
   await lamp.click();
   await expect(lamp).toHaveAttribute('aria-pressed', 'false');
   // Devices that move, and the lock: each has its own button.
-  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['Front door lock', true], ['Garage door', false]]) {
+  for (const [name, on] of [['Ceiling fan', true], ['Irrigation', true], ['Air conditioner', false], ['TV', false], ['Fridge door', false], ['Front door lock', true], ['Garage door', false]]) {
     const button = page.getByRole('button', { name: `${name} in the picture` });
     await expect(button).toHaveAttribute('aria-pressed', String(on));
     await button.click();
@@ -143,6 +143,7 @@ test('demo: devices answer, and rules run', async ({ page }) => {
   await expect(door).toContainText('open', { timeout: 5000 });
   await device(page, 'Front door').getByRole('button', { name: 'Unlock' }).click();
   await expect(device(page, 'Front door')).toContainText('unlocked');
+  await expect(device(page, 'Front door').getByTestId('io-door')).toHaveText(/\bon\s*$/);
   await page.getByTestId('discover-devices').click();
   await page.getByTestId('discovery-add-kasa/patio').click();
   await page.getByRole('button', { name: /confirm|add device/i }).last().click();
@@ -183,11 +184,11 @@ test('demo: an automation can be tried and saved, also from a deep link', async 
   await expect(page.getByTestId('unsaved')).toHaveCount(0);
 });
 
-test('demo: the 3D house shows its rooms, its scan and a new scan', async ({ page }) => {
+test('demo: the 3D house shows its rooms and takes a new scan', async ({ page }) => {
   await page.goto('demo/?route=zones');
   await page.getByTestId('house3d-open-scene').click();
   await expect(page.getByTestId('house3d-scene').locator('canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Original scan' }).click();
+  await expect(page.getByRole('button', { name: 'Original scan' })).toBeDisabled();
   await expect(page.getByTestId('house3d-error')).toHaveCount(0);
   await page.getByTestId('house3d-setup').click();
   await expect(page.getByTestId('house3d-media-list')).toContainText('demo-house.glb');

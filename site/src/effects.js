@@ -1,6 +1,7 @@
 // Water and air for the house on the front page. Each effect is an object for the scene with an
 // update(level, time): level fades it in and out (0 to 1), time is in seconds.
 import * as THREE from 'three';
+import { televisionPictures } from '../../web/src/app/features/zones/television-pictures.ts';
 
 const noise = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
@@ -67,6 +68,38 @@ export function createAir(width) {
         material.color.copy(shown);
         material.map.offset.x = n * 0.37 - time * (0.75 + (n % 2) * 0.15);
       });
+    },
+  };
+}
+
+/** What the TV shows: one of the app's pictures, another each time it turns on, with the light that it throws into the room. */
+export function createPicture(width, height) {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [512, 288];
+  const context = canvas.getContext('2d'), map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
+  const light = new THREE.PointLight('#dfe6ff', 0, 3.5, 1.6);
+  light.position.z = 0.5;
+  const object = new THREE.Group().add(screen, light);
+  let shown, before = 0, rising = false;
+  function change() {
+    const others = televisionPictures.filter((picture) => picture !== shown);
+    shown = others[Math.floor(Math.random() * others.length)];
+    context.save();
+    shown(context);
+    context.restore();
+    map.needsUpdate = true;
+  }
+  return {
+    object,
+    update(level) {
+      if (level > before && !rising) change();
+      if (level !== before) rising = level > before;
+      before = level;
+      object.visible = level > 0;
+      screen.material.opacity = level;
+      light.intensity = level * 3;
     },
   };
 }

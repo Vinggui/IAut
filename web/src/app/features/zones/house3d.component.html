@@ -7,10 +7,18 @@
     <button mat-stroked-button type="button" (click)="begin()" data-testid="house3d-setup">
       <mat-icon>edit</mat-icon>{{ 'house3d.setup' | translate }}
     </button>
+  } @else if (auth.isAdmin()) {
+    <div class="edit-actions">
+      <button mat-stroked-button type="button" (click)="cancel()" [disabled]="saving()">{{ 'common.cancel' | translate }}</button>
+      <button mat-flat-button type="button" (click)="save()" [disabled]="saving() || generating() || processing() || recording()" data-testid="house3d-save">
+        {{ 'common.save' | translate }}
+      </button>
+    </div>
   }
 </div>
 
 @if (error() && !editing()) { <p class="error" role="alert" data-testid="house3d-error">{{ error() }}</p> }
+@if (error() && editing()) { <p class="error" aria-hidden="true">{{ error() }}</p> } <!-- also below, next to the AI's controls -->
 
 @if (draft().rooms.length || placedScans().length) {
   @if (!editing() && !house.sceneOpen()) {
@@ -34,7 +42,7 @@
       <div class="viewer-toolbar" role="group" [attr.aria-label]="'house3d.viewerOptions' | translate">
         <button mat-stroked-button type="button" (click)="showScan.set(false)" [attr.aria-pressed]="!showScan()">{{ 'house3d.illustration' | translate }}</button>
         @if (auth.isAdmin() && placedScans().length) {
-          <button mat-stroked-button type="button" (click)="showScan.set(true); canvasEditing.set(false); selection.set(null)" [attr.aria-pressed]="showScan()">{{ 'house3d.originalScan' | translate }}</button>
+          <button mat-stroked-button type="button" (click)="showScan.set(true); canvasEditing.set(false); selection.set(null)" [attr.aria-pressed]="showScan()" [disabled]="isDemo">{{ 'house3d.originalScan' | translate }}</button>
         }
         <button mat-stroked-button type="button" (click)="planView.set(false)" [attr.aria-pressed]="!planView()">{{ 'house3d.view3d' | translate }}</button>
         <button mat-stroked-button type="button" (click)="planView.set(true)" [attr.aria-pressed]="planView()">{{ 'house3d.view2d' | translate }}</button>
@@ -57,7 +65,14 @@
           <button mat-stroked-button type="button" (click)="showScan.set(false); canvasEditing.set(!canvasEditing()); selection.set(null); selectedKey.set('')" [disabled]="generating()" data-testid="house3d-edit-mode">
             {{ (canvasEditing() ? 'house3d.exitEditMode' : 'house3d.editMode') | translate }}
           </button>
-          <button mat-stroked-button type="button" (click)="undo()" [disabled]="!history().length || generating()" data-testid="house3d-undo">{{ 'house3d.undo' | translate }}</button>
+          <div class="edit-tools">
+            <button mat-icon-button type="button" (click)="undo()" [disabled]="!history().length || generating()" [attr.aria-label]="'house3d.undo' | translate" [title]="('house3d.undo' | translate) + ' (Ctrl+Z)'" data-testid="house3d-undo"><mat-icon>undo</mat-icon></button>
+            <button mat-icon-button type="button" (click)="redo()" [disabled]="!undone().length || generating()" [attr.aria-label]="'house3d.redo' | translate" [title]="('house3d.redo' | translate) + ' (Ctrl+Y)'" data-testid="house3d-redo"><mat-icon>redo</mat-icon></button>
+            @if (canvasEditing()) {
+              <button mat-icon-button type="button" (click)="copyObject()" [disabled]="!selectedObject()" [attr.aria-label]="'house3d.copy' | translate" [title]="('house3d.copy' | translate) + ' (Ctrl+C)'" data-testid="house3d-copy"><mat-icon>content_copy</mat-icon></button>
+              <button mat-icon-button type="button" (click)="pasteObject()" [disabled]="!copied() || generating()" [attr.aria-label]="'house3d.paste' | translate" [title]="('house3d.paste' | translate) + ' (Ctrl+V)'" data-testid="house3d-paste"><mat-icon>content_paste</mat-icon></button>
+            }
+          </div>
           @if (canvasEditing()) {
             <p>{{ 'house3d.dragHint' | translate }}</p>
             <button mat-button type="button" (click)="selectNextObject()" data-testid="house3d-select-next">{{ 'house3d.selectNext' | translate }}</button>
@@ -465,11 +480,5 @@
       }
 
     </mat-card-content>
-    <mat-card-actions align="end">
-      <button mat-button type="button" (click)="cancel()" [disabled]="saving()">{{ 'common.cancel' | translate }}</button>
-      <button mat-flat-button type="button" (click)="save()" [disabled]="saving() || generating() || processing() || recording()" data-testid="house3d-save">
-        {{ 'common.save' | translate }}
-      </button>
-    </mat-card-actions>
   </mat-card>
 }

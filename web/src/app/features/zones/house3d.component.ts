@@ -12,6 +12,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
+import { isDemo } from '../../core/demo';
 import { DeviceStore } from '../../core/device-store';
 import { AiConfig, Device, Zone } from '../../core/models';
 import { AuthService } from '../../service/auth.service';
@@ -58,11 +59,13 @@ interface VideoFrameChoice {
     TranslateModule, DeviceCardComponent, HouseSceneComponent],
   templateUrl: './house3d.component.html',
   styleUrl: './house3d.component.scss',
-  host: { '(document:fullscreenchange)': 'fullscreenChanged()', '(document:keydown.escape)': '$event.defaultPrevented || closeOverlay()' },
+  host: { '(document:fullscreenchange)': 'fullscreenChanged()', '(document:keydown.escape)': '$event.defaultPrevented || closeOverlay()', '(document:keydown)': 'shortcut($event)' },
 })
 export class House3dComponent implements OnDestroy {
   readonly zones = input.required<Zone[]>();
   readonly zonesCreated = output<Zone[]>();
+  /** The website's demo shows the illustration only. */
+  protected readonly isDemo = isDemo;
   protected readonly house = inject(House3dService);
   protected readonly auth = inject(AuthService);
   protected readonly devices = inject(DeviceStore);
@@ -124,13 +127,15 @@ export class House3dComponent implements OnDestroy {
   /** Only changes the house shows count as changes; sensors report all the time. */
   protected readonly deviceStates = computed<ReadonlyMap<string, HouseDeviceState>>(() => new Map(
     this.devices.devices().filter((device) => this.linkedDevices().has(device.key)).map((device) => [device.key, houseDeviceState(device)])),
-  { equal: (a, b) => a.size === b.size && [...a].every(([key, { type, on, hot, unlocked, open }]) => {
+  { equal: (a, b) => a.size === b.size && [...a].every(([key, state]) => {
     const other = b.get(key);
-    return other?.type === type && other.on === on && other.hot === hot && other.unlocked === unlocked && other.open === open;
+    return !!other && (Object.keys(state) as (keyof HouseDeviceState)[]).every((name) => state[name] === other[name]);
   }) });
   private readonly viewer = viewChild<ElementRef<HTMLElement>>('viewer');
   protected readonly fullscreen = signal(false);
   protected readonly history = signal<HouseLayout[]>([]);
+  protected readonly undone = signal<HouseLayout[]>([]);
+  protected readonly copied = signal<(HouseSelection & { item: HouseObject }) | null>(null);
   private readonly scanBlobs = signal<Record<string, Blob>>({});
   protected readonly scans = computed(() => this.draft().scans ?? []);
   protected readonly placedScans = computed<PlacedScan[]>(() => this.scans().flatMap(({ id, x, z, rotation }) => {
@@ -322,6 +327,7 @@ export class House3dComponent implements OnDestroy {
     this.editGeneration++;
     this.editing.set(true);
     this.history.set([]);
+    this.undone.set([]);
     this.selection.set(null);
     this.canvasEditing.set(false);
     this.agentSummary.set('');
@@ -364,6 +370,7 @@ export class House3dComponent implements OnDestroy {
     this.completedMedia.clear();
     this.narration.clear();
     this.history.set([]);
+    this.undone.set([]);
     this.selection.set(null);
     this.canvasEditing.set(false);
     this.analysisStage.set(null);
@@ -462,7 +469,7 @@ export class House3dComponent implements OnDestroy {
 
   private changeDraft(next: HouseLayout): void {
     if (JSON.stringify(next) === JSON.stringify(this.draft())) return;
-    this.history.update((history) => [...history.slice(-29), structuredClone(this.draft())]);
+    this.remember(structuredClone(this.draft()));
     this.draft.set(next);
     this.completedMedia.clear();
     this.analyzedFrames.set(0);
@@ -470,11 +477,82 @@ export class House3dComponent implements OnDestroy {
 
   protected undo(): void {
     if (this.generating() || !this.history().length) return;
-    this.draft.set(this.history().at(-1)!);
+    const current = this.draft();
+    this.undone.update((undone) => [...undone, current]);
+    this.restore(this.history().at(-1)!);
     this.history.update((history) => history.slice(0, -1));
-    this.selection.set(null);
+  }
+
+  protected redo(): void {
+    if (this.generating() || !this.undone().length) return;
+    const current = this.draft();
+    this.history.update((history) => [...history, current]);
+    this.restore(this.undone().at(-1)!);
+    this.undone.update((undone) => undone.slice(0, -1));
+  }
+
+  private restore(layout: HouseLayout): void {
+    this.draft.set(layout);
+    if (!this.selectedObject()) this.selection.set(null);
     this.completedMedia.clear();
     this.analyzedFrames.set(0);
+  }
+
+  /** Call before a change, which also ends what could be done again. */
+  private remember(before: HouseLayout): void {
+    this.history.update((history) => [...history.slice(-29), before]);
+    this.undone.set([]);
+  }
+
+  protected copyObject(): void {
+    const selection = this.selection(), item = this.selectedObject();
+    if (selection && item) this.copied.set({ ...selection, item: structuredClone(item) });
+  }
+
+  /** Adds the copied object next to the last one, in the room of the selected object. */
+  protected pasteObject(): void {
+    const copied = this.copied();
+    if (!copied || this.generating()) return;
+    const next = structuredClone(this.draft());
+    const room = next.rooms.find(({ id }) => id === this.selection()?.roomId) ?? next.rooms.find(({ id }) => id === copied.roomId) ?? next.rooms[0];
+    if (!room) return;
+    if (next.rooms.reduce((count, { objects }) => count + objects.length, 0) >= 400) {
+      this.error.set(this.t.instant('house3d.layoutLimit'));
+      return;
+    }
+    const beside = (value: number, size: number) => value + 0.3 <= size / 2 ? value + 0.3 : Math.max(-size / 2, Math.min(size / 2, value - 0.3));
+    const item: HouseObject = { ...structuredClone(copied.item), id: this.nextId('item'), x: beside(copied.item.x, room.width), z: beside(copied.item.z, room.depth) };
+    // A device belongs to one thing in the house; the copy is another one.
+    delete item.deviceKey;
+    room.objects.push(item);
+    this.changeDraft(next);
+    this.selection.set({ roomId: room.id, id: item.id });
+    this.copied.set({ roomId: room.id, id: item.id, item: structuredClone(item) });
+  }
+
+  protected shortcut(event: KeyboardEvent): void {
+    if (!this.editing() || !(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    const target = event.target as HTMLElement;
+    if (target.closest?.('mat-dialog-container')) return;
+    const typing = target.isContentEditable || target.matches?.('textarea, input:not([type=radio], [type=checkbox], [type=color], [type=range], [type=file])');
+    // The fields with coordinates and sizes only hold what the picture shows, so undoing there means the same.
+    const coordinates = typing && target.matches('.selected-tools input');
+    if (key === 'z' || key === 'y' && !event.shiftKey) {
+      if (typing && !coordinates) return;
+      const step = () => key === 'y' || event.shiftKey ? this.redo() : this.undo();
+      if (coordinates) {
+        // What was typed counts as a change. The field must show it before it can show the undone value.
+        target.blur();
+        setTimeout(step);
+      } else step();
+    } else if (this.canvasEditing() && !typing && !event.shiftKey && key === 'c' && this.selectedObject()) {
+      if (!window.getSelection()?.isCollapsed) return;
+      this.copyObject();
+    } else if (this.canvasEditing() && !typing && !event.shiftKey && key === 'v' && this.copied()) {
+      this.pasteObject();
+    } else return;
+    event.preventDefault();
   }
 
   protected moveObject(move: HouseMove): void {
@@ -1432,7 +1510,7 @@ export class House3dComponent implements OnDestroy {
         if (reply.layout) {
           unchanged = JSON.stringify(reply.layout) === JSON.stringify(draft) ? unchanged + 1 : 0;
           draft = reply.layout;
-          if (!drafted) this.history.update((history) => [...history.slice(-29), before]);
+          if (!drafted) this.remember(before);
           drafted = true;
           this.draft.set(toHouse(draft));
           this.showScan.set(false);
@@ -1533,7 +1611,7 @@ export class House3dComponent implements OnDestroy {
             if (!controller.signal.aborted && generation === this.editGeneration) this.error.set(this.t.instant('house3d.draftChanged'));
             return null;
           }
-          this.history.update((history) => [...history.slice(-29), before]);
+          this.remember(before);
           this.draft.set(result.layout);
           return result;
         };

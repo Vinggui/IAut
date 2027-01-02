@@ -302,7 +302,7 @@ export class HouseSceneComponent implements AfterViewInit, OnChanges, OnDestroy 
     const camera = this.planView() ? this.planCamera : this.camera;
     const now = performance.now();
     // Without a long jump after the page was in the background. Slow motion still tells what is on.
-    this.model.animate(Math.min(0.1, (now - this.lastFrame) / 1000) * (this.reducedMotion.matches ? 0.15 : 1));
+    this.model.animate(Math.min(0.1, (now - this.lastFrame) / 1000), this.reducedMotion.matches);
     this.lastFrame = now;
     this.model.updateHighlights(camera, this.renderer.domElement.clientHeight);
     this.renderer.render(this.scene, camera);

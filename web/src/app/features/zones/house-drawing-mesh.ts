@@ -41,13 +41,13 @@ export function drawingMeshes(parts: DrawingPart[]): THREE.Group {
     geometry.deleteAttribute('uv');
     turn.set((part.tilt ?? 0) * radians, (part.turn ?? 0) * radians, (part.roll ?? 0) * radians, 'YXZ');
     geometry.applyMatrix4(matrix.makeRotationFromEuler(turn).setPosition(part.x, part.y + part.height / 2, part.z));
-    const key = [part.color, !!part.light, !!part.glass, JSON.stringify(part.spin)].join(' ');
+    const key = [part.color, !!part.light, !!part.glass, !!part.screen, JSON.stringify(part.spin ?? part.opens)].join(' ');
     const batch = batches.get(key);
     if (batch) batch.list.push(geometry);
     else batches.set(key, { part, list: [geometry] });
   }
-  const rotors = new Map<string, THREE.Group>();
-  for (const { part: { color, light, glass, spin }, list } of batches.values()) {
+  const movers = new Map<string, THREE.Group>();
+  for (const { part: { color, light, glass, screen, spin, opens }, list } of batches.values()) {
     const geometry = mergeGeometries(list);
     list.forEach((piece) => piece.dispose());
     // Outlines grow from the middle of a mesh.
@@ -55,23 +55,26 @@ export function drawingMeshes(parts: DrawingPart[]): THREE.Group {
     const middle = geometry.boundingBox!.getCenter(new THREE.Vector3());
     geometry.translate(-middle.x, -middle.y, -middle.z);
     const material = new THREE.MeshStandardMaterial({ color, roughness: glass ? 0.2 : 0.8 });
-    if (glass) Object.assign(material, { transparent: true, opacity: glassOpacity, depthWrite: false, userData: { opacity: glassOpacity } });
+    if (glass) Object.assign(material, { transparent: true, opacity: glassOpacity, depthWrite: false });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(middle);
     mesh.castShadow = !glass;
     mesh.receiveShadow = true;
     if (light) mesh.userData['light'] = true;
-    if (!spin) { group.add(mesh); continue; }
-    const key = JSON.stringify(spin);
-    let rotor = rotors.get(key);
-    if (!rotor) {
-      rotors.set(key, rotor = new THREE.Group());
-      rotor.position.set(spin.x, spin.y, spin.z);
-      rotor.userData['spin'] = spin.axis;
-      group.add(rotor);
+    if (screen) mesh.userData['screen'] = true;
+    if (!spin && !opens) { group.add(mesh); continue; }
+    const key = JSON.stringify(spin ?? opens);
+    let mover = movers.get(key);
+    if (!mover) {
+      movers.set(key, mover = new THREE.Group());
+      if (spin) {
+        mover.position.set(spin.x, spin.y, spin.z);
+        mover.userData['spin'] = spin.axis;
+      } else mover.userData['opens'] = opens;
+      group.add(mover);
     }
-    mesh.position.sub(rotor.position);
-    rotor.add(mesh);
+    mesh.position.sub(mover.position);
+    mover.add(mesh);
   }
   return group;
 }

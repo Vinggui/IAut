@@ -150,7 +150,24 @@ const draw = {
   'garage-door'({ box, movable }, { id, width: w, height: h, color: c }) {
     for (let i = 0; i < 5; i++) movable(`${id}-${i}`, 0, i * h / 5, 0, () => box(0, i * h / 5, 0, w, h / 5 - 0.02, 0.06, c, 0.02));
   },
-  cabinet({ box, tube }, { id, width: w, height: h, depth: d, color: c }) {
+  cabinet({ box, tube, movable }, { id, width: w, height: h, depth: d, color: c }) {
+    if (id === 'fridge') {
+      const inside = '#f7fafa', front = d / 2 - 0.06;
+      for (const s of [-1, 1]) box(s * (w / 2 - 0.025), 0, -0.03, 0.05, h, d - 0.06, c, 0.01);
+      for (const y of [0, h - 0.05]) box(0, y, -0.03, w, 0.05, d - 0.06, c, 0.01);
+      box(0, 0, -d / 2 + 0.03, w - 0.02, h - 0.02, 0.05, inside, 0.005);
+      for (let i = 0; i < 4; i++) {
+        const y = 0.3 + i * 0.38;
+        box(0, y, -0.03, w - 0.1, 0.02, d - 0.14, inside, 0.005);
+        ['#b5533a', '#7c8f6a', '#e0a84e'].forEach((food, n) => box(-0.2 + n * 0.2, y + 0.02, 0.06, 0.12, 0.13 + ((n + i) % 3) * 0.05, 0.14, food, 0.03));
+      }
+      // Turns around its outer corner, so that it does not reach into the wall next to it.
+      movable(id, -w / 2, 0, d / 2, () => {
+        box(0, 0.01, front + 0.03, w, h - 0.02, 0.06, c, 0.015);
+        box(w * 0.4, h * 0.42, d / 2 + 0.02, 0.025, 0.5, 0.03, '#8b9a98', 0.008);
+      });
+      return;
+    }
     const doors = Math.max(1, Math.round(w / 0.6));
     box(0, 0, 0, w, h, d, c, 0.015);
     for (let i = 0; i < doors; i++) {
@@ -215,17 +232,21 @@ function wall(axis, fixed, from, to, color, openings = []) {
   piece(start, to, 0, H);
 }
 
-for (const room of house.rooms) {
+// The garden is drawn below, in more detail than its illustration.
+for (const room of house.rooms.filter(({ id }) => id !== 'garden')) {
   put(new THREE.BoxGeometry(room.width, 0.01, room.depth), room.floorColor, at(room.x, 0.005, room.z));
-  for (const item of room.objects) draw[item.kind](tools(room, item), item);
+  for (const item of room.objects) if (item.drawing !== 'door-opening') draw[item.kind](tools(room, item), item);
 }
 // Ground plate, back and side walls, and low inner walls, so that every room is open to the viewer.
 put(new THREE.BoxGeometry(12.1, 0.004, 9.1), '#d6d0c0', at(0, 0.002, 0));
 wall('x', -4.31, -5.81, 5.81, '#efe8d9', [[-4.6, -1.9, 1.5, 2.1], [2.2, 4.4, 1.25, 2.05]]);
 wall('z', -5.81, -4.25, 4.25, '#e9e2d2', [[-2.82, -1.78, 0, 2.08], [1.6, 3.2, 0.9, 2.0]]);
 const low = (axis, fixed, from, to, openings) => wall(axis, fixed, from, to, '#f3eee2', openings);
-low('z', 0.75, -4.25, 0.25, [[-1.9, -0.2, 0, H]]);
-low('x', 0.25, -5.75, 5.75, [[-2.6, -1.75, 0, 2.05], [-0.55, 0.3, 0, 2.05], [1.7, 2.5, 0, 2.05]]);
+/** The doorways of house.json between the rooms, on walls along X or along Z. */
+const doorways = (axis) => house.rooms.flatMap((room) => room.objects.filter((item) => item.drawing === 'door-opening' && (item.rotation % 180 ? 'z' : 'x') === axis)
+  .map((item) => [room[axis] + item[axis] - item.width / 2, room[axis] + item[axis] + item.width / 2, 0, item.height])).sort((a, b) => a[0] - b[0]);
+low('z', 0.75, -4.25, 0.25, doorways('z'));
+low('x', 0.25, -5.75, 5.75, doorways('x'));
 low('z', -1.55, 0.25, 4.25);
 low('z', 1.45, 0.25, 4.25);
 // Rugs and pictures.

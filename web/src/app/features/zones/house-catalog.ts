@@ -21,7 +21,14 @@ export interface DrawingPart extends HousePart {
   glass?: boolean;
   /** Turns with its device around this axis through this point. */
   spin?: { axis: 'y' | 'z'; x: number; y: number; z: number };
+  /** Shows a picture while its device is on. */
+  screen?: boolean;
+  /** Moves out of the way while the door is open. */
+  opens?: DoorMove;
 }
+
+/** A leaf turns 90 degrees around a hinge at this x, or slides along x. */
+export type DoorMove = { hinge: number; by: 1 | -1 } | { slide: number };
 
 /** What a drawing depends on, apart from its place. */
 export interface DrawnObject { width?: number; height?: number; depth?: number; color?: string; accent?: string; count?: number; }
@@ -238,6 +245,7 @@ function handle(p: Pen, x: number, y: number, d: number, side: number): void {
   }
 }
 function panelDoor(p: Pen, x: number, w: number, h: number, d: number, c: string, side: number): void {
+  const first = p.parts.length;
   p.box(x, 0, 0, w, h, d * 0.62, c, 0.008);
   const rows: [number, number][] = [[0.07, 0.36], [0.52, 0.41]];
   for (const [y, high] of rows) {
@@ -245,6 +253,9 @@ function panelDoor(p: Pen, x: number, w: number, h: number, d: number, c: string
     p.box(x, y * h + 0.045, 0, w * 0.7 - 0.09, high * h - 0.09, d * 0.82, shade(c, 1.05), 0.012);
   }
   handle(p, x + side * (w / 2 - 0.07), h * 0.475, d * 0.62, side);
+  // It opens to the front, with the hinges across from the handle.
+  const opens: DoorMove = { hinge: x - side * w / 2, by: side > 0 ? -1 : 1 };
+  for (const part of p.parts.slice(first)) part.opens = opens;
 }
 
 const worktop = (p: Pen, { w, h, d, a }: Size) => p.box(0, h - 0.04, 0.01, w + 0.02, 0.04, d + 0.03, a, 0.008);
@@ -261,7 +272,7 @@ function appliance(p: Pen, { w, h, d, c }: Size): void {
 }
 function screen(p: Pen, y: number, w: number, h: number, d: number, c: string, z = 0): void {
   p.box(0, y, z, w, h, d, c, min(0.015, d * 0.4));
-  p.box(0, y + 0.018, z + d / 2, w - 0.03, h - 0.036, 0.006, '#22383d', 0.002);
+  p.box(0, y + 0.018, z + d / 2, w - 0.03, h - 0.036, 0.006, '#22383d', 0.002, { screen: true });
   // A reflection tells glass from a board.
   p.box(-w * 0.2, y + h * 0.5, z + d / 2 + 0.002, w * 0.5, h * 0.44, 0.005, '#345259', 0.002);
 }
@@ -1054,13 +1065,16 @@ const draw: Record<string, Draw> = {
   'door-glass'(p, { w, h, d, c, n }) {
     frame(p, w, h, d, 0.05, shade(c, 0.9));
     const each = (w - 0.08) / n;
+    // The pane with the handle slides in front of the next one, or beside the frame.
+    const opens: DoorMove = { slide: each * 0.92 };
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + 0.04 + (i + 0.5) * each, z = (i % 2 ? 1 : -1) * d * 0.16;
-      p.box(x, 0.06, z, each - 0.06, h - 0.12, d * 0.1, glass, 0, { glass: true });
-      for (const s of sides) p.box(x + s * (each / 2 - 0.015), 0.04, z, 0.05, h - 0.08, d * 0.26, c, 0.005);
-      for (const y of [0.04, h - 0.1]) p.box(x, y, z, each, 0.06, d * 0.26, c, 0.005);
+      const look = i ? {} : { opens };
+      p.box(x, 0.06, z, each - 0.06, h - 0.12, d * 0.1, glass, 0, { glass: true, ...look });
+      for (const s of sides) p.box(x + s * (each / 2 - 0.015), 0.04, z, 0.05, h - 0.08, d * 0.26, c, 0.005, look);
+      for (const y of [0.04, h - 0.1]) p.box(x, y, z, each, 0.06, d * 0.26, c, 0.005, look);
     }
-    p.box(-w / 2 + 0.04 + each * 0.93, h * 0.44, 0, 0.022, 0.24, d * 0.9, dark, 0.006);
+    p.box(-w / 2 + 0.04 + each * 0.93, h * 0.44, 0, 0.022, 0.24, d * 0.9, dark, 0.006, { opens });
   },
   'door-opening'(p, { w, h, d, c }) { frame(p, w, h, d, min(0.08, w * 0.1), c, false); },
   window: pane,
