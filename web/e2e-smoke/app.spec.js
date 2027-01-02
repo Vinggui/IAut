@@ -2399,13 +2399,14 @@ async function houseWithDevices(page) {
     device('garage', 'cover', [{ id: 'cover_garage', type: 'text', value: 'closed', writable: false },
       { id: 'cover_garage_position', type: 'slider', value: '0', ranges: ['0', '100', '1'], writable: true }]),
     device('fan', 'fan', [power('fan_fan'), { ...power('fan_fan_oscillation'), value: 'on' }]),
+    device('contact', 'sensor', [{ id: 'binary_sensor_door', name: 'Door (on = open)', type: 'toggle', value: 'off', writable: false }]),
   ];
-  const house = (kind, id) => ({ rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, wallColor: '#808080', floorColor: '#808080', objects: [
-    { id: 'item1', kind, deviceKey: `mqtt/${id}`, x: 0, z: 0, elevation: 1, rotation: 0, width: 1, height: 0.5, depth: 1, color: '#808080' },
+  const house = (kind, id, look) => ({ rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 4, depth: 4, wallColor: '#808080', floorColor: '#808080', objects: [
+    { id: 'item1', kind, deviceKey: `mqtt/${id}`, x: 0, z: 0, elevation: 1, rotation: 0, width: 1, height: 0.5, depth: 1, color: '#808080', ...look },
   ] }] });
   await seedSession(page);
-  const open = async (kind, id) => {
-    state.houseLayout = house(kind, id);
+  const open = async (kind, id, look) => {
+    state.houseLayout = house(kind, id, look);
     await page.goto('/devices');
     await page.goto('/zones');
     if (!await page.getByTestId('house3d-snapshot').isVisible()) await page.getByTestId('house3d-view').click();
@@ -2444,7 +2445,12 @@ async function houseWithDevices(page) {
     await page.waitForTimeout(700);
     return !before.equals(await canvas.screenshot());
   };
-  return { open, colors, set, moves };
+  /** The picture once it stands still. */
+  const still = async () => {
+    await expect.poll(moves, { timeout: 20000 }).toBe(false);
+    return page.getByTestId('house3d-scene').locator('canvas').screenshot();
+  };
+  return { open, colors, set, moves, still, state };
 }
 
 test('house 3d: a switch turns green while on', async ({ page }) => {
@@ -2691,18 +2697,63 @@ async function axisEnd(page, canvas, box, color) {
   return [box.x + x * box.width - (color === 'red' ? inward : 0), box.y + y * box.height - (color === 'blue' ? inward : 0)];
 }
 
-test('house 3d: an unlocked door is translucent', async ({ page }) => {
-  const { open, colors, set } = await houseWithDevices(page);
+test('house 3d: a door shows an open or closed lock', async ({ page }) => {
+  const { open, colors, set, still } = await houseWithDevices(page);
   await open('door', 'lock');
-  const blue = async () => (await colors()).blue;
-  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(1000);
-  const locked = await blue();
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(1000);
+  const locked = await still(), { blue } = await colors();
   set('lock', 'lock_door', 'unlocked'); // arrives while the house is open
-  // Without the tint, only the outline and the badge are blue.
-  await expect.poll(blue, { timeout: 15000 }).toBeLessThan(locked * 0.6);
+  await expect.poll(async () => locked.equals(await still()), { timeout: 20000 }).toBe(false);
+  const unlocked = await still();
+  // Only the icon changes; the door itself stays as it is.
+  expect(Math.abs((await colors()).blue - blue)).toBeLessThan(blue * 0.03);
+  set('lock', 'lock_door', 'open'); // its latch, not the door
+  await open('door', 'lock');
+  await expect.poll(async () => unlocked.equals(await still()), { timeout: 20000 }).toBe(true);
   set('lock', 'lock_door', 'jammed');
   await open('door', 'lock');
-  await expect.poll(blue, { timeout: 15000 }).toBeGreaterThan(locked * 0.9);
+  await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(1000);
+  const jammed = await still();
+  expect(jammed.equals(locked) || jammed.equals(unlocked)).toBe(false);
+});
+
+for (const [name, look] of [['from the catalog', {}], ['that was drawn from a scan', { parts: [{ x: 0, y: 0, z: 0, width: 1, height: 1.5, depth: 0.1, color: '#808080' }] }]]) {
+  test(`house 3d: a door ${name} swings open and closed`, async ({ page }) => {
+    const { open, colors, set, still } = await houseWithDevices(page);
+    await open('door', 'contact', { height: 1.5, depth: 0.1, ...look });
+    await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(1000);
+    const closed = await still();
+    set('contact', 'binary_sensor_door', 'on');
+    await expect.poll(async () => closed.equals(await still()), { timeout: 20000 }).toBe(false);
+    set('contact', 'binary_sensor_door', 'off');
+    await expect.poll(async () => closed.equals(await still()), { timeout: 20000 }).toBe(true);
+  });
+}
+
+for (const [name, look] of [['from the catalog', { drawing: 'tv' }], ['that was drawn from a scan', { label: 'TV', parts: [{ x: 0, y: 0, z: 0, width: 2.5, height: 1.4, depth: 0.05, color: '#202020' }] }]]) {
+  test(`house 3d: a television ${name} shows a picture while on`, async ({ page }) => {
+    const { open, colors, set } = await houseWithDevices(page);
+    await open('other', 'plug', { ...look, width: 2.5, height: 1.4, depth: 0.05 });
+    await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
+    expect((await colors()).warm).toBeLessThan(20);
+    set('plug', 'switch_plug', 'on');
+    await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeGreaterThan(100);
+    set('plug', 'switch_plug', 'off');
+    await expect.poll(async () => (await colors()).warm, { timeout: 15000 }).toBeLessThan(20);
+  });
+}
+
+test("house 3d: an object carries its device's icon", async ({ page }) => {
+  const { open, colors, still, state } = await houseWithDevices(page);
+  const picture = async (icon) => {
+    state.devices.find(({ id }) => id === 'plug').icon = icon;
+    await open('outlet', 'plug');
+    await expect.poll(async () => (await colors()).blue, { timeout: 15000 }).toBeGreaterThan(100);
+    return still();
+  };
+  const [none, coffee, unknown] = [await picture(undefined), await picture('coffee'), await picture('not_an_icon_of_this_font')];
+  expect(coffee.equals(none)).toBe(false);
+  expect(unknown.equals(none)).toBe(true); // rather than its name written out
 });
 
 test('house 3d: an open garage door shows only its top', async ({ page }) => {
