@@ -27,6 +27,9 @@ export interface HouseObject {
   width?: number;
   height?: number;
   depth?: number;
+  /** Second color and number of doors, drawers and the like, for drawings that have them. */
+  accent?: string;
+  count?: number;
   /** Primitives relative to the object's center and underside; drawn instead of the default shape. */
   parts?: HousePart[];
 }

@@ -1,15 +1,13 @@
 import * as THREE from 'three';
+import { houseDrawing, usualDrawing, wallTurn } from './house-catalog';
+import type { HouseDrawing } from './house-catalog';
+import { drawingMeshes } from './house-drawing-mesh';
 import { houseEffects } from './house-effects';
 import type { HouseDeviceState } from './house-effects';
 import type { HouseKind, HouseLayout, HouseObject, HouseRoom } from './house3d.service';
 
-const sizes: Record<HouseKind, [number, number, number]> = {
-  lamp: [0.35, 1.1, 0.35], bulb: [0.15, 0.22, 0.15], 'garage-door': [2.5, 2.2, 0.15], ac: [0.9, 0.3, 0.2],
-  outlet: [0.2, 0.25, 0.08], switch: [0.16, 0.2, 0.08], fan: [1, 0.2, 1],
-  sofa: [1.8, 0.65, 0.8], bed: [1.5, 0.45, 2], table: [1.2, 0.65, 0.7], chair: [0.55, 0.75, 0.55],
-  cabinet: [0.8, 1.1, 0.4], bookshelf: [0.8, 1.8, 0.35], plant: [0.45, 0.8, 0.45], window: [1.2, 0.9, 0.1],
-  door: [0.9, 2, 0.1], other: [0.45, 0.45, 0.45],
-};
+/** Of an object that nothing is known about. */
+const unknownSize = 0.45;
 
 export interface HouseModelOptions {
   /** The object being edited. */
@@ -29,8 +27,12 @@ interface LinkedObject {
   overScan: boolean;
   /** In meters around the object's own origin. */
   bounds: THREE.Box3;
-  /** The air leaves the side that faces the room. */
-  airBack: boolean;
+  /** Quarter turns from the object's own front to the side that the air leaves. */
+  front: number;
+  /** The part that turns, if not all of it. */
+  rotor?: THREE.Object3D;
+  /** Height of what lights up, in meters above the object's origin. */
+  lightHeight?: number;
   badge: THREE.Sprite;
   outlines: THREE.Mesh[];
   tints: THREE.Mesh[];
@@ -92,7 +94,7 @@ export class HouseModel {
       for (const item of room.objects) {
         const controllable = !!item.deviceKey && !!linked?.has(item.deviceKey);
         if (linkedOnly && !controllable) continue;
-        const object = item.parts?.length ? this.makeParts(item) : this.makeObject(item);
+        const object = this.draw(item);
         const bounds = new THREE.Box3().setFromObject(object).translate(new THREE.Vector3(0, -object.position.y, 0));
         object.position.x = room.x + item.x;
         object.position.z = room.z + item.z;
@@ -147,9 +149,10 @@ export class HouseModel {
       if (translucent !== entry.translucent) {
         entry.translucent = translucent;
         for (const material of entry.materials) {
-          material.transparent = translucent;
-          material.opacity = translucent ? unlockedOpacity : 1;
-          material.depthWrite = !translucent;
+          const own = material.userData['opacity'] ?? 1; // panes are never solid
+          material.transparent = translucent || own < 1;
+          material.opacity = translucent ? Math.min(own, unlockedOpacity) : own;
+          material.depthWrite = !material.transparent;
           material.needsUpdate = true;
         }
       }
@@ -164,7 +167,7 @@ export class HouseModel {
 
       entry.spinning = spin;
       // On the axis, the badge stays in place while the fan turns.
-      if (spin) badge.position.setX(0).setZ(0);
+      if (spin && !entry.rotor) badge.position.setX(0).setZ(0);
 
       for (const { material, emissive, intensity } of lights) {
         material.emissive.copy(emissive);
@@ -186,7 +189,7 @@ export class HouseModel {
 
   /** Moves fans and air. Call before each frame. */
   animate(seconds: number): void {
-    for (const { item, object, spinning } of this.linked) {
+    for (const { item, object, spinning, rotor } of this.linked) {
       const key = `${item.id} ${item.kind}`; // what stops being a fan stops turning at once
       let spin = this.spins.get(key);
       if (!spin && !spinning) continue;
@@ -194,12 +197,13 @@ export class HouseModel {
       // Fans gain and lose speed gradually.
       spin.speed += ((spinning ? fanSpeed : 0) - spin.speed) * Math.min(1, seconds * 2);
       spin.angle = (spin.angle + spin.speed * seconds) % (Math.PI * 2);
-      object.rotation.y = item.rotation * Math.PI / 180 + spin.angle;
+      if (rotor) rotor.rotation[rotor.userData['spin'] === 'z' ? 'z' : 'y'] = spin.angle;
+      else object.rotation.y = item.rotation * Math.PI / 180 + spin.angle;
     }
     for (const texture of this.flows) texture.offset.y = (texture.offset.y - seconds * 0.55) % 1;
   }
 
-  private makeHalo({ bounds, object, overScan }: LinkedObject): THREE.Sprite {
+  private makeHalo({ bounds, object, overScan, lightHeight }: LinkedObject): THREE.Sprite {
     const texture = this.texture(128, 128, (context) => {
       const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
       gradient.addColorStop(0, 'rgba(255, 236, 170, 0.95)');
@@ -215,7 +219,7 @@ export class HouseModel {
     const size = bounds.getSize(new THREE.Vector3());
     const width = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 3.9, 1.04, 2.6);
     // The light of a lamp is in its shade.
-    const y = bounds.min.y + size.y * (size.y > size.x * 1.5 ? 0.85 : 0.5);
+    const y = lightHeight ?? bounds.min.y + size.y * (size.y > size.x * 1.5 ? 0.85 : 0.5);
     halo.position.copy(this.inObject(object, 0, y, 0));
     halo.scale.set(width / object.scale.x, width / object.scale.y, 1);
     halo.renderOrder = 1;
@@ -224,8 +228,10 @@ export class HouseModel {
   }
 
   /** Two sheets of streaks that leave the front of the unit and bend down. */
-  private makeAir({ bounds, object, overScan, airBack }: LinkedObject, color: number): THREE.Mesh {
+  private makeAir({ bounds, object, overScan, front }: LinkedObject, color: number): THREE.Mesh {
     const size = bounds.getSize(new THREE.Vector3());
+    const scale = object.scale.clone();
+    if (front % 2) for (const axes of [size, scale]) axes.set(axes.z, axes.y, axes.x);
     const elevation = object.position.y;
     const standing = elevation + bounds.min.y < 0.6;
     const top = bounds.min.y + size.y * (standing ? 0.8 : 0.15);
@@ -279,8 +285,8 @@ export class HouseModel {
     this.geometries.add(geometry);
     this.materials.add(material);
     const air = new THREE.Mesh(geometry, material);
-    air.scale.set(1 / object.scale.x, 1 / object.scale.y, 1 / object.scale.z);
-    if (airBack) air.rotation.y = Math.PI;
+    air.scale.set(1 / scale.x, 1 / scale.y, 1 / scale.z);
+    air.rotation.y = front * Math.PI / 2;
     air.renderOrder = 1;
     air.raycast = () => undefined;
     return air;
@@ -364,10 +370,18 @@ export class HouseModel {
     object.add(badge);
     this.badges.push(badge);
     const bright = meshes.filter((mesh) => mesh.userData['light']);
+    const light = new THREE.Box3();
+    for (const mesh of bright) light.union(new THREE.Box3().setFromObject(mesh));
+    let rotor: THREE.Object3D | undefined;
+    object.traverse((node) => { if (node.userData['spin']) rotor = node; });
+    const extent = size.getSize(new THREE.Vector3());
+    // Units on the floor were drawn with a known front; others blow into the room.
+    const drawing = this.drawingOf(item);
+    const front = drawing && !drawing.mount ? 0 : wallTurn(item, extent.x, extent.z);
     this.linked.push({
       item, object, overScan, bounds: size, badge, outlines, tints, spinning: false,
       materials: meshes.map((mesh) => mesh.material as THREE.Material), outlineSizes, translucent: false, raised: false,
-      airBack: item.x * Math.sin(object.rotation.y) + item.z * Math.cos(object.rotation.y) > 0.01,
+      front, rotor, lightHeight: light.isEmpty() ? undefined : light.getCenter(new THREE.Vector3()).y - object.position.y,
       lights: (bright.length ? bright : meshes).map((mesh) => {
         const material = mesh.material as THREE.MeshStandardMaterial;
         return { material, emissive: material.emissive.clone(), intensity: material.emissiveIntensity };
@@ -500,69 +514,37 @@ export class HouseModel {
       item.kind === 'switch' || item.kind === 'outlet' || item.kind === 'window' ? 1.1 : 0);
   }
 
-  private makeObject(item: HouseObject): THREE.Group {
-    const [w, h, d] = sizes[item.kind];
-    const color = item.color || (item.deviceKey ? '#41967b' : '#b7c4b8');
+  /** Undefined when the object is drawn from its own parts. */
+  private drawingOf(item: HouseObject): HouseDrawing | undefined {
+    return houseDrawing(item.drawing) ?? (item.parts?.length ? undefined : usualDrawing(item.kind));
+  }
+
+  private draw(item: HouseObject): THREE.Group {
+    const drawing = this.drawingOf(item);
+    if (drawing) return this.makeDrawing(item, drawing);
+    if (item.parts?.length) return this.makeParts(item);
     const group = new THREE.Group();
-    const add = (mesh: THREE.Mesh, y: number) => { mesh.position.y = y; group.add(mesh); };
-    const light = (mesh: THREE.Mesh) => { mesh.userData['light'] = true; return mesh; };
-    if (item.kind === 'bed') {
-      add(this.box(w, h * 0.55, d, '#866955'), h * 0.275);
-      add(this.box(w * 0.98, h * 0.3, d * 0.98, '#ece6dc'), h * 0.7);
-      const blanket = this.box(w * 0.98, h * 0.15, d * 0.57, color);
-      blanket.position.set(0, h * 0.925, d * 0.17);
-      group.add(blanket);
-      for (const x of [-w * 0.23, w * 0.23]) {
-        const pillow = this.box(w * 0.4, h * 0.18, d * 0.20, '#f2eee5');
-        pillow.position.set(x, h * 0.94, -d * 0.32);
-        group.add(pillow);
-      }
-    } else if (item.kind === 'bookshelf') {
-      for (const x of [-w * 0.47, w * 0.47]) {
-        const side = this.box(w * 0.06, h, d, color);
-        side.position.set(x, h / 2, 0);
-        group.add(side);
-      }
-      for (let i = 0; i <= 4; i++) {
-        add(this.box(w, h * 0.025, d, color), h * (0.02 + i * 0.24));
-        if (i < 4) {
-          for (let j = 0; j < 5; j++) {
-            const book = this.box(w * 0.1, h * 0.15, d * 0.65, ['#ab7e68', '#8e9b86', '#d2bd9b', '#a69e94', '#765843'][j]);
-            book.position.set(-w * 0.3 + j * w * 0.14, h * (0.11 + i * 0.24), 0);
-            group.add(book);
-          }
-        }
-      }
-    } else if (item.kind === 'window') {
-      add(this.box(w, h, d, '#816a54'), h / 2);
-      add(this.box(w * 0.85, h * 0.82, d * 1.1, '#a7beb9'), h / 2);
-      add(this.box(w * 0.06, h * 0.82, d * 1.2, '#ddd5c5'), h / 2);
-    } else if (item.kind === 'lamp') {
-      add(this.mesh(new THREE.CylinderGeometry(0.035, 0.035, h * 0.7, 8), color), h * 0.35);
-      add(light(this.mesh(new THREE.CylinderGeometry(w * 0.3, w / 2, h * 0.3, 8), color)), h * 0.85);
-      add(this.box(w, 0.05, d, color), 0.025);
-    } else if (item.kind === 'bulb') {
-      add(light(this.mesh(new THREE.SphereGeometry(w / 2, 8, 6), color)), h * 0.65);
-      add(this.box(w * 0.5, h * 0.35, d * 0.5, '#727878'), h * 0.175);
-    } else if (item.kind === 'fan') {
-      add(this.box(w, h * 0.3, d * 0.18, color), h / 2);
-      add(this.box(w * 0.18, h * 0.3, d, color), h / 2);
-    } else {
-      add(this.primitive(item.kind === 'other' ? item.shape : undefined, w, h, d, color), h / 2);
-      if (item.kind === 'switch' || item.kind === 'outlet') {
-        const detail = this.box(w * 0.4, h * 0.5, d * 0.3, '#606868');
-        detail.position.set(0, h / 2, d * 0.6);
-        group.add(detail);
-      }
-      if (item.kind === 'ac' || item.kind === 'garage-door') {
-        for (let i = 1; i < 5; i++) {
-          const line = this.box(w * 0.9, h * 0.025, d * 0.1, '#737b7b');
-          line.position.set(0, h * i / 5, d * 0.55);
-          group.add(line);
-        }
-      }
-    }
-    group.scale.set((item.width || w) / w, (item.height || h) / h, (item.depth || d) / d);
+    const { width = unknownSize, height = unknownSize, depth = unknownSize } = item;
+    const mesh = this.primitive(item.shape, width, height, depth, item.color || '#b7c4b8');
+    mesh.position.y = height / 2;
+    group.add(mesh);
+    group.position.y = this.elevation(item);
+    return group;
+  }
+
+  private makeDrawing(item: HouseObject, drawing: HouseDrawing): THREE.Group {
+    let width = item.width || drawing.width, depth = item.depth || drawing.depth;
+    const turn = drawing.mount === 'wall' ? wallTurn(item, width, depth) : 0;
+    if (turn % 2) [width, depth] = [depth, width];
+    const meshes = drawingMeshes(drawing.parts({ ...item, width, height: item.height || drawing.height, depth }));
+    meshes.rotation.y = turn * Math.PI / 2;
+    meshes.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      this.geometries.add(node.geometry);
+      this.materials.add(node.material);
+    });
+    const group = new THREE.Group();
+    group.add(meshes);
     group.position.y = this.elevation(item);
     return group;
   }
