@@ -56,7 +56,7 @@ export async function createScene(stage, { still, onChange }) {
 
   // Every lamp in house.json gets a light, a glow and a button.
   const glow = new THREE.CanvasTexture(glowImage());
-  const lamps = house.rooms.flatMap((room) => room.objects.filter((item) => item.deviceKey && ['lamp', 'bulb', 'other'].includes(item.kind)).map((item) => {
+  const lamps = house.rooms.flatMap((room) => room.objects.filter((item) => item.deviceKey && (['lamp', 'bulb'].includes(item.kind) || item.id === 'server')).map((item) => {
     const server = item.id === 'server';
     const height = (item.elevation ?? 0) + (item.height ?? 0.4) * (item.kind === 'lamp' ? 0.85 : 0.4);
     const position = new THREE.Vector3(room.x + item.x, height, room.z + item.z);

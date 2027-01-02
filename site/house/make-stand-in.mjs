@@ -161,10 +161,6 @@ const draw = {
       tube(-0.5, h + 0.04, -0.2, 0.015, 0.015, 0.26, '#8b9a98', 8);
       box(0.25, h + 0.04, 0, 0.58, 0.01, 0.46, '#1e2424', 0.004);
     }
-    if (id === 'tv') {
-      box(0, h + 0.05, -0.05, 1.55, 0.88, 0.05, '#141b1b', 0.015);
-      box(0, h, -0.05, 0.5, 0.06, 0.2, '#141b1b', 0.01);
-    }
   },
   other({ box, frustum, wheel }, { width: w, height: h, depth: d, color: c, parts, id }) {
     if (id === 'car') {
@@ -178,6 +174,11 @@ const draw = {
         box(s * 0.56, 0.45, 1.62, 0.34, 0.12, 0.06, '#fff1c9', 0.02);
         box(s * 0.56, 0.45, -1.62, 0.34, 0.12, 0.06, '#8d2f2a', 0.02);
       }
+      return;
+    }
+    if (id === 'tv') {
+      box(0, 0.05, 0, w, h - 0.05, 0.05, c, 0.015);
+      box(0, 0, 0, 0.5, 0.06, d, c, 0.01);
       return;
     }
     for (const p of parts ?? []) box(p.x, p.y, p.z, p.width, p.height, p.depth, p.color, 0.02);
