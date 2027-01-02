@@ -29,6 +29,9 @@ function put(geometry, color, matrix) {
   const clean = geometry.index ? geometry.toNonIndexed() : geometry;
   for (const name of Object.keys(clean.attributes)) if (!['position', 'normal'].includes(name)) clean.deleteAttribute(name);
   clean.applyMatrix4(matrix);
+  // The app puts the lowest point of a scan on the floor, so nothing may reach below it.
+  const points = clean.attributes.position;
+  for (let i = 0; i < points.count; i++) points.setY(i, Math.max(0, points.getY(i)));
   if (toPivot) clean.applyMatrix4(toPivot);
   if (!byColor.has(color)) byColor.set(color, []);
   byColor.get(color).push(clean);
@@ -144,8 +147,8 @@ const draw = {
     box(0, h - 0.11, 0, w, 0.11, d, c, 0.03);
     tube(0, 0.05, d * 0.1, 0.075, 0.07, 0.14, '#9fb6b3');
   },
-  'garage-door'({ box }, { width: w, height: h, color: c }) {
-    for (let i = 0; i < 5; i++) box(0, i * h / 5, 0, w, h / 5 - 0.02, 0.06, c, 0.02);
+  'garage-door'({ box, movable }, { id, width: w, height: h, color: c }) {
+    for (let i = 0; i < 5; i++) movable(`${id}-${i}`, 0, i * h / 5, 0, () => box(0, i * h / 5, 0, w, h / 5 - 0.02, 0.06, c, 0.02));
   },
   cabinet({ box, tube }, { id, width: w, height: h, depth: d, color: c }) {
     const doors = Math.max(1, Math.round(w / 0.6));
@@ -161,10 +164,6 @@ const draw = {
       tube(-0.5, h + 0.04, -0.2, 0.015, 0.015, 0.26, '#8b9a98', 8);
       box(0.25, h + 0.04, 0, 0.58, 0.01, 0.46, '#1e2424', 0.004);
     }
-    if (id === 'tv') {
-      box(0, h + 0.05, -0.05, 1.55, 0.88, 0.05, '#141b1b', 0.015);
-      box(0, h, -0.05, 0.5, 0.06, 0.2, '#141b1b', 0.01);
-    }
   },
   other({ box, frustum, wheel }, { width: w, height: h, depth: d, color: c, parts, id }) {
     if (id === 'car') {
@@ -178,6 +177,11 @@ const draw = {
         box(s * 0.56, 0.45, 1.62, 0.34, 0.12, 0.06, '#fff1c9', 0.02);
         box(s * 0.56, 0.45, -1.62, 0.34, 0.12, 0.06, '#8d2f2a', 0.02);
       }
+      return;
+    }
+    if (id === 'tv') {
+      box(0, 0.05, 0, w, h - 0.05, 0.05, c, 0.015);
+      box(0, 0, 0, 0.5, 0.06, d, c, 0.01);
       return;
     }
     for (const p of parts ?? []) box(p.x, p.y, p.z, p.width, p.height, p.depth, p.color, 0.02);
@@ -212,11 +216,11 @@ function wall(axis, fixed, from, to, color, openings = []) {
 }
 
 for (const room of house.rooms) {
-  put(new THREE.BoxGeometry(room.width, 0.06, room.depth), room.floorColor, at(room.x, -0.03, room.z));
+  put(new THREE.BoxGeometry(room.width, 0.01, room.depth), room.floorColor, at(room.x, 0.005, room.z));
   for (const item of room.objects) draw[item.kind](tools(room, item), item);
 }
 // Ground plate, back and side walls, and low inner walls, so that every room is open to the viewer.
-put(rounded(12.1, 0.2, 9.1, 0.08), '#d6d0c0', at(0, -0.165, 0));
+put(new THREE.BoxGeometry(12.1, 0.004, 9.1), '#d6d0c0', at(0, 0.002, 0));
 wall('x', -4.31, -5.81, 5.81, '#efe8d9', [[-4.6, -1.9, 1.5, 2.1], [2.2, 4.4, 1.25, 2.05]]);
 wall('z', -5.81, -4.25, 4.25, '#e9e2d2', [[-2.82, -1.78, 0, 2.08], [1.6, 3.2, 0.9, 2.0]]);
 const low = (axis, fixed, from, to, openings) => wall(axis, fixed, from, to, '#f3eee2', openings);
@@ -229,7 +233,7 @@ put(rounded(2.9, 0.02, 1.9, 0.01), '#d9c9a8', at(-3.1, 0.012, -2.2));
 put(rounded(2.3, 0.02, 1.3, 0.01), '#c7d3d1', at(-3.85, 0.012, 2.9));
 for (const [x, c] of [[-5.0, '#e0a84e'], [-4.72, '#3d6f68']]) put(rounded(0.22, 0.3, 0.03, 0.005), c, at(x - 0.3, 1.5, -4.23));
 // Garden strip with bushes and a bed of vegetables.
-put(rounded(3.1, 0.12, 9.1, 0.06), '#7d9a63', at(7.75, -0.14, 0));
+put(new THREE.BoxGeometry(3.1, 0.004, 9.1), '#7d9a63', at(7.75, 0.002, 0));
 for (let i = 0; i < 5; i++) put(new THREE.IcosahedronGeometry(0.34 + (i % 2) * 0.1, 2).scale(1, 0.85, 1), i % 2 ? '#4f8a5b' : '#3f7550', at(8.85, 0.16, -3.9 + i * 0.85));
 put(rounded(1.7, 0.18, 2.6, 0.03), '#6d4e36', at(7.6, 0.0, 2.4));
 for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) put(new THREE.IcosahedronGeometry(0.12, 1), r === 1 ? '#c9714b' : '#6fa05f', at(7.1 + r * 0.5, 0.16, 1.4 + i * 0.4));
@@ -267,6 +271,11 @@ for (const [name, { pivot, colors }] of moving) {
   node.applyMatrix4(pivot);
   build(colors, node, name + '-');
   scene.add(node);
+}
+// The app puts the middle of a scan at its placement, so the yard counts too.
+const middle = new THREE.Box3().setFromObject(scene).getCenter(new THREE.Vector3()), { placement } = house;
+if (Math.hypot(middle.x - placement.x, middle.z - placement.z) > 0.01 || placement.rotation % 360) {
+  throw new Error(`house.json: set placement to "x": ${middle.x.toFixed(3)}, "z": ${middle.z.toFixed(3)}, "rotation": 0, or the scan and the rooms do not line up`);
 }
 const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
 writeFileSync(new URL('house.glb', import.meta.url), Buffer.from(glb));

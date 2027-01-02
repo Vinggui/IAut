@@ -52,6 +52,10 @@ export function createKernel({ baseUrl }) {
       report(device, 'state', value === 'on' ? 'opening' : 'closing');
       setTimeout(() => report(device, 'state', device.ios[0].value === 'on' ? 'open' : 'closed'), 2500);
     }
+    if (key === 'mqtt/bedroom-ac') {
+      const now = (name) => device.ios.find((item) => item.id === name).value;
+      report(device, 'action', now('power') === 'off' ? 'off' : now('mode') === 'heat' ? 'heating' : 'cooling');
+    }
     if (key === 'mqtt/coffee') setTimeout(() => report(device, 'watts', value === 'on' ? '1140' : '0'), 400);
     return '';
   }
