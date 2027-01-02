@@ -52,16 +52,22 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
   /* The picture fades out under the text */
   .stage canvas { mask-image: linear-gradient(90deg, #0000 max(0px, calc(var(--edge) + 260px)), #000 calc(var(--edge) + 520px)); }
 }
+/* A button over each device, with its icon from the app */
 .spot { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
-.spot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 2px solid #ffffffb0; transition: inset .15s, background .15s; }
-.spot[aria-pressed=true]::after { border-color: var(--lamp); }
-.spot:hover::after { inset: 5px; background: #ffffff26; }
-/* Devices that do not light up by themselves show what they are */
-.spot svg { position: absolute; z-index: 1; inset: 12px; width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.spot:has(svg)::after { inset: 5px; border-color: #ffffff70; background: #15292bd0; }
-.spot:has(svg):hover::after { inset: 3px; }
-.spot[aria-pressed=true]:has(svg)::after { border-color: var(--lamp); background: var(--lamp); }
-.spot[aria-pressed=true] svg { stroke: #2a1a02; }
+.spot::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; border: 2px solid #ffffff70; background: #15292bd0; transition: inset .15s, background .15s; }
+.spot svg { position: absolute; z-index: 1; inset: 12px; width: 20px; height: 20px; fill: #fff; pointer-events: none; }
+.spot:hover::after { inset: 3px; background: #15292b; }
+.spot[aria-pressed=true]::after { border-color: var(--lamp); background: var(--lamp); }
+.spot[aria-pressed=true] svg { fill: #2a1a02; }
+/* The lock has two icons: open, and closed while it is pressed */
+.spot[aria-pressed=true] svg:nth-last-child(2), .spot[aria-pressed=false] svg:nth-child(2) { display: none; }
+@media (max-width: 720px) {
+  /* Small enough not to cover the neighbors in the small house */
+  .spot { left: -15px; top: -15px; width: 30px; height: 30px; }
+  .spot svg { inset: 8px; width: 14px; height: 14px; }
+  .spot::after { inset: 3px; border-width: 1px; }
+  .spot:hover::after { inset: 2px; }
+}
 /* The air conditioner's three stops. The range input is the track, its thumb covers one stop */
 .modes { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: repeat(3, 56px); height: 34px; align-items: center; border-radius: 17px; background: #15292bd9; color: #fff; font-size: .85rem; font-weight: 600; text-align: center; }
 .modes input { grid-area: 1 / 1 / 2 / 4; width: 100%; height: 100%; margin: 0; border-radius: inherit; background: none; appearance: none; cursor: pointer; }
@@ -72,8 +78,6 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .modes span:nth-of-type(2) { grid-column: 2; }
 .modes span:nth-of-type(3) { grid-column: 3; }
 .modes[data-mode="0"] span:nth-of-type(1), .modes[data-mode="1"] span:nth-of-type(2), .modes[data-mode="2"] span:nth-of-type(3) { color: #10211f; }
-.spot .shackle { transition: transform .2s; }
-.spot[aria-pressed=false] .shackle { transform: translateY(-1px) rotate(-28deg); transform-origin: 8.5px 11px; }
 .clock { position: absolute; right: var(--edge); bottom: 26px; font: 600 clamp(2.2rem, 5vw, 4rem)/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; opacity: .9; }
 .stage.ready.morning .clock { color: var(--ink); }
 .morning .spot::after { border-color: #15292b80; }

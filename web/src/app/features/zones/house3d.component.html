@@ -42,7 +42,7 @@
       <div class="viewer-toolbar" role="group" [attr.aria-label]="'house3d.viewerOptions' | translate">
         <button mat-stroked-button type="button" (click)="showScan.set(false)" [attr.aria-pressed]="!showScan()">{{ 'house3d.illustration' | translate }}</button>
         @if (auth.isAdmin() && placedScans().length) {
-          <button mat-stroked-button type="button" (click)="showScan.set(true); canvasEditing.set(false); selection.set(null)" [attr.aria-pressed]="showScan()">{{ 'house3d.originalScan' | translate }}</button>
+          <button mat-stroked-button type="button" (click)="showScan.set(true); canvasEditing.set(false); selection.set(null)" [attr.aria-pressed]="showScan()" [disabled]="isDemo">{{ 'house3d.originalScan' | translate }}</button>
         }
         <button mat-stroked-button type="button" (click)="planView.set(false)" [attr.aria-pressed]="!planView()">{{ 'house3d.view3d' | translate }}</button>
         <button mat-stroked-button type="button" (click)="planView.set(true)" [attr.aria-pressed]="planView()">{{ 'house3d.view2d' | translate }}</button>

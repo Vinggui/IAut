@@ -70,3 +70,41 @@ export function createAir(width) {
     },
   };
 }
+
+/** What the TV shows: a sunset over hills, with the light that it throws into the room. */
+export function createPicture(width, height) {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [512, 288];
+  const context = canvas.getContext('2d'), sky = context.createLinearGradient(0, 0, 0, 200);
+  sky.addColorStop(0, '#2b4f8f');
+  sky.addColorStop(0.55, '#e88a6a');
+  sky.addColorStop(1, '#ffd48a');
+  context.fillStyle = sky;
+  context.fillRect(0, 0, 512, 288);
+  context.fillStyle = '#fff1c4';
+  context.beginPath();
+  context.arc(340, 150, 34, 0, Math.PI * 2);
+  context.fill();
+  for (const [tone, top, wave, shift] of [['#7a5a86', 165, 34, 0.4], ['#3f5d78', 200, 26, 2.1], ['#1f4a4c', 238, 18, 4]]) {
+    context.fillStyle = tone;
+    context.beginPath();
+    context.moveTo(0, 288);
+    for (let x = 0; x <= 512; x += 8) context.lineTo(x, top - Math.sin(x / 90 + shift) * wave - Math.sin(x / 37 + shift) * wave * 0.25);
+    context.lineTo(512, 288);
+    context.fill();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
+  const light = new THREE.PointLight('#ffc9a0', 0, 3.5, 1.6);
+  light.position.z = 0.5;
+  const object = new THREE.Group().add(screen, light);
+  return {
+    object,
+    update(level) {
+      object.visible = level > 0;
+      screen.material.opacity = level;
+      light.intensity = level * 3;
+    },
+  };
+}

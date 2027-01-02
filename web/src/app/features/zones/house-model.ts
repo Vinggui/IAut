@@ -20,6 +20,9 @@ interface Highlight { outline: THREE.Material; tint: THREE.Material; }
 
 interface DoorLeaf { pivot: THREE.Object3D; move: DoorMove; scale: THREE.Vector3; }
 
+/** Where a door stands, along X or along Z, in meters. */
+interface Doorway { alongX: boolean; x: number; z: number; width: number; height: number; }
+
 /** An object that represents a device, with what changes along with the device. */
 interface LinkedObject {
   item: HouseObject;
@@ -66,6 +69,26 @@ const iconFont = '"Material Icons"';
 const screenWords = /\b(tv|television|televis[aã]o|televisor|flat screen)\b/i;
 /** How much of an open garage door remains in view, at its top. */
 const raisedHeight = 0.12;
+const wallThickness = 0.09;
+
+/** Doors that stand on the floor and run along a wall. */
+function findDoorways({ rooms }: HouseLayout): Doorway[] {
+  return rooms.flatMap((room) => room.objects.filter((item) => item.kind === 'door').flatMap((item) => {
+    const turn = ((item.rotation % 180) + 180) % 180, alongX = turn < 20 || turn > 160;
+    if (houseElevation(item) > 0.1 || !alongX && Math.abs(turn - 90) > 20) return [];
+    const [width, height] = unscaledSize(item), [wide, high] = item.scale ?? [1, 1, 1];
+    return [{ alongX, x: room.x + item.x, z: room.z + item.z, width: width * wide, height: height * high }];
+  }));
+}
+
+/** From, to and top of the doors on one wall, in order. Neighbouring rooms each have a wall of their own there. */
+function gapsIn(doorways: Doorway[], alongX: boolean, wall: number): [number, number, number][] {
+  return doorways.filter((door) => door.alongX === alongX && Math.abs((alongX ? door.z : door.x) - wall) < 0.3)
+    .map((door): [number, number, number] => {
+      const middle = alongX ? door.x : door.z;
+      return [middle - door.width / 2, middle + door.width / 2, door.height];
+    }).sort((a, b) => a[0] - b[0]);
+}
 
 /** What is on television: the sun sets behind mountains and a lake. */
 function drawLandscape(context: CanvasRenderingContext2D): void {
@@ -149,8 +172,9 @@ export class HouseModel {
     this.clear();
     this.active = active;
     if (linked?.size) this.highlights = { normal: this.highlightMaterials(highlightColor), on: this.highlightMaterials(switchedOnColor) };
+    const doorways = linkedOnly ? [] : findDoorways(layout);
     for (const room of layout.rooms) {
-      if (!linkedOnly) this.buildRoom(room);
+      if (!linkedOnly) this.buildRoom(room, doorways);
       for (const item of room.objects) {
         const controllable = !!item.deviceKey && !!linked?.has(item.deviceKey);
         if (linkedOnly && !controllable) continue;
@@ -573,40 +597,58 @@ export class HouseModel {
     });
   }
 
-  private buildRoom(room: HouseRoom): void {
+  private buildRoom(room: HouseRoom, doorways: Doorway[]): void {
     const height = Math.min(room.height || 2.1, 3);
     const wall = room.wallColor || '#e8e1cf';
     const floor = this.box(room.width, 0.12, room.depth, room.floorColor || '#d4b89d');
     floor.position.set(room.x, -0.06, room.z);
     this.group.add(floor);
     // The inner faces of the two far walls lie on the room bounds.
-    const back = this.box(room.width + 0.09, height, 0.09, wall);
-    back.position.set(room.x - 0.045, height / 2, room.z - room.depth / 2 - 0.045);
-    this.group.add(back);
-    const side = this.box(0.09, height, room.depth, wall);
-    side.position.set(room.x - room.width / 2 - 0.045, height / 2, room.z);
-    this.group.add(side);
+    const left = room.x - room.width / 2, far = room.z - room.depth / 2;
+    const backGaps = gapsIn(doorways, true, far - wallThickness / 2), sideGaps = gapsIn(doorways, false, left - wallThickness / 2);
+    this.group.add(this.wall(true, left - wallThickness, far - wallThickness / 2, room.width + wallThickness, height, wallThickness, wall, backGaps));
+    this.group.add(this.wall(false, left - wallThickness / 2, far, room.depth, height, wallThickness, wall, sideGaps));
     if (room.panelColor) {
       const panel = Math.min(room.panelHeight || 1, height);
-      const lower = this.box(room.width, panel, 0.02, room.panelColor);
-      lower.position.set(room.x, panel / 2, room.z - room.depth / 2 + 0.01);
-      this.group.add(lower);
-      const left = this.box(0.02, panel, room.depth, room.panelColor);
-      left.position.set(room.x - room.width / 2 + 0.01, panel / 2, room.z);
-      this.group.add(left);
+      this.group.add(this.wall(true, left, far + 0.01, room.width, panel, 0.02, room.panelColor, backGaps));
+      this.group.add(this.wall(false, left + 0.01, far, room.depth, panel, 0.02, room.panelColor, sideGaps));
+      const inGap = (gaps: [number, number, number][], at: number) => gaps.some(([from, to]) => at > from && at < to);
       // Grooves make paneling readable as wood boards.
       const groove = new THREE.Color(room.panelColor).multiplyScalar(0.7);
       for (let offset = 0.2; offset < room.width; offset += 0.2) {
+        if (inGap(backGaps, left + offset)) continue;
         const line = this.box(0.012, panel, 0.004, groove);
         line.position.set(room.x - room.width / 2 + offset, panel / 2, room.z - room.depth / 2 + 0.022);
         this.group.add(line);
       }
       for (let offset = 0.2; offset < room.depth; offset += 0.2) {
+        if (inGap(sideGaps, far + offset)) continue;
         const line = this.box(0.004, panel, 0.012, groove);
         line.position.set(room.x - room.width / 2 + 0.022, panel / 2, room.z - room.depth / 2 + offset);
         this.group.add(line);
       }
     }
+  }
+
+  /** A wall that starts at x, z and runs along X or Z, open where doors stand. */
+  private wall(alongX: boolean, x: number, z: number, length: number, height: number, thickness: number,
+    color: THREE.ColorRepresentation, gaps: [number, number, number][]): THREE.Mesh {
+    const start = alongX ? x : z, shape = new THREE.Shape().moveTo(0, 0);
+    let reached = 0;
+    for (const [from, to, top] of gaps) {
+      const a = Math.max(reached, from - start), b = Math.min(length, to - start);
+      if (b - a < 0.05) continue;
+      // Something stays above every door, so that the wall is one piece.
+      const lintel = Math.min(top, height - 0.05);
+      shape.lineTo(a, 0).lineTo(a, lintel).lineTo(b, lintel).lineTo(b, 0);
+      reached = b;
+    }
+    shape.lineTo(length, 0).lineTo(length, height).lineTo(0, height);
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false }).translate(0, 0, -thickness / 2);
+    if (!alongX) geometry.rotateY(-Math.PI / 2);
+    const wall = this.outlined(this.mesh(geometry, color), color);
+    wall.position.set(x, 0, z);
+    return wall;
   }
 
   /** Room names lying on the plan. */
@@ -655,16 +697,18 @@ export class HouseModel {
 
   private box(width: number, height: number, depth: number, color: THREE.ColorRepresentation): THREE.Mesh {
     const mesh = this.mesh(new THREE.BoxGeometry(width, height, depth), color);
-    // Thin outlines keep neighbouring shapes of similar color readable.
-    if (Math.max(width, height, depth) > 0.25) {
-      const edges = new THREE.EdgesGeometry(mesh.geometry);
-      const material = new THREE.LineBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), transparent: true, opacity: 0.6 });
-      this.geometries.add(edges);
-      this.materials.add(material);
-      const lines = new THREE.LineSegments(edges, material);
-      lines.raycast = () => undefined;
-      mesh.add(lines);
-    }
+    return Math.max(width, height, depth) > 0.25 ? this.outlined(mesh, color) : mesh;
+  }
+
+  /** Thin outlines keep neighbouring shapes of similar color readable. */
+  private outlined(mesh: THREE.Mesh, color: THREE.ColorRepresentation): THREE.Mesh {
+    const edges = new THREE.EdgesGeometry(mesh.geometry);
+    const material = new THREE.LineBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), transparent: true, opacity: 0.6 });
+    this.geometries.add(edges);
+    this.materials.add(material);
+    const lines = new THREE.LineSegments(edges, material);
+    lines.raycast = () => undefined;
+    mesh.add(lines);
     return mesh;
   }
 
