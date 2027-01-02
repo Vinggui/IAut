@@ -1186,18 +1186,22 @@ const draw: Record<string, Draw> = {
 
 interface CatalogEntry {
   id: string; kind: string; size: number[]; color: string; accent?: string; mount?: string; back?: boolean; count?: number[];
+  /** A larger object has more doors or shelves, unless it says how many. */
+  along?: string;
 }
 
 /** Every drawing, in the order in which the editor lists them. The first of a kind is its usual look. */
-export const houseCatalog: readonly HouseDrawing[] = (catalog as CatalogEntry[]).map(({ id, kind, size: [width, height, depth], color, accent, mount, back, count }) => ({
+export const houseCatalog: readonly HouseDrawing[] = (catalog as CatalogEntry[]).map(({ id, kind, size: [width, height, depth], color, accent, mount, back, count, along }) => ({
   id, kind: kind as HouseKind, nameKey: `house3d.drawing_${id}`, width, height, depth,
   mount: mount as HouseDrawing['mount'], back, count: count as HouseDrawing['count'],
   parts: (item) => {
     const pen = new Pen(), [usual, least, most] = count ?? [1, 1, 1];
+    const w = item.width || width, h = item.height || height;
+    const larger = along === 'width' ? w / width : along === 'height' ? h / height : 1;
     draw[id](pen, {
-      w: item.width || width, h: item.height || height, d: item.depth || depth,
+      w, h, d: item.depth || depth,
       c: item.color || color, a: item.accent || accent || shade(item.color || color, 0.75),
-      n: min(most, max(least, round(item.count || usual))),
+      n: min(most, max(least, round(item.count || usual * larger))),
     });
     return pen.parts;
   },

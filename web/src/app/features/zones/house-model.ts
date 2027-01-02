@@ -1,13 +1,11 @@
 import * as THREE from 'three';
-import { houseDrawing, usualDrawing, wallTurn } from './house-catalog';
+import { wallTurn } from './house-catalog';
 import type { HouseDrawing } from './house-catalog';
+import { houseElevation, houseLook, unscaledSize } from './house-drawing';
 import { drawingMeshes } from './house-drawing-mesh';
 import { houseEffects } from './house-effects';
 import type { HouseDeviceState } from './house-effects';
-import type { HouseKind, HouseLayout, HouseObject, HouseRoom } from './house3d.service';
-
-/** Of an object that nothing is known about. */
-const unknownSize = 0.45;
+import type { HouseLayout, HouseObject, HousePart, HouseRoom } from './house3d.service';
 
 export interface HouseModelOptions {
   /** The object being edited. */
@@ -376,8 +374,8 @@ export class HouseModel {
     object.traverse((node) => { if (node.userData['spin']) rotor = node; });
     const extent = size.getSize(new THREE.Vector3());
     // Units on the floor were drawn with a known front; others blow into the room.
-    const drawing = this.drawingOf(item);
-    const front = drawing && !drawing.mount ? 0 : wallTurn(item, extent.x, extent.z);
+    const look = houseLook(item);
+    const front = 'drawing' in look && !look.drawing.mount ? 0 : wallTurn(item, extent.x, extent.z);
     this.linked.push({
       item, object, overScan, bounds: size, badge, outlines, tints, spinning: false,
       materials: meshes.map((mesh) => mesh.material as THREE.Material), outlineSizes, translucent: false, raised: false,
@@ -498,45 +496,28 @@ export class HouseModel {
     return this.box(w, h, d, color);
   }
 
-  private makeParts(item: HouseObject): THREE.Group {
+  private draw(item: HouseObject): THREE.Group {
+    const look = houseLook(item), size = unscaledSize(item);
+    const group = 'drawing' in look ? this.makeDrawing(item, look.drawing, size) : this.makeParts(item, look.parts);
+    if (item.scale) group.scale.multiply(new THREE.Vector3(...item.scale));
+    group.position.y = houseElevation(item);
+    return group;
+  }
+
+  private makeParts(item: HouseObject, parts: HousePart[]): THREE.Group {
     const group = new THREE.Group();
-    for (const part of item.parts ?? []) {
+    for (const part of parts) {
       const mesh = this.primitive(part.shape, part.width, part.height, part.depth, part.color || item.color || '#b7c4b8');
       mesh.position.set(part.x, part.y + part.height / 2, part.z);
       group.add(mesh);
     }
-    group.position.y = this.elevation(item);
     return group;
   }
 
-  private elevation(item: HouseObject): number {
-    return item.elevation ?? (item.kind === 'fan' || item.kind === 'bulb' ? 2.4 : item.kind === 'ac' ? 2 :
-      item.kind === 'switch' || item.kind === 'outlet' || item.kind === 'window' ? 1.1 : 0);
-  }
-
-  /** Undefined when the object is drawn from its own parts. */
-  private drawingOf(item: HouseObject): HouseDrawing | undefined {
-    return houseDrawing(item.drawing) ?? (item.parts?.length ? undefined : usualDrawing(item.kind));
-  }
-
-  private draw(item: HouseObject): THREE.Group {
-    const drawing = this.drawingOf(item);
-    if (drawing) return this.makeDrawing(item, drawing);
-    if (item.parts?.length) return this.makeParts(item);
-    const group = new THREE.Group();
-    const { width = unknownSize, height = unknownSize, depth = unknownSize } = item;
-    const mesh = this.primitive(item.shape, width, height, depth, item.color || '#b7c4b8');
-    mesh.position.y = height / 2;
-    group.add(mesh);
-    group.position.y = this.elevation(item);
-    return group;
-  }
-
-  private makeDrawing(item: HouseObject, drawing: HouseDrawing): THREE.Group {
-    let width = item.width || drawing.width, depth = item.depth || drawing.depth;
+  private makeDrawing(item: HouseObject, drawing: HouseDrawing, [width, height, depth]: [number, number, number]): THREE.Group {
     const turn = drawing.mount === 'wall' ? wallTurn(item, width, depth) : 0;
     if (turn % 2) [width, depth] = [depth, width];
-    const meshes = drawingMeshes(drawing.parts({ ...item, width, height: item.height || drawing.height, depth }));
+    const meshes = drawingMeshes(drawing.parts({ ...item, width, height, depth }));
     meshes.rotation.y = turn * Math.PI / 2;
     meshes.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -545,7 +526,6 @@ export class HouseModel {
     });
     const group = new THREE.Group();
     group.add(meshes);
-    group.position.y = this.elevation(item);
     return group;
   }
 }

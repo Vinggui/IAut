@@ -2497,6 +2497,138 @@ test('house 3d: a light linked to a fan does not turn it', async ({ page }) => {
   expect(await moves()).toBe(false);
 });
 
+// Also its fields, which fade in and out on their own.
+const withoutPanel = '[data-testid=house3d-scene-editor], [data-testid=house3d-scene-editor] * { visibility: hidden !important; transition: none !important; }';
+
+/** Opens the editor of a house with a stool that the AI drew from two parts. */
+async function editStool(page) {
+  test.slow();
+  const state = await mockKernel(page);
+  const parts = [{ x: 0, y: 0, z: 0, width: 0.4, height: 0.9, depth: 0.4, color: '#aa3300' }, { x: 0, y: 0.9, z: 0, width: 1, height: 0.1, depth: 1, color: '#aa3300' }];
+  state.houseLayout = { rooms: [{ id: 'room1', zoneId: 'z1', name: 'Kitchen', x: 0, z: 0, width: 6, depth: 6, objects: [
+    { id: 'stool', kind: 'table', x: 0, z: 0, rotation: 0, elevation: 0, parts }] }] };
+  await seedSession(page);
+  await page.goto('/zones');
+  await page.getByTestId('house3d-view').click();
+  await page.getByTestId('house3d-setup').click();
+  await page.getByTestId('house3d-edit-mode').click();
+  await page.getByTestId('house3d-select-next').click();
+  const tools = page.getByTestId('house3d-selected-object');
+  const type = async (id, value) => {
+    await tools.getByTestId(id).fill(value);
+    await tools.getByTestId(id).press('Tab');
+  };
+  const saved = async () => {
+    await page.getByTestId('house3d-save').click();
+    await expect.poll(() => state.houseRevision).toBeGreaterThan(0);
+    return state.houseLayout.rooms[0].objects[0];
+  };
+  return { parts, tools, type, saved };
+}
+
+test('house 3d: another type keeps the original drawing until the catalog is chosen', async ({ page }) => {
+  const { parts, tools, type, saved } = await editStool(page);
+  await type('house3d-x', '-2'); // out from under the panel
+  const canvas = page.getByTestId('house3d-scene').locator('canvas');
+  const picture = async () => {
+    await page.waitForTimeout(300);
+    return canvas.screenshot({ style: withoutPanel });
+  };
+  const before = await picture();
+  const isOriginal = async () => before.equals(await picture());
+  await expect(tools.getByTestId('house3d-look-original')).toBeChecked();
+  await tools.getByLabel('Item').selectOption('lamp');
+  await expect(tools.getByTestId('house3d-look-original')).toBeChecked();
+  await expect.poll(isOriginal, { timeout: 15000 }).toBe(true);
+  await tools.getByTestId('house3d-look-catalog').check();
+  await expect.poll(isOriginal, { timeout: 15000 }).toBe(false);
+  await tools.getByTestId('house3d-look-original').check();
+  await expect.poll(isOriginal, { timeout: 15000 }).toBe(true);
+  await tools.getByTestId('house3d-look-catalog').check();
+  const item = await saved();
+  expect(item.kind).toBe('lamp');
+  expect(item.drawing).toBeTruthy();
+  expect(item.parts).toEqual(parts); // so that the original can come back later
+});
+
+test('house 3d: the editor offers every drawing of a type, and things without a type of their own', async ({ page }) => {
+  const { tools, saved } = await editStool(page);
+  await tools.getByTestId('house3d-look-catalog').check();
+  const drawings = tools.getByTestId('house3d-drawing');
+  await expect(drawings).toHaveValue('table-dining');
+  await drawings.selectOption('desk-drawers');
+  await tools.getByLabel('Item').selectOption('other');
+  await expect(drawings).toHaveValue('other'); // a plain shape
+  await expect(drawings.locator('option')).toContainText(['Plain shape', 'Sedan', 'Pickup', 'Bicycle']);
+  await drawings.selectOption('car-pickup');
+  expect(await saved()).toMatchObject({ kind: 'other', drawing: 'car-pickup' });
+});
+
+test('house 3d: coordinates and sizes can be typed', async ({ page }) => {
+  const { tools, type, saved } = await editStool(page);
+  await type('house3d-x', '1.25');
+  await type('house3d-y', '0.4');
+  await type('house3d-z', '-9');
+  await expect(tools.getByTestId('house3d-z')).toHaveValue('-3'); // the wall of the room
+  await tools.getByTestId('house3d-handles-resize').click();
+  await expect(tools.getByTestId('house3d-width')).toHaveValue('100');
+  await type('house3d-scale', '150');
+  await expect(tools.getByTestId('house3d-width')).toHaveValue('150');
+  await expect(tools.getByTestId('house3d-height')).toHaveValue('150');
+  await type('house3d-height', '50');
+  const item = await saved();
+  expect(item).toMatchObject({ x: 1.25, z: -3, elevation: 0.4, scale: [1.5, 0.5, 1.5] });
+});
+
+test('house 3d: the axes of an object move it in one direction and resize it', async ({ page }) => {
+  const { tools, type, saved } = await editStool(page);
+  await type('house3d-x', '-2'); // out from under the panel
+  await page.getByRole('button', { name: '2D plan' }).click();
+  const canvas = page.getByTestId('house3d-scene').locator('canvas');
+  const drag = async (dx, dy) => {
+    await page.waitForTimeout(400);
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    const [x, y] = await axisEnd(page, canvas, box, dx ? 'red' : 'blue');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await drop(page);
+  };
+  await drag(50, 20); // across the axis does not count
+  await expect.poll(async () => Number(await tools.getByTestId('house3d-x').inputValue())).toBeGreaterThan(-1.8);
+  await expect(tools.getByTestId('house3d-z')).toHaveValue('0');
+  const x = Number(await tools.getByTestId('house3d-x').inputValue());
+  await tools.getByTestId('house3d-handles-resize').click();
+  await drag(0, 30);
+  await expect.poll(async () => Number(await tools.getByTestId('house3d-depth').inputValue())).toBeGreaterThan(110);
+  await expect(tools.getByTestId('house3d-width')).toHaveValue('100');
+  const item = await saved();
+  expect(item.x).toBeCloseTo(x, 1);
+  expect(item.elevation).toBe(0);
+  expect(item.scale[0]).toBe(1);
+});
+
+/** Where the arrow of an axis ends: the farthest pixel of its color from the center of the picture. */
+async function axisEnd(page, canvas, box, color) {
+  const picture = (await canvas.screenshot({ style: withoutPanel })).toString('base64');
+  const [x, y] = await page.evaluate(async ([data, color]) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+    let end = [NaN, NaN];
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const [r, g, b] = pixels.subarray((y * image.width + x) * 4);
+      if (color === 'red' ? r > 200 && g < 60 && b < 60 && !(x < end[0]) : b > 200 && r < 60 && g < 60 && !(y < end[1])) end = [x, y];
+    }
+    return [end[0] / image.width, end[1] / image.height];
+  }, [picture, color]);
+  const inward = 6; // on the arrow rather than at its tip
+  return [box.x + x * box.width - (color === 'red' ? inward : 0), box.y + y * box.height - (color === 'blue' ? inward : 0)];
+}
+
 test('house 3d: an unlocked door is translucent', async ({ page }) => {
   const { open, colors, set } = await houseWithDevices(page);
   await open('door', 'lock');

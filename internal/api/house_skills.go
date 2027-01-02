@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -135,11 +134,12 @@ var (
 
 // guessHouseDrawing finds the drawing that a label means. The last words of a name say what it is.
 func guessHouseDrawing(kind, label string) (houseDrawing, bool) {
-	name := strings.ToLower(strings.TrimSpace(label))
+	full := strings.ToLower(strings.TrimSpace(label))
+	name := full
 	if cut := houseNameRest.FindStringIndex(name); cut != nil && cut[0] > 0 {
 		name = name[:cut[0]]
 	}
-	name = " " + houseNameEnd.ReplaceAllString(name, "")
+	name, full = " "+houseNameEnd.ReplaceAllString(name, ""), " "+houseNameEnd.ReplaceAllString(full, "")
 	var best houseDrawing
 	length, same := 0, false
 	for _, skill := range houseSkills {
@@ -151,6 +151,10 @@ func guessHouseDrawing(kind, label string) (houseDrawing, bool) {
 				continue
 			}
 			for _, word := range drawing.Words {
+				name := name
+				if houseNameRest.MatchString(word) { // such as "window with blinds"
+					name = full
+				}
 				if !strings.HasSuffix(name, " "+word) && !strings.HasSuffix(name, " "+word+"s") && !strings.HasSuffix(name, " "+word+"es") {
 					continue
 				}
@@ -222,26 +226,21 @@ func chooseHouseDrawing(room houseRoom, object *houseObject) {
 	if object.Kind == "other" {
 		object.Kind = drawing.Kind // so that a linked device shows what it does
 	}
-	if drawing.Count == nil {
-		object.Count = 0
-	} else if object.Count != 0 {
-		object.Count = min(max(object.Count, drawing.Count[1]), drawing.Count[2])
-	}
-	if object.Width == 0 || object.Height == 0 || object.Depth == 0 {
-		for i, size := range []*float64{&object.Width, &object.Height, &object.Depth} {
-			if *size == 0 {
-				*size = drawing.Size[i]
-			}
+	object.Count = clampHouseCount(drawing, object.Count)
+	measured := object.Width != 0 && object.Depth != 0
+	for i, size := range []*float64{&object.Width, &object.Height, &object.Depth} {
+		if *size == 0 {
+			*size = drawing.Size[i]
 		}
 	}
 	if drawing.Mount == "wall" || drawing.Back {
-		faceHouseRoom(room, object, drawing.Mount == "wall")
+		faceHouseRoom(room, object, drawing.Mount == "wall", measured)
 	}
 }
 
 // faceHouseRoom turns the back of an object to the wall that it stands at. Models get positions and
 // sizes right much more often than rotations.
-func faceHouseRoom(room houseRoom, object *houseObject, mounted bool) {
+func faceHouseRoom(room houseRoom, object *houseObject, mounted, measured bool) {
 	quarters := object.Rotation / 90
 	if math.Abs(quarters-math.Round(quarters)) > 0.02 {
 		return // deliberately placed at an angle
@@ -251,20 +250,24 @@ func faceHouseRoom(room houseRoom, object *houseObject, mounted bool) {
 	if front%2 == 1 {
 		width, depth = depth, width
 	}
+	if mounted && !measured && (room.Width/2-math.Abs(object.X) < room.Depth/2-math.Abs(object.Z)) == (width > depth) {
+		width, depth = depth, width // only its place tells on which wall it is
+	}
 	// Gaps between the object and the wall behind it, for each way it could face.
 	gaps := [4]float64{
 		object.Z - depth/2 + room.Depth/2, object.X - width/2 + room.Width/2,
 		room.Depth/2 - object.Z - depth/2, room.Width/2 - object.X - width/2,
 	}
 	if mounted {
-		// Flat things lie along their wall.
+		// Flat things lie along their wall. Away from any wall, they stay as they are.
 		along := 0
 		if depth > width {
 			along = 1
 		}
-		if front%2 != along {
-			object.Width, object.Depth = object.Depth, object.Width
+		if min(gaps[along], gaps[along+2]) > 0.6 {
+			return
 		}
+		object.Width, object.Depth = max(width, depth), min(width, depth)
 		if front = along; gaps[along+2] < gaps[along] {
 			front = along + 2
 		}
@@ -281,11 +284,12 @@ func faceHouseRoom(room houseRoom, object *houseObject, mounted bool) {
 	object.Rotation = float64(front * 90)
 }
 
-func validHouseCount(count int) bool { return count >= 0 && count <= 24 }
-
-func validHouseDrawing(id string) bool {
-	_, ok := houseDrawings[id]
-	return id == "" || ok
+// clampHouseCount keeps a number within what a drawing can show; 0 leaves it to the drawing.
+func clampHouseCount(drawing houseDrawing, count int) int {
+	if drawing.Count == nil || count == 0 {
+		return 0
+	}
+	return min(max(count, drawing.Count[1]), drawing.Count[2])
 }
 
 // houseDrawingIDs lists the catalog in its order.
@@ -296,5 +300,5 @@ func houseDrawingIDs() []string {
 			ids = append(ids, drawing.ID)
 		}
 	}
-	return slices.Clip(ids)
+	return ids
 }
