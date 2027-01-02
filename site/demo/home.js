@@ -42,7 +42,7 @@ export function createHome() {
         io('temperature', 'Temperature (°C)', 'double', '20.6'), input('target', 'Target (°C)', 'slider', '21', 1, { ranges: ['16', '26', '0.5'] }),
         io('humidity', 'Humidity (%)', 'int', '46'), io('state', 'State', 'text', 'heating')]),
       device('mqtt/motion', 'Hallway motion', 'directions_walk', 'living', [io('motion', 'Motion', 'toggle', 'off'), io('lux', 'Light (lx)', 'int', '38'), io('battery', 'Battery (%)', 'int', '87')]),
-      device('zwave/front-door', 'Front door', 'lock', 'living', [io('state', 'State', 'text', 'locked'),
+      device('zwave/front-door', 'Front door', 'lock', 'living', [io('state', 'State', 'text', 'locked'), io('door', 'Door (on = open)', 'toggle', 'off'),
         input('lock', 'Lock', 'button', '', 3), input('unlock', 'Unlock', 'button', '', 3), io('battery', 'Battery (%)', 'int', '74')]),
       device('kasa/kitchen-lights', 'Kitchen lights', 'lightbulb', 'kitchen', [power('off'), brightness('80')]),
       device('mqtt/coffee', 'Coffee maker', 'coffee', 'kitchen', [power('off', 2), io('watts', 'Consumption (W)', 'int', '0')]),

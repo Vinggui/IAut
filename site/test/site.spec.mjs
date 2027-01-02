@@ -143,6 +143,7 @@ test('demo: devices answer, and rules run', async ({ page }) => {
   await expect(door).toContainText('open', { timeout: 5000 });
   await device(page, 'Front door').getByRole('button', { name: 'Unlock' }).click();
   await expect(device(page, 'Front door')).toContainText('unlocked');
+  await expect(device(page, 'Front door').getByTestId('io-door')).toHaveText(/\bon\s*$/);
   await page.getByTestId('discover-devices').click();
   await page.getByTestId('discovery-add-kasa/patio').click();
   await page.getByRole('button', { name: /confirm|add device/i }).last().click();

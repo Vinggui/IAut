@@ -43,7 +43,11 @@ export function createKernel({ baseUrl }) {
     if (!device || !io?.writable) return 'device or io not found';
     if (!device.online) return 'device is offline';
     if (io.type === 'button') {
-      if (key === 'zwave/front-door') setTimeout(() => report(device, 'state', ioId === 'lock' ? 'locked' : 'unlocked'), 700);
+      if (key === 'zwave/front-door') setTimeout(() => {
+        // Somebody walks in when it is unlocked, and closes the door to lock it.
+        report(device, 'state', ioId === 'lock' ? 'locked' : 'unlocked');
+        report(device, 'door', ioId === 'lock' ? 'off' : 'on');
+      }, 700);
       return '';
     }
     if (io.type === 'slider' && !Number.isFinite(Number(value))) return 'value must be a number';
