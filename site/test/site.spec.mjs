@@ -81,6 +81,16 @@ test('front page: readable without 3D', async ({ page }) => {
   await expect(page.locator('.chapter.last h2')).toHaveCSS('color', 'rgb(243, 250, 247)');
 });
 
+test('demo: does not offer the local address of its made-up home', async ({ page, baseURL }) => {
+  // The app only offers it on a public address, so the site is served as one here.
+  test.info().annotations.push({ type: 'expected', description: 'https://demo.example/IAut/' });
+  await page.route('https://demo.example/IAut/**', async (route) =>
+    route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https://demo.example/IAut/', baseURL) }) }));
+  await page.goto('https://demo.example/IAut/demo/');
+  await expect(device(page, 'Thermostat')).toBeVisible();
+  await expect(page.getByTestId('connection-options')).toHaveCount(0);
+});
+
 test('demo: keeps a hosted IAut on the same address signed in', async ({ page }) => {
   await page.goto('');
   await page.evaluate(() => localStorage.setItem('iaut.systems', 'mine'));

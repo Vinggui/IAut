@@ -67,6 +67,7 @@ export class AuthService {
   readonly connection = signal<PairingLink | null>(null);
   readonly connectionError = signal<string | null>(null);
   readonly localAddress = computed(() => {
+    if (isDemo) return ''; // its home is made up, so nothing answers there
     const c = this.connection();
     const active = this.activeSystem();
     if (!this.invitation && active && c?.systemId !== active.id) return '';
