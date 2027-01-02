@@ -55,7 +55,7 @@ export function createHome() {
         io('disk', 'Disk', 'text', '41 of 234 GB'), io('uptime', 'Uptime', 'text', '18 days')]),
       device('mqtt/garage-door', 'Garage door', 'garage', 'garage', [input('open', 'Open', 'toggle', 'off', 2), io('state', 'State', 'text', 'closed')]),
       device('zwave/garage-light', 'Garage light', 'wb_incandescent', 'garage', [power('off', 2)]),
-      device('mqtt/irrigation', 'Irrigation', 'grass', 'garden', [input('lawn', 'Lawn', 'toggle', 'off', 2), input('beds', 'Vegetable beds', 'toggle', 'off', 2), io('moisture', 'Soil moisture (%)', 'int', '34')]),
+      device('mqtt/irrigation', 'Irrigation', 'water_drop', 'garden', [input('lawn', 'Lawn', 'toggle', 'off', 2), input('beds', 'Vegetable beds', 'toggle', 'off', 2), io('moisture', 'Soil moisture (%)', 'int', '34')]),
       device('mqtt/porch-light', 'Porch light', 'outdoor_grill', 'garden', [power('off')], { online: false }),
     ],
     discoveries: [

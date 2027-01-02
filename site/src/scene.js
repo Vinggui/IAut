@@ -9,7 +9,7 @@ import acUnit from '@material-design-icons/svg/filled/ac_unit.svg';
 import fanIcon from '@material-design-icons/svg/filled/air.svg';
 import desk from '@material-design-icons/svg/filled/desk.svg';
 import garageIcon from '@material-design-icons/svg/filled/garage.svg';
-import grass from '@material-design-icons/svg/filled/grass.svg';
+import waterDrop from '@material-design-icons/svg/filled/water_drop.svg';
 import lightIcon from '@material-design-icons/svg/filled/light.svg';
 import lightbulb from '@material-design-icons/svg/filled/lightbulb.svg';
 import lock from '@material-design-icons/svg/filled/lock.svg';
@@ -160,7 +160,7 @@ export async function createScene(stage, { still, onChange }) {
         update(level, { step }) { if (fan.part) fan.part.rotation.y -= level * step * 7; } },
       { id: 'bedroom-ac', name: 'Air conditioner', position: unit.at(0.62), flows: true, button: addButton(acUnit),
         extra: modes.element, update: (level, { time }) => air.update(level, time, modes.color(), still) },
-      { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(grass),
+      { id: 'irrigation', name: 'Irrigation', position: new THREE.Vector3(house.sprinklers[0].x, 0.15, house.sprinklers[0].z), flows: true, button: addButton(waterDrop),
         update: (level, { time }) => water.update(level, time) },
       // On is locked. Unlocked, the door stands wide open and its button goes with it.
       { id: 'front-door', name: 'Front door lock', position: doorTop, lift: 20, button: addButton(lockOpen + lock),
